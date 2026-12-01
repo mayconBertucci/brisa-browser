@@ -28,8 +28,9 @@ use windows_sys::Win32::{
 use windows_webview::{
     Controller, ControllerOptions, Deferral, DownloadOperation, DownloadStartingArgs,
     DownloadState, Environment, EnvironmentOptions, EventRegistration, KeyEventKind,
-    MemoryUsageTargetLevel, MoveFocusReason, NewWindowRequestedArgs, PermissionState,
-    PreferredColorScheme, WebResourceResponse, WebView,
+    MemoryUsageTargetLevel, MoveFocusReason, NewWindowRequestedArgs, PermissionKind,
+    PermissionRequestedArgs, PermissionSetting, PermissionState, PreferredColorScheme,
+    WebResourceResponse, WebView,
 };
 use windows_window::Window;
 
@@ -45,12 +46,14 @@ use crate::{
     profile::{
         self, BookmarkItem, BookmarkPlacement, Link, Preferences, Store, Theme, display_title,
     },
-    protection, translation, updates,
+    protection, site_permissions, translation, updates,
 };
 
 const REFRESH_LAYOUT: u32 = WM_APP + 3;
 const NAVIGATION_STATE: u32 = WM_APP + 14;
+const NAVIGATION_HISTORY_CHANGED: u32 = WM_APP + 18;
 const POLL_TIMER: usize = 1;
+const SAME_DOCUMENT_INDICATOR_DURATION: Duration = Duration::from_millis(350);
 const UPDATE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const MAX_EXTRA_RULES_BYTES: u64 = 8 * 1024 * 1024;
 const TRANSLATE: u16 = 201;
@@ -68,6 +71,7 @@ const MENU_HISTORY: u16 = 251;
 const MENU_BOOKMARKS: u16 = 252;
 const MENU_TOOLS: u16 = 253;
 const CHECK_UPDATES: u16 = 254;
+const SITE_PERMISSIONS: u16 = 256;
 const MAX_DOWNLOADS: usize = 64;
 
 const HOME_PAGE: &str = include_str!("home.html");
@@ -191,6 +195,7 @@ struct Page {
     nav_id: u64,
     navigation_target: String,
     download_navigation: Option<u64>,
+    same_document_loading_until: Option<Instant>,
     new_tab_home: bool,
     address: String,
     committed_address: String,
@@ -208,6 +213,35 @@ struct Page {
     favicon: Option<Rc<Favicon>>,
     favicon_request: u64,
     favicon_changed: bool,
+}
+
+impl Page {
+    fn is_loading(&self) -> bool {
+        self.connection == Connection::Connecting || self.same_document_loading_until.is_some()
+    }
+
+    fn update_same_document_url(&mut self, source: &str) -> bool {
+        if self.connection == Connection::Connecting {
+            return false;
+        }
+        let Some(url) = protection::web_url(source) else {
+            return false;
+        };
+        let Some(committed) = protection::web_url(&self.committed_address) else {
+            return false;
+        };
+        if url == committed || url.origin() != committed.origin() {
+            return false;
+        }
+        self.address = url.into();
+        self.source.clone_from(&self.address);
+        self.committed_address.clone_from(&self.address);
+        self.connection = self.committed_connection;
+        self.new_tab_home &= self.address == GOOGLE_HOME;
+        self.same_document_loading_until = Some(Instant::now() + SAME_DOCUMENT_INDICATOR_DURATION);
+        self.update_pending = true;
+        true
+    }
 }
 
 struct Tab {
@@ -273,6 +307,15 @@ struct NewWindowSource {
     requests_popup: bool,
 }
 
+struct PermissionRequest {
+    tab: usize,
+    navigation: u64,
+    origin: String,
+    kind: PermissionKind,
+    args: PermissionRequestedArgs,
+    deferral: Deferral,
+}
+
 enum Pending {
     Popup {
         tab: usize,
@@ -287,6 +330,13 @@ enum Pending {
         host: String,
         deferral: Deferral,
     },
+    Permission(PermissionRequest),
+    SitePermissions {
+        tab: usize,
+        origin: String,
+        settings: windows_webview::Result<Vec<PermissionSetting>>,
+    },
+    PermissionSaved(windows_webview::Result<()>),
     DataCleared(bool),
     CacheCleared {
         tab: usize,
@@ -300,6 +350,7 @@ enum Pending {
 
 struct Runtime {
     hwnd: HWND,
+    navigation_history_changed: Cell<bool>,
     preferences: Cell<Preferences>,
     engine: Engine,
     popup_engine: protection::PopupEngine,
@@ -410,7 +461,7 @@ enum TranslationPhase {
 impl BookmarkItem<'_> {
     fn label(&self) -> String {
         match self {
-            Self::Folder(folder) => format!("▸ {}", display_title(&folder.title, 30)),
+            Self::Folder(folder) => display_title(&folder.title, 30),
             Self::Link(link) => link_label(link, 40),
         }
     }
@@ -565,7 +616,7 @@ impl Browser {
             let _ = profile.set_default_download_folder_path(folder);
         }
         let _ = controller.set_default_background_color(web_background(palette, center.is_some()));
-        if let Some(page) = center {
+        let mut tab = if let Some(page) = center {
             prepare_center(
                 host,
                 controller,
@@ -583,7 +634,14 @@ impl Browser {
                 private,
                 popup_source,
             )
-        }
+        }?;
+        let runtime = Rc::clone(&self.runtime);
+        tab._events.push(tab.web.on_history_changed(move || {
+            if !runtime.navigation_history_changed.replace(true) {
+                post(runtime.hwnd, NAVIGATION_HISTORY_CHANGED, 0);
+            }
+        })?);
+        Ok(tab)
     }
 
     fn add_tab(&mut self, tab: Tab, index: usize) -> AppResult<()> {
@@ -615,6 +673,7 @@ impl Browser {
         self.present(next)?;
         self.active = index;
         self.toolbar.select(index);
+        self.refresh_navigation_history();
         self.refresh(true);
         self.layout();
         Ok(())
@@ -852,8 +911,7 @@ impl Browser {
                 ),
             );
             self.toolbar.tab_icon(index, page.favicon.clone());
-            self.toolbar
-                .tab_loading(index, page.connection == Connection::Connecting);
+            self.toolbar.tab_loading(index, page.is_loading());
             let loaded = matches!(
                 page.connection,
                 Connection::Https | Connection::Http | Connection::LocalHttp
@@ -910,17 +968,30 @@ impl Browser {
     }
 
     fn poll(&mut self) -> AppResult<()> {
+        if self.runtime.navigation_history_changed.get() {
+            self.refresh_navigation_history();
+        }
         if self.google_suggestions.poll() {
             self.show_suggestions();
         }
         self.poll_updates()?;
         // Modal Win32 dialogs and controller creation pump messages. Out-of-band
         // changes stay dirty until the main handler has control again.
+        let now = Instant::now();
         let changed: Vec<_> = self
             .tabs
             .iter()
-            .filter(|tab| tab.page.borrow().update_pending)
-            .map(|tab| tab.id)
+            .filter_map(|tab| {
+                let mut page = tab.page.borrow_mut();
+                if page
+                    .same_document_loading_until
+                    .is_some_and(|until| now >= until)
+                {
+                    page.same_document_loading_until = None;
+                    page.update_pending = true;
+                }
+                page.update_pending.then_some(tab.id)
+            })
             .collect();
         let mut history_changed = false;
         for id in changed {
@@ -957,6 +1028,17 @@ impl Browser {
         }
         self.poll_translation()?;
         self.pending()
+    }
+
+    fn refresh_navigation_history(&self) {
+        self.runtime.navigation_history_changed.set(false);
+        let (back, forward) = self.tabs.get(self.active).map_or((false, false), |tab| {
+            (
+                tab.web.can_go_back().unwrap_or_default(),
+                tab.web.can_go_forward().unwrap_or_default(),
+            )
+        });
+        self.toolbar.set_history_navigation(back, forward);
     }
 
     fn refresh(&self, address: bool) {
@@ -1016,8 +1098,17 @@ impl Browser {
             return;
         }
         let items = self.bar_items(0);
-        let titles: Vec<_> = items.iter().take(3).map(BookmarkItem::label).collect();
-        for (index, item) in items.iter().take(3).enumerate() {
+        let titles: Vec<_> = items.iter().map(BookmarkItem::label).collect();
+        self.toolbar.layout(
+            area.right,
+            self.store.data.preferences.show_bookmarks,
+            &titles,
+        );
+        for (index, item) in items
+            .iter()
+            .take(self.toolbar.visible_bookmarks())
+            .enumerate()
+        {
             match item {
                 BookmarkItem::Folder(_) => self.toolbar.bookmark_icon(index, true, None),
                 BookmarkItem::Link(link) => {
@@ -1026,11 +1117,6 @@ impl Browser {
                 }
             }
         }
-        self.toolbar.layout(
-            area.right,
-            self.store.data.preferences.show_bookmarks,
-            &titles,
-        );
         if let Ok(tab) = self.current() {
             let area = RECT {
                 top: self.toolbar.height(),
@@ -1257,8 +1343,18 @@ impl Browser {
             };
         }
         match command {
-            BACK => self.current()?.web.go_back()?,
-            FORWARD => self.current()?.web.go_forward()?,
+            BACK => {
+                let web = &self.current()?.web;
+                if web.can_go_back()? {
+                    web.go_back()?;
+                }
+            }
+            FORWARD => {
+                let web = &self.current()?.web;
+                if web.can_go_forward()? {
+                    web.go_forward()?;
+                }
+            }
             RELOAD => self.current()?.web.reload()?,
             GOTO_HOME => self.open_public(GOOGLE_HOME)?,
             OPEN => {
@@ -1353,7 +1449,8 @@ impl Browser {
             ZOOM_LEVEL => self.choose_zoom()?,
             ZOOM_IN | ZOOM_OUT | ZOOM_RESET => self.zoom_command(command)?,
             MARK | PARK => self.save_current(command == PARK)?,
-            BOOKMARKS => self.bookmarks_menu()?,
+            BOOKMARKS => self.bookmarks_menu(false)?,
+            BOOKMARK_OVERFLOW => self.bookmarks_menu(true)?,
             HISTORY => self.open_center(CenterPage::History)?,
             BOOKMARK_MANAGER => self.open_center(CenterPage::Bookmarks)?,
             SHELF => self.links(command)?,
@@ -1364,7 +1461,9 @@ impl Browser {
             MENU => self.main_menu()?,
             PROTECTION => self.protection_menu()?,
             BLOCK_REPORT => self.protection_details()?,
-            id if (PIN_FIRST..PIN_FIRST + 3).contains(&id) => {
+            id if id >= PIN_FIRST
+                && usize::from(id - PIN_FIRST) < self.toolbar.visible_bookmarks() =>
+            {
                 self.open_bar_item(usize::from(id - PIN_FIRST))?;
             }
             id if (RECENT_FIRST..RECENT_FIRST + 6).contains(&id) => {
@@ -1519,7 +1618,10 @@ impl Browser {
     fn open_bar_item(&mut self, index: usize) -> AppResult<()> {
         let items = self.bar_items(0);
         match items.get(index) {
-            Some(BookmarkItem::Folder(folder)) => self.bookmark_folder_menu(folder.id),
+            Some(BookmarkItem::Folder(folder)) => {
+                let anchor = self.toolbar.menu_anchor(PIN_FIRST + index as u16);
+                self.bookmark_folder_menu(folder.id, 0, MenuAnchor::Control(anchor, true))
+            }
             Some(BookmarkItem::Link(link)) => self.open_public(&link.url.clone()),
             None => Ok(()),
         }
@@ -1689,17 +1791,30 @@ impl Browser {
         Ok(())
     }
 
-    fn bookmarks_menu(&mut self) -> AppResult<()> {
-        self.bookmark_folder_menu(0)
+    fn bookmarks_menu(&mut self, overflow: bool) -> AppResult<()> {
+        let on_bar = self.store.data.preferences.show_bookmarks;
+        let (control, start) = match (on_bar, overflow) {
+            (true, true) => (BOOKMARK_OVERFLOW, self.toolbar.visible_bookmarks()),
+            (true, false) => (BOOKMARKS, 0),
+            (false, _) => (MENU, 0),
+        };
+        let anchor = self.toolbar.menu_anchor(control);
+        self.bookmark_folder_menu(0, start, MenuAnchor::Control(anchor, on_bar))
     }
 
-    fn bookmark_folder_menu(&mut self, mut folder: u64) -> AppResult<()> {
+    fn bookmark_folder_menu(
+        &mut self,
+        mut folder: u64,
+        root_start: usize,
+        anchor: MenuAnchor,
+    ) -> AppResult<()> {
         const FOLDER_UP: u16 = 1;
         const EARLIER: u16 = 2;
         const LATER: u16 = 3;
         const PER_PAGE: usize = 7;
-        let mut start = 0;
+        let mut start = root_start;
         loop {
+            let first = if folder == 0 { root_start } else { 0 };
             let mut menu = Vec::new();
             let current = self
                 .store
@@ -1714,7 +1829,7 @@ impl Browser {
             if items.is_empty() {
                 menu.push(MenuItem::info("Esta pasta está vazia"));
             }
-            if start != 0 {
+            if start > first {
                 menu.push(MenuItem::action(EARLIER, "Marcadores anteriores").icon(Icon::Back));
             }
             for (index, item) in items.iter().enumerate().skip(start).take(PER_PAGE) {
@@ -1737,13 +1852,9 @@ impl Browser {
                     .shortcut("Ctrl+Shift+O")
                     .section(),
             );
-            let on_bar = self.store.data.preferences.show_bookmarks;
-            let anchor = self
-                .toolbar
-                .menu_anchor(if on_bar { BOOKMARKS } else { MENU });
             let (command, context) = chrome_menu::pick_context(
                 self.runtime.hwnd,
-                MenuAnchor::Control(anchor, on_bar),
+                anchor,
                 self.toolbar.palette(),
                 &menu,
             )?;
@@ -1757,11 +1868,11 @@ impl Browser {
             match command {
                 FOLDER_UP => {
                     folder = current.map_or(0, |entry| entry.parent);
-                    start = 0;
+                    start = if folder == 0 { root_start } else { 0 };
                     continue;
                 }
                 EARLIER => {
-                    start = start.saturating_sub(PER_PAGE);
+                    start = start.saturating_sub(PER_PAGE).max(first);
                     continue;
                 }
                 LATER => {
@@ -2364,6 +2475,10 @@ impl Browser {
             MenuItem::info(format!("{requests} requisições · {popups} pop-ups")),
             MenuItem::action(PROTECTION_DETAILS, "Ver bloqueios e conexão").section(),
         ];
+        let permission_origin = site_permissions::origin(&tab.web.source());
+        if permission_origin.is_some() {
+            items.push(MenuItem::action(SITE_PERMISSIONS, "Permissões do site").section());
+        }
         let site = site_key(&source);
         if site.is_some() && self.runtime.preferences.get().filter_network {
             let label = if self.runtime.filter_enabled(&source, private) {
@@ -2396,6 +2511,21 @@ impl Browser {
             &items,
         )? {
             PROTECTION_DETAILS => self.protection_details()?,
+            SITE_PERMISSIONS => {
+                if let Some(origin) = permission_origin
+                    && site_permissions::origin(&tab.web.source()).as_deref() == Some(&origin)
+                {
+                    let id = tab.id;
+                    let runtime = Rc::clone(&self.runtime);
+                    tab.web.profile()?.permission_settings(move |settings| {
+                        runtime.enqueue(Pending::SitePermissions {
+                            tab: id,
+                            origin,
+                            settings,
+                        });
+                    })?;
+                }
+            }
             TOGGLE_SITE_FILTER => {
                 if let Some(site) = site.map(|site| (private, site)) {
                     let mut exceptions = self.runtime.site_exceptions.borrow_mut();
@@ -2416,6 +2546,70 @@ impl Browser {
                 }
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    fn permission_anchor(&self) -> MenuAnchor {
+        MenuAnchor::Control(self.toolbar.menu_anchor(PROTECTION), true)
+    }
+
+    fn permission_request(&self, request: PermissionRequest) -> AppResult<()> {
+        let tab = self.current()?;
+        if tab.id != request.tab
+            || tab.center.is_some()
+            || tab.page.borrow().nav_id != request.navigation
+        {
+            return Ok(());
+        }
+        let Some(top_site) = site_permissions::origin(&tab.web.source()) else {
+            return Ok(());
+        };
+        let state = site_permissions::ask(
+            self.runtime.hwnd,
+            self.permission_anchor(),
+            self.toolbar.palette(),
+            &request.origin,
+            &top_site,
+            request.kind,
+        )?;
+        if let Some(state) = state
+            && tab.page.borrow().nav_id == request.navigation
+            && site_permissions::origin(&tab.web.source()).as_deref() == Some(&top_site)
+        {
+            request.args.set_state(state)?;
+            request.args.set_saves_in_profile(true)?;
+        }
+        request.deferral.complete()?;
+        Ok(())
+    }
+
+    fn edit_site_permissions(
+        &self,
+        id: usize,
+        origin: &str,
+        settings: windows_webview::Result<Vec<PermissionSetting>>,
+    ) -> AppResult<()> {
+        let tab = self.current()?;
+        if tab.id != id || site_permissions::origin(&tab.web.source()).as_deref() != Some(origin) {
+            return Ok(());
+        }
+        let selected = site_permissions::edit(
+            self.runtime.hwnd,
+            self.permission_anchor(),
+            self.toolbar.palette(),
+            origin,
+            &settings?,
+        )?;
+        if let Some((kind, state)) = selected
+            && site_permissions::origin(&tab.web.source()).as_deref() == Some(origin)
+        {
+            let runtime = Rc::clone(&self.runtime);
+            tab.web
+                .profile()?
+                .set_permission(origin, kind, state, move |result| {
+                    runtime.enqueue(Pending::PermissionSaved(result));
+                })?;
         }
         Ok(())
     }
@@ -2629,6 +2823,19 @@ impl Browser {
                     }
                 }
                 deferral.complete()?;
+            }
+            Some(Pending::Permission(request)) => self.permission_request(request)?,
+            Some(Pending::SitePermissions {
+                tab,
+                origin,
+                settings,
+            }) => {
+                self.edit_site_permissions(tab, &origin, settings)?;
+            }
+            Some(Pending::PermissionSaved(result)) => {
+                result.map_err(|error| {
+                    format!("Não foi possível salvar a permissão do site. {error}")
+                })?;
             }
             Some(Pending::CacheCleared { tab, ok }) => {
                 let message = if ok {
@@ -2889,9 +3096,35 @@ fn prepare_tab(
         ..Page::default()
     }));
     let mut events = vec![
-        web.on_permission_requested(|args| {
-            let _ = args.set_state(PermissionState::Deny);
-        })?,
+        {
+            let runtime = Rc::clone(&runtime);
+            let page = Rc::clone(&page);
+            web.on_permission_requested(move |args| {
+                // Start with a temporary denial so a dismissed or abandoned prompt grants nothing.
+                let transient = args.set_saves_in_profile(false);
+                if args.set_state(PermissionState::Deny).is_err() || transient.is_err() {
+                    return;
+                }
+                let kind = args.kind();
+                if site_permissions::label(kind).is_none() {
+                    return;
+                }
+                let Some(origin) = site_permissions::origin(&args.uri()) else {
+                    return;
+                };
+                let Ok(deferral) = args.defer() else {
+                    return;
+                };
+                runtime.enqueue(Pending::Permission(PermissionRequest {
+                    tab: id,
+                    navigation: page.borrow().nav_id,
+                    origin,
+                    kind,
+                    args,
+                    deferral,
+                }));
+            })?
+        },
         {
             let runtime = Rc::clone(&runtime);
             let page = Rc::clone(&page);
@@ -2901,6 +3134,7 @@ fn prepare_tab(
                 state.nav_id = args.navigation_id();
                 state.navigation_target.clone_from(&uri);
                 state.download_navigation = None;
+                state.same_document_loading_until = None;
                 state.record = false;
                 let allowed = protection::web_url(&uri);
                 let prefs = runtime.preferences.get();
@@ -2991,6 +3225,15 @@ fn prepare_tab(
                 }
                 state.update_pending = true;
                 post(runtime.hwnd, NAVIGATION_STATE, id);
+            })?
+        },
+        {
+            let page = Rc::clone(&page);
+            let runtime = Rc::clone(&runtime);
+            web.on_same_document_source_changed(move |url| {
+                if page.borrow_mut().update_same_document_url(&url) {
+                    post(runtime.hwnd, NAVIGATION_STATE, id);
+                }
             })?
         },
         {
@@ -3529,10 +3772,13 @@ pub fn run() -> AppResult<()> {
                 }
                 NAVIGATION_STATE => {
                     if let Some(index) = browser.tabs.iter().position(|tab| tab.id == wparam) {
-                        let loading =
-                            browser.tabs[index].page.borrow().connection == Connection::Connecting;
+                        let loading = browser.tabs[index].page.borrow().is_loading();
                         browser.toolbar.tab_loading(index, loading);
                     }
+                    Ok(())
+                }
+                NAVIGATION_HISTORY_CHANGED => {
+                    browser.refresh_navigation_history();
                     Ok(())
                 }
                 WM_TIMER if wparam == POLL_TIMER => browser.poll(),
@@ -3591,8 +3837,10 @@ pub fn run() -> AppResult<()> {
             .user_data_folder(path.to_string_lossy())
             .language(preferences.website_language.tag()),
     )?;
+
     let runtime = Rc::new(Runtime {
         hwnd,
+        navigation_history_changed: Cell::new(false),
         preferences: Cell::new(store.data.preferences),
         engine,
         popup_engine,
@@ -3703,6 +3951,7 @@ mod tests {
     fn temporary_filter_exceptions_do_not_follow_subdomains_ports_or_private_tabs() {
         let runtime = Runtime {
             hwnd: std::ptr::null_mut(),
+            navigation_history_changed: Cell::new(false),
             preferences: Cell::new(Preferences::default()),
             engine: protection::engine(None),
             popup_engine: protection::popup_engine(None),
@@ -3723,6 +3972,7 @@ mod tests {
     fn popup_permission_does_not_bypass_network_filtering_or_follow_private_tabs() {
         let runtime = Runtime {
             hwnd: std::ptr::null_mut(),
+            navigation_history_changed: Cell::new(false),
             preferences: Cell::new(Preferences {
                 cross_site_popups: false,
                 ..Preferences::default()
@@ -3786,5 +4036,32 @@ mod tests {
             "document"
         ));
         assert!(runtime.popup_block(&insecure, source, false) == Some(Connection::BlockedHttp));
+    }
+
+    #[test]
+    fn same_document_navigation_updates_the_committed_url_and_indicates_the_transition() {
+        let feed = "https://example.test/feed/";
+        let profile = "https://example.test/in/profile/";
+        let mut page = Page {
+            nav_id: 7,
+            address: feed.into(),
+            source: feed.into(),
+            committed_address: feed.into(),
+            connection: Connection::Https,
+            committed_connection: Connection::Https,
+            ..Page::default()
+        };
+
+        assert!(page.update_same_document_url(profile));
+        assert_eq!(page.address, profile);
+        assert_eq!(page.source, profile);
+        assert_eq!(page.committed_address, profile);
+        assert_eq!(page.nav_id, 7);
+        assert!(page.update_pending && page.is_loading());
+        assert!(page.connection == Connection::Https);
+        assert!(!page.update_same_document_url(profile));
+        assert!(!page.update_same_document_url("https://other.example.test/in/profile/"));
+        assert!(page.update_same_document_url(feed));
+        assert_eq!(page.committed_address, feed);
     }
 }

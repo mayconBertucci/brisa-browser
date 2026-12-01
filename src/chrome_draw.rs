@@ -50,6 +50,7 @@ pub enum Icon {
     Folder,
     Shield,
     Chevron,
+    Overflow,
     Globe,
     Zoom,
     Mobile,
@@ -375,6 +376,10 @@ impl Canvas {
                 line(&[(7.2, 9.7), (9.2, 11.6), (13.0, 7.7)]);
             }
             Icon::Chevron => line(&[(5.1, 8.0), (10.0, 12.8), (14.9, 8.0)]),
+            Icon::Overflow => {
+                line(&[(5.0, 6.5), (8.5, 10.0), (5.0, 13.5)]);
+                line(&[(10.0, 6.5), (13.5, 10.0), (10.0, 13.5)]);
+            }
             Icon::Globe => {
                 // SAFETY: The three ellipses use the live pen and graphics.
                 unsafe {

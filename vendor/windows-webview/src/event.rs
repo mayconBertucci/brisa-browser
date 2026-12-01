@@ -185,10 +185,12 @@ pub enum PermissionKind {
     MidiSystemExclusiveMessages,
     /// Permission to inspect and place windows on screens.
     WindowManagement,
+    /// Permission to retain the site's storage when the device is low on space.
+    PersistentStorage,
 }
 
 impl PermissionKind {
-    fn from_raw(value: COREWEBVIEW2_PERMISSION_KIND) -> Self {
+    pub(crate) fn from_raw(value: COREWEBVIEW2_PERMISSION_KIND) -> Self {
         match value {
             1 => Self::Microphone,
             2 => Self::Camera,
@@ -202,7 +204,27 @@ impl PermissionKind {
             10 => Self::LocalFonts,
             11 => Self::MidiSystemExclusiveMessages,
             12 => Self::WindowManagement,
+            13 => Self::PersistentStorage,
             _ => Self::Unknown,
+        }
+    }
+
+    pub(crate) fn to_raw(self) -> COREWEBVIEW2_PERMISSION_KIND {
+        match self {
+            Self::Unknown => 0,
+            Self::Microphone => 1,
+            Self::Camera => 2,
+            Self::Geolocation => 3,
+            Self::Notifications => 4,
+            Self::OtherSensors => 5,
+            Self::ClipboardRead => 6,
+            Self::MultipleAutomaticDownloads => 7,
+            Self::FileReadWrite => 8,
+            Self::Autoplay => 9,
+            Self::LocalFonts => 10,
+            Self::MidiSystemExclusiveMessages => 11,
+            Self::WindowManagement => 12,
+            Self::PersistentStorage => 13,
         }
     }
 }
@@ -219,7 +241,7 @@ pub enum PermissionState {
 }
 
 impl PermissionState {
-    fn from_raw(value: COREWEBVIEW2_PERMISSION_STATE) -> Self {
+    pub(crate) fn from_raw(value: COREWEBVIEW2_PERMISSION_STATE) -> Self {
         match value {
             1 => Self::Allow,
             2 => Self::Deny,
@@ -227,7 +249,7 @@ impl PermissionState {
         }
     }
 
-    fn to_raw(self) -> COREWEBVIEW2_PERMISSION_STATE {
+    pub(crate) fn to_raw(self) -> COREWEBVIEW2_PERMISSION_STATE {
         match self {
             Self::Default => 0,
             Self::Allow => 1,
@@ -266,6 +288,11 @@ impl PermissionRequestedArgs {
     /// Sets how the request should be resolved.
     pub fn set_state(&self, state: PermissionState) -> Result<()> {
         unsafe { self.0.SetState(state.to_raw()) }.ok()
+    }
+
+    /// Controls whether this decision applies to future requests from the site.
+    pub fn set_saves_in_profile(&self, saves: bool) -> Result<()> {
+        permission_profile::set_saves_in_profile(&self.0, saves)
     }
 
     /// Takes a [`Deferral`] so the request can be resolved after the handler

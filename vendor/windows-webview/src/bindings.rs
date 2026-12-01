@@ -132,6 +132,62 @@ impl ICoreWebView2 {
             )
         }
     }
+    /// # Safety
+    /// The WebView must be used on its owning COM apartment.
+    pub(crate) unsafe fn add_SourceChanged<P0>(&self, handler: P0) -> windows_core::Result<i64>
+    where
+        P0: windows_core::Param<ICoreWebView2SourceChangedEventHandler>,
+    {
+        let mut token = 0;
+        // SAFETY: The typed handler and writable token are valid for the call.
+        unsafe {
+            (windows_core::Interface::vtable(self).add_SourceChanged)(
+                windows_core::Interface::as_raw(self),
+                handler.param().abi(),
+                &mut token,
+            )
+        }
+        .map(|| token)
+    }
+    /// # Safety
+    /// The WebView must be used on its owning COM apartment.
+    pub(crate) unsafe fn remove_SourceChanged(&self, token: i64) -> windows_core::HRESULT {
+        // SAFETY: The token is passed by value to this live interface.
+        unsafe {
+            (windows_core::Interface::vtable(self).remove_SourceChanged)(
+                windows_core::Interface::as_raw(self),
+                token,
+            )
+        }
+    }
+    /// # Safety
+    /// The WebView must be used on its owning COM apartment.
+    pub(crate) unsafe fn add_HistoryChanged<P0>(&self, handler: P0) -> windows_core::Result<i64>
+    where
+        P0: windows_core::Param<ICoreWebView2HistoryChangedEventHandler>,
+    {
+        let mut token = 0;
+        // SAFETY: The typed handler and writable token are valid for the call.
+        unsafe {
+            (windows_core::Interface::vtable(self).add_HistoryChanged)(
+                windows_core::Interface::as_raw(self),
+                handler.param().abi(),
+                &mut token,
+            )
+        }
+        .map(|| token)
+    }
+    /// # Safety
+    /// The WebView must be used on its owning COM apartment.
+    pub(crate) unsafe fn remove_HistoryChanged(&self, token: i64) -> windows_core::HRESULT {
+        // SAFETY: The token is passed by value to this live interface.
+        unsafe {
+            (windows_core::Interface::vtable(self).remove_HistoryChanged)(
+                windows_core::Interface::as_raw(self),
+                token,
+            )
+        }
+    }
     pub(crate) unsafe fn add_NavigationCompleted<P0>(
         &self,
         eventhandler: P0,
@@ -580,10 +636,20 @@ pub struct ICoreWebView2_Vtbl {
     ) -> windows_core::HRESULT,
     pub remove_ContentLoading:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
-    add_SourceChanged: usize,
-    remove_SourceChanged: usize,
-    add_HistoryChanged: usize,
-    remove_HistoryChanged: usize,
+    pub add_SourceChanged: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub remove_SourceChanged:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+    pub add_HistoryChanged: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub remove_HistoryChanged:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
     pub add_NavigationCompleted: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
@@ -651,8 +717,14 @@ pub struct ICoreWebView2_Vtbl {
         *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
     BrowserProcessId: usize,
-    CanGoBack: usize,
-    CanGoForward: usize,
+    pub CanGoBack: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_core::BOOL,
+    ) -> windows_core::HRESULT,
+    pub CanGoForward: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_core::BOOL,
+    ) -> windows_core::HRESULT,
     pub GoBack: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
     pub GoForward: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
     pub GetDevToolsProtocolEventReceiver: unsafe extern "system" fn(
@@ -2446,6 +2518,131 @@ impl ICoreWebView2DocumentTitleChangedEventHandler_Vtbl {
     }
 }
 impl windows_core::RuntimeName for ICoreWebView2DocumentTitleChangedEventHandler {}
+windows_core::imp::define_interface!(
+    ICoreWebView2SourceChangedEventArgs,
+    ICoreWebView2SourceChangedEventArgs_Vtbl,
+    0x31e0e545_1dba_4266_8914_f63848a1f7d7
+);
+windows_core::imp::interface_hierarchy!(
+    ICoreWebView2SourceChangedEventArgs,
+    windows_core::IUnknown
+);
+#[repr(C)]
+pub struct ICoreWebView2SourceChangedEventArgs_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    pub IsNewDocument: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_core::BOOL,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_interface!(
+    ICoreWebView2SourceChangedEventHandler,
+    ICoreWebView2SourceChangedEventHandler_Vtbl,
+    0x3c067f9f_5388_4772_8b48_79f7ef1ab37c
+);
+windows_core::imp::interface_hierarchy!(
+    ICoreWebView2SourceChangedEventHandler,
+    windows_core::IUnknown
+);
+#[repr(C)]
+pub struct ICoreWebView2SourceChangedEventHandler_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    pub Invoke: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+pub trait ICoreWebView2SourceChangedEventHandler_Impl: windows_core::IUnknownImpl {
+    fn Invoke(
+        &self,
+        sender: windows_core::Ref<ICoreWebView2>,
+        args: windows_core::Ref<ICoreWebView2SourceChangedEventArgs>,
+    ) -> windows_core::Result<()>;
+}
+impl ICoreWebView2SourceChangedEventHandler_Vtbl {
+    pub const fn new<Identity: ICoreWebView2SourceChangedEventHandler_Impl, const OFFSET: isize>()
+    -> Self {
+        unsafe extern "system" fn Invoke<
+            Identity: ICoreWebView2SourceChangedEventHandler_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            sender: *mut core::ffi::c_void,
+            args: *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            // SAFETY: COM passes the live interface pointer. OFFSET locates its implementation.
+            // The supplied sender and args are borrowed interface pointers valid for this call.
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                ICoreWebView2SourceChangedEventHandler_Impl::Invoke(
+                    this,
+                    core::mem::transmute_copy(&sender),
+                    core::mem::transmute_copy(&args),
+                )
+                .into()
+            }
+        }
+        Self {
+            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
+            Invoke: Invoke::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<ICoreWebView2SourceChangedEventHandler as windows_core::Interface>::IID
+    }
+}
+impl windows_core::RuntimeName for ICoreWebView2SourceChangedEventHandler {}
+windows_core::imp::define_interface!(
+    ICoreWebView2HistoryChangedEventHandler,
+    ICoreWebView2HistoryChangedEventHandler_Vtbl,
+    0xc79a420c_efd9_4058_9295_3e8b4bcab645
+);
+windows_core::imp::interface_hierarchy!(
+    ICoreWebView2HistoryChangedEventHandler,
+    windows_core::IUnknown
+);
+#[repr(C)]
+pub struct ICoreWebView2HistoryChangedEventHandler_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    pub Invoke: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+pub trait ICoreWebView2HistoryChangedEventHandler_Impl: windows_core::IUnknownImpl {
+    fn Invoke(&self) -> windows_core::Result<()>;
+}
+impl ICoreWebView2HistoryChangedEventHandler_Vtbl {
+    pub const fn new<
+        Identity: ICoreWebView2HistoryChangedEventHandler_Impl,
+        const OFFSET: isize,
+    >() -> Self {
+        unsafe extern "system" fn Invoke<
+            Identity: ICoreWebView2HistoryChangedEventHandler_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            _sender: *mut core::ffi::c_void,
+            _args: *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            // SAFETY: COM passes the live interface pointer. OFFSET locates its implementation.
+            let this: &Identity =
+                unsafe { &*((this as *const *const ()).offset(OFFSET) as *const Identity) };
+            ICoreWebView2HistoryChangedEventHandler_Impl::Invoke(this).into()
+        }
+        Self {
+            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
+            Invoke: Invoke::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<ICoreWebView2HistoryChangedEventHandler as windows_core::Interface>::IID
+    }
+}
+impl windows_core::RuntimeName for ICoreWebView2HistoryChangedEventHandler {}
 windows_core::imp::define_interface!(
     ICoreWebView2DownloadOperation,
     ICoreWebView2DownloadOperation_Vtbl,

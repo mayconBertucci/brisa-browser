@@ -17,6 +17,8 @@ mod event;
 mod favicon;
 mod handler;
 mod options;
+#[allow(non_camel_case_types)]
+mod permission_profile;
 mod profile;
 mod protocol;
 mod pump;
@@ -45,6 +47,7 @@ pub use event::{
     WebMessageReceivedArgs,
 };
 pub use options::{EnvironmentOptions, ScrollBarStyle};
+pub use permission_profile::PermissionSetting;
 pub use profile::{PreferredColorScheme, Profile};
 pub use protocol::{WebResourceRequest, WebResourceResponse};
 #[cfg(feature = "reactor")]

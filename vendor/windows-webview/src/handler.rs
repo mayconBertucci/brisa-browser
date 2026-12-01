@@ -342,6 +342,63 @@ impl ICoreWebView2ContainsFullScreenElementChangedEventHandler_Impl
     }
 }
 
+pub(crate) struct SameDocumentSourceChanged(RefCell<Box<dyn FnMut(String)>>);
+
+implement_decl! {
+    impl SameDocumentSourceChanged as pub(crate) SameDocumentSourceChanged_Impl:
+        [ICoreWebView2SourceChangedEventHandler]
+}
+
+impl SameDocumentSourceChanged {
+    pub(crate) fn create<F: FnMut(String) + 'static>(
+        handler: F,
+    ) -> ICoreWebView2SourceChangedEventHandler {
+        Self(RefCell::new(Box::new(handler))).into()
+    }
+}
+
+impl ICoreWebView2SourceChangedEventHandler_Impl for SameDocumentSourceChanged_Impl {
+    fn Invoke(
+        &self,
+        sender: Ref<ICoreWebView2>,
+        args: Ref<ICoreWebView2SourceChangedEventArgs>,
+    ) -> Result<()> {
+        let args = args.ok()?;
+        let mut new_document = BOOL::default();
+        // SAFETY: COM lends the live event args, and the BOOL output is writable.
+        unsafe { (args.vtable().IsNewDocument)(args.as_raw(), &mut new_document) }.ok()?;
+        if !new_document.as_bool() {
+            let sender = sender.ok()?;
+            // SAFETY: COM lends the live sender on the same apartment as this callback.
+            let source = unsafe { string::take_result(sender.Source()) };
+            (*self.0.borrow_mut())(source);
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct HistoryChanged(RefCell<Box<dyn FnMut()>>);
+
+implement_decl! {
+    impl HistoryChanged as pub(crate) HistoryChanged_Impl:
+        [ICoreWebView2HistoryChangedEventHandler]
+}
+
+impl HistoryChanged {
+    pub(crate) fn create<F: FnMut() + 'static>(
+        handler: F,
+    ) -> ICoreWebView2HistoryChangedEventHandler {
+        Self(RefCell::new(Box::new(handler))).into()
+    }
+}
+
+impl ICoreWebView2HistoryChangedEventHandler_Impl for HistoryChanged_Impl {
+    fn Invoke(&self) -> Result<()> {
+        (*self.0.borrow_mut())();
+        Ok(())
+    }
+}
+
 pub(crate) struct WindowCloseRequested(RefCell<Box<dyn FnMut()>>);
 
 implement_decl! {

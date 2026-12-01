@@ -13,7 +13,7 @@ Referências locais. Chrome 158.0.8127.89 e Brave 158.1.100.59. As capturas do u
 | Downloads | Confirmação e lista da sessão | Gerenciador persistente, destino configurável, progresso e retomada |
 | Dados e conta | Perfil WebView2 local, modo privado, limpeza de dados | Controles de dados por site e período, perfis separados, importação, preenchimento e senhas, sincronização própria |
 | Anúncios e rastreamento | EasyList e EasyPrivacy, regras de pop-ups publicitários, detalhes por destino no escudo e no contador clicável e pausa por origem | Cobertura de anúncios na própria página, atualização automática das listas, editor de regras e medição de falsos positivos |
-| Segurança e compatibilidade | HTTPS por padrão, bloqueio de janelas automáticas, comunicação da aba de login com a de origem, validação de certificados do motor, páginas internas isoladas | Testar provedores externos, permissões por site, verificação de reputação e auditoria por cenário |
+| Segurança e compatibilidade | HTTPS por padrão, bloqueio de janelas automáticas, comunicação da aba de login com a de origem, validação de certificados do motor, páginas internas isoladas e permissões por site no escudo | Testar provedores externos, verificação de reputação e auditoria por cenário |
 | Ecossistema | Renderização e DevTools do WebView2 | Verificar extensões compatíveis, aplicativos web, mídia, acessibilidade e integração como navegador padrão |
 | Memória e disco | Dica de baixo consumo para abas de fundo, estante, filtro de pop-ups sob demanda, gravações agrupadas, limpeza isolada de cache | Medir sessões com várias abas, avaliar descarte de abas e políticas de armazenamento |
 

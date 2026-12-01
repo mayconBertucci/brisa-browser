@@ -16,9 +16,9 @@ use windows_sys::Win32::{
         Controls::*,
         HiDpi::GetDpiForWindow,
         Input::KeyboardAndMouse::{
-            GetCapture, GetKeyState, ReleaseCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT,
-            TrackMouseEvent, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F12, VK_HOME, VK_LEFT, VK_MENU,
-            VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
+            EnableWindow, GetCapture, GetKeyState, IsWindowEnabled, ReleaseCapture, SetFocus,
+            TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F12,
+            VK_HOME, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
         },
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::*,
@@ -50,7 +50,7 @@ pub const TAB_LIST: u16 = 116;
 pub const NEW_PRIVATE: u16 = 117;
 pub const NEXT_TAB: u16 = 118;
 pub const PREVIOUS_TAB: u16 = 119;
-pub const PIN_FIRST: u16 = 120;
+pub const PIN_FIRST: u16 = 1000;
 pub const BOOKMARK_DRAG: u32 = WM_APP + 11;
 pub const BOOKMARK_DROP: u32 = WM_APP + 12;
 pub const BOOKMARK_DRAG_CANCEL: u32 = WM_APP + 13;
@@ -74,6 +74,7 @@ pub const INSPECT_UNDOCK: u16 = 141;
 pub const INSPECT_CLOSE: u16 = 142;
 pub const DOWNLOADS: u16 = 143;
 pub const INSPECT_MOBILE: u16 = 144;
+pub const BOOKMARK_OVERFLOW: u16 = 146;
 const INSPECT_BUTTONS: [(&str, u16); 6] = [
     ("Modo responsivo", INSPECT_MOBILE),
     ("Encaixar DevTools à esquerda", INSPECT_LEFT),
@@ -101,6 +102,7 @@ pub struct Palette {
     pub address: u32,
     pub ink: u32,
     pub muted: u32,
+    disabled: u32,
     pub band: u32,
     pub active: u32,
     pub tab_ink: u32,
@@ -118,6 +120,7 @@ impl Palette {
                 address: rgb(233, 240, 238),
                 ink: rgb(26, 45, 44),
                 muted: rgb(77, 96, 93),
+                disabled: rgb(148, 163, 159),
                 band: rgb(223, 234, 231),
                 active: rgb(248, 250, 249),
                 tab_ink: rgb(38, 64, 61),
@@ -131,6 +134,7 @@ impl Palette {
                 address: rgb(19, 31, 32),
                 ink: rgb(238, 246, 244),
                 muted: rgb(174, 198, 192),
+                disabled: rgb(105, 127, 123),
                 band: rgb(17, 28, 30),
                 active: rgb(40, 56, 56),
                 tab_ink: rgb(222, 235, 232),
@@ -154,6 +158,9 @@ impl Palette {
 const TAB_HEIGHT: i32 = 44;
 const NAV_HEIGHT: i32 = 97;
 const BOOKMARK_HEIGHT: i32 = 33;
+const BOOKMARK_START: i32 = 137;
+const BOOKMARK_GAP: i32 = 4;
+const OVERFLOW_WIDTH: i32 = 28;
 
 #[derive(Clone, Copy)]
 pub enum TabAction {
@@ -179,7 +186,12 @@ struct BookmarkGlyph {
     icon: Option<Favicon>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+struct BookmarkButton {
+    hwnd: HWND,
+    glyph: BookmarkGlyph,
+}
+
+#[derive(PartialEq, Eq)]
 struct Geometry {
     width: i32,
     first_tab: usize,
@@ -187,8 +199,8 @@ struct Geometry {
     first_pinned: usize,
     visible_pinned: usize,
     bookmarks: bool,
-    visible_pins: usize,
-    pin_widths: [i32; 3],
+    overflow: bool,
+    pin_widths: Vec<i32>,
 }
 
 struct ControlPlacement {
@@ -214,8 +226,8 @@ pub struct Toolbar {
     inspect_area: Cell<Option<(i32, i32, i32, u16)>>,
     mobile_preview: Cell<bool>,
     bookmarks: HWND,
-    pins: [HWND; 3],
-    bookmark_glyphs: [RefCell<BookmarkGlyph>; 3],
+    bookmark_overflow: HWND,
+    pins: RefCell<Vec<BookmarkButton>>,
     bookmark_drop: Cell<Option<BookmarkDrop>>,
     menu: HWND,
     protection: HWND,
@@ -228,7 +240,7 @@ pub struct Toolbar {
     loading_timer: Cell<bool>,
     animate_motion: bool,
     update_available: Cell<bool>,
-    geometry: Cell<Option<Geometry>>,
+    geometry: RefCell<Option<Geometry>>,
     bookmark_bar: Cell<bool>,
     marked: Cell<bool>,
     warning: Cell<bool>,
@@ -314,12 +326,8 @@ impl Toolbar {
             inspect_area: Cell::new(None),
             mobile_preview: Cell::new(false),
             bookmarks: button("Marcadores", BOOKMARKS)?,
-            pins: [
-                button("", PIN_FIRST)?,
-                button("", PIN_FIRST + 1)?,
-                button("", PIN_FIRST + 2)?,
-            ],
-            bookmark_glyphs: Default::default(),
+            bookmark_overflow: button("Mais marcadores", BOOKMARK_OVERFLOW)?,
+            pins: RefCell::default(),
             bookmark_drop: Cell::new(None),
             menu: button("Menu do Brisa", MENU)?,
             protection: button("Proteção da página", PROTECTION)?,
@@ -336,7 +344,7 @@ impl Toolbar {
             loading_timer: Cell::new(false),
             animate_motion: client_animations(),
             update_available: Cell::new(false),
-            geometry: Cell::new(None),
+            geometry: RefCell::default(),
             bookmark_bar: Cell::new(true),
             marked: Cell::new(false),
             warning: Cell::new(false),
@@ -350,6 +358,7 @@ impl Toolbar {
             _drawing: drawing,
         };
         resources.0 = null_mut();
+        toolbar.set_history_navigation(false, false);
         for hwnd in toolbar.keyboard_controls() {
             subclass(hwnd, parent)?;
         }
@@ -363,6 +372,18 @@ impl Toolbar {
 
     pub fn palette(&self) -> Palette {
         self.palette
+    }
+
+    pub fn set_history_navigation(&self, back: bool, forward: bool) {
+        for (hwnd, enabled) in [(self.back, back), (self.forward, forward)] {
+            // SAFETY: Both are live buttons owned by this toolbar on the UI thread.
+            unsafe {
+                if (IsWindowEnabled(hwnd) != 0) != enabled {
+                    EnableWindow(hwnd, i32::from(enabled));
+                    repaint(hwnd);
+                }
+            }
+        }
     }
 
     pub fn search_hint(&self, engine: crate::protection::SearchEngine) {
@@ -427,6 +448,7 @@ impl Toolbar {
             (self.mark, "Salvar ou remover marcador (Ctrl+D)"),
             (self.menu, "Menu do Brisa"),
             (self.status, "Ver os itens bloqueados nesta aba"),
+            (self.bookmark_overflow, "Mais marcadores"),
             (self.zoom, "Zoom da página"),
         ]
         .into_iter()
@@ -474,10 +496,11 @@ impl Toolbar {
                 self.downloads,
                 self.menu,
                 self.bookmarks,
+            ])
+            .chain(self.pins.borrow().iter().map(|pin| pin.hwnd))
+            .chain([
+                self.bookmark_overflow,
                 self.status,
-                self.pins[0],
-                self.pins[1],
-                self.pins[2],
                 self.caption[0],
                 self.caption[1],
                 self.caption[2],
@@ -491,10 +514,14 @@ impl Toolbar {
         let Some(index) = order.iter().position(|handle| *handle == current) else {
             return false;
         };
+        let can_focus = |hwnd: &&HWND| {
+            // SAFETY: The handle belongs to a live toolbar child.
+            visible(**hwnd) && unsafe { IsWindowEnabled(**hwnd) != 0 }
+        };
         let next = if backwards {
-            order[..index].iter().rev().find(|hwnd| visible(**hwnd))
+            order[..index].iter().rev().find(can_focus)
         } else {
-            order[index + 1..].iter().find(|hwnd| visible(**hwnd))
+            order[index + 1..].iter().find(can_focus)
         };
         if let Some(hwnd) = next {
             // SAFETY: A visible control from this window can receive UI-thread focus.
@@ -530,11 +557,28 @@ impl Toolbar {
             .saturating_sub(count.saturating_sub(1))
             .clamp(pinned, self.tabs.len().saturating_sub(count));
         let report_width = 212;
-        let pin_area = right - report_width - 147;
-        let pin_widths = self.bookmark_widths(titles, if show_bookmarks { pin_area } else { 0 });
-        let visible_pins = pin_widths.iter().take_while(|&&width| width > 0).count();
-        for (&pin, title) in self.pins.iter().zip(titles).take(visible_pins) {
-            set_text(pin, title);
+        let pin_area = right - report_width - BOOKMARK_START - 8;
+        let mut pin_widths = if show_bookmarks {
+            self.bookmark_widths(titles, pin_area)
+        } else {
+            Vec::new()
+        };
+        pin_widths.truncate(self.prepare_bookmark_buttons(pin_widths.len()));
+        let overflow = show_bookmarks && pin_widths.len() < titles.len();
+        if overflow {
+            let used: i32 = pin_widths.iter().map(|width| width + BOOKMARK_GAP).sum();
+            let mut remaining = pin_area - used;
+            while remaining < OVERFLOW_WIDTH
+                && let Some(width) = pin_widths.pop()
+            {
+                remaining += width + BOOKMARK_GAP;
+            }
+        }
+        let pins = self.pins.borrow();
+        for (pin, title) in pins.iter().zip(titles).take(pin_widths.len()) {
+            if get_text(pin.hwnd) != *title {
+                set_text(pin.hwnd, title);
+            }
         }
         let geometry = Geometry {
             width,
@@ -543,14 +587,14 @@ impl Toolbar {
             first_pinned: pinned_first,
             visible_pinned: pinned_visible,
             bookmarks: show_bookmarks,
-            visible_pins,
+            overflow,
             pin_widths,
         };
-        if self.geometry.get() == Some(geometry) {
+        if self.geometry.borrow().as_ref() == Some(&geometry) {
             return;
         }
         let tab_width = (available / count.max(1) as i32).clamp(124, 220);
-        let mut controls = Vec::with_capacity(self.tabs.len() * 2 + 19);
+        let mut controls = Vec::with_capacity(self.tabs.len() * 2 + pins.len() + 19);
         let mut place = |hwnd, x, y, w, h, shown: bool| {
             controls.push(ControlPlacement {
                 hwnd,
@@ -598,19 +642,31 @@ impl Toolbar {
             show_bookmarks,
         );
         place(self.bookmarks, 12, 99, 121, 28, show_bookmarks);
-        let mut pin_x = 137;
-        for (&pin, pin_width) in self.pins.iter().zip(pin_widths) {
-            place(pin, pin_x, 99, pin_width, 28, pin_width > 0);
-            pin_x += pin_width + 4;
+        let mut pin_x = BOOKMARK_START;
+        for (index, pin) in pins.iter().enumerate() {
+            let pin_width = geometry.pin_widths.get(index).copied().unwrap_or_default();
+            place(pin.hwnd, pin_x, 99, pin_width, 28, pin_width > 0);
+            if pin_width > 0 {
+                pin_x += pin_width + BOOKMARK_GAP;
+            }
         }
+        place(
+            self.bookmark_overflow,
+            pin_x,
+            99,
+            OVERFLOW_WIDTH,
+            28,
+            overflow,
+        );
+        drop(pins);
         if position_controls(&controls) {
-            self.geometry.set(Some(geometry));
+            self.geometry.replace(Some(geometry));
         }
         self.repaint_all();
     }
 
-    fn bookmark_widths(&self, titles: &[String], mut remaining: i32) -> [i32; 3] {
-        let mut widths = [0; 3];
+    fn bookmark_widths(&self, titles: &[String], mut remaining: i32) -> Vec<i32> {
+        let mut widths = Vec::new();
         if remaining < 42 || titles.is_empty() {
             return widths;
         }
@@ -622,22 +678,47 @@ impl Toolbar {
                 return widths;
             }
             let previous = SelectObject(dc, self.font);
-            for (width, title) in widths.iter_mut().zip(titles) {
-                if remaining < 42 {
-                    break;
-                }
+            for title in titles {
                 let text = wide(title);
                 let mut extent = windows_sys::Win32::Foundation::SIZE::default();
                 GetTextExtentPoint32W(dc, text.as_ptr(), (text.len() - 1) as i32, &mut extent);
-                *width = (extent.cx * 96 / self.dpi + 34)
-                    .clamp(42, 170)
-                    .min(remaining);
-                remaining -= *width + 4;
+                let width = (extent.cx * 96 / self.dpi + 34).clamp(42, 170);
+                if width + BOOKMARK_GAP > remaining {
+                    break;
+                }
+                widths.push(width);
+                remaining -= width + BOOKMARK_GAP;
             }
             SelectObject(dc, previous);
             ReleaseDC(self.parent, dc);
         }
         widths
+    }
+
+    fn prepare_bookmark_buttons(&self, count: usize) -> usize {
+        let mut pins = self.pins.borrow_mut();
+        while pins.len() < count {
+            let id = PIN_FIRST + pins.len() as u16;
+            let Ok(hwnd) = button(self.parent, "", id, self.font) else {
+                break;
+            };
+            if subclass(hwnd, self.parent).is_err() {
+                destroy(hwnd);
+                break;
+            }
+            pins.push(BookmarkButton {
+                hwnd,
+                glyph: BookmarkGlyph::default(),
+            });
+        }
+        pins.len()
+    }
+
+    pub fn visible_bookmarks(&self) -> usize {
+        self.geometry
+            .borrow()
+            .as_ref()
+            .map_or(0, |geometry| geometry.pin_widths.len())
     }
 
     pub fn update_zoom(&self, factor: f64) {
@@ -649,22 +730,19 @@ impl Toolbar {
     }
 
     pub fn bookmark_icon(&self, index: usize, folder: bool, stored: Option<&str>) {
-        let Some(glyph) = self.bookmark_glyphs.get(index) else {
+        let mut pins = self.pins.borrow_mut();
+        let Some(pin) = pins.get_mut(index) else {
             return;
         };
-        let changed = {
-            let mut glyph = glyph.borrow_mut();
-            let mut changed = glyph.folder != folder;
-            glyph.folder = folder;
-            if glyph.stored.as_deref() != stored {
-                glyph.icon = stored.and_then(Favicon::from_stored);
-                glyph.stored = stored.map(str::to_owned);
-                changed = true;
-            }
-            changed
-        };
+        let glyph = &mut pin.glyph;
+        let changed = glyph.folder != folder || glyph.stored.as_deref() != stored;
+        glyph.folder = folder;
+        if glyph.stored.as_deref() != stored {
+            glyph.icon = stored.and_then(Favicon::from_stored);
+            glyph.stored = stored.map(str::to_owned);
+        }
         if changed {
-            repaint(self.pins[index]);
+            repaint(pin.hwnd);
         }
     }
 
@@ -727,7 +805,7 @@ impl Toolbar {
         }
         let previous = std::mem::replace(&mut self.font, font);
         self.dpi = dpi;
-        self.geometry.set(None);
+        self.geometry.take();
         self.inspect_area.set(None);
         // SAFETY: These handles are live toolbar controls. The new font
         // remains owned by the toolbar and every control releases the old one.
@@ -826,8 +904,9 @@ impl Toolbar {
         let id = item.CtlID as u16;
         let rect = item.rcItem;
         let s = |value| scale(value, self.dpi);
-        let hot = cursor_over(item.hwndItem) || item.itemState & ODS_SELECTED != 0;
-        let focused = item.itemState & ODS_FOCUS != 0;
+        let disabled = item.itemState & ODS_DISABLED != 0;
+        let hot = !disabled && (cursor_over(item.hwndItem) || item.itemState & ODS_SELECTED != 0);
+        let focused = !disabled && item.itemState & ODS_FOCUS != 0;
         if let Some(action) = self.tab_action(id) {
             let (index, is_close) = match action {
                 TabAction::Close(i) => (i, true),
@@ -936,6 +1015,7 @@ impl Toolbar {
             GOTO_HOME => Some(Icon::Home),
             NEW_TAB => Some(Icon::Plus),
             TAB_LIST => Some(Icon::Chevron),
+            BOOKMARK_OVERFLOW => Some(Icon::Overflow),
             PROTECTION => Some(Icon::Shield),
             MARK => Some(Icon::Star(self.marked.get())),
             MENU => Some(Icon::Menu),
@@ -964,7 +1044,9 @@ impl Toolbar {
         } else {
             self.palette.surface
         };
-        let ink = if dark {
+        let ink = if disabled {
+            self.palette.disabled
+        } else if dark {
             self.palette.tab_ink
         } else if id == PROTECTION && self.warning.get() {
             self.palette.warning
@@ -1046,10 +1128,11 @@ impl Toolbar {
             }
             return;
         }
+        let pins = self.pins.borrow();
         let bookmark_glyph = id
             .checked_sub(PIN_FIRST)
-            .and_then(|index| self.bookmark_glyphs.get(index as usize))
-            .map(RefCell::borrow);
+            .and_then(|index| pins.get(usize::from(index)))
+            .map(|pin| &pin.glyph);
         let bookmark_icon_rect = RECT {
             left: rect.left + s(5),
             right: rect.left + s(26),
@@ -1118,7 +1201,7 @@ impl Toolbar {
         {
             icon.draw(item.hDC, bookmark_icon_rect, s(16));
         }
-        if id == BOOKMARKS || (PIN_FIRST..PIN_FIRST + 3).contains(&id) {
+        if id == BOOKMARKS || bookmark_glyph.is_some() {
             let bounds = RECT {
                 left: rect.left + s(28),
                 right: rect.right - s(5),
@@ -1233,7 +1316,7 @@ impl Toolbar {
         if let Some(tab) = self.tabs.last() {
             self.tab_tip(tab, TTM_ADDTOOLW);
         }
-        self.geometry.set(None);
+        self.geometry.take();
         Ok(())
     }
 
@@ -1356,7 +1439,7 @@ impl Toolbar {
         let mut tab = self.tabs.remove(from);
         tab.pinned = pinned;
         self.tabs.insert(to, tab);
-        self.geometry.set(None);
+        self.geometry.take();
     }
 
     pub fn tab_drop_at(
@@ -1443,7 +1526,7 @@ impl Toolbar {
             self.tab_tip(&tab, TTM_DELTOOLW);
             destroy(tab.title);
             destroy(tab.close);
-            self.geometry.set(None);
+            self.geometry.take();
             self.sync_loading_timer();
         }
     }
@@ -1484,10 +1567,16 @@ impl Toolbar {
     pub fn menu_anchor(&self, command: u16) -> HWND {
         match command {
             BOOKMARKS => self.bookmarks,
+            BOOKMARK_OVERFLOW => self.bookmark_overflow,
             PROTECTION => self.protection,
             DOWNLOADS => self.downloads,
             INSPECT_MOBILE => self.inspect_controls[0],
             TAB_LIST => self.tab_list,
+            id if id >= PIN_FIRST => self
+                .pins
+                .borrow()
+                .get(usize::from(id - PIN_FIRST))
+                .map_or(self.bookmarks, |pin| pin.hwnd),
             _ => self.menu,
         }
     }
@@ -1501,15 +1590,15 @@ impl Toolbar {
         unsafe {
             let mut bounds = RECT::default();
             if let Some(index) = index {
-                if GetWindowRect(self.pins[index], &mut bounds) == 0 {
+                let pins = self.pins.borrow();
+                let pin = pins.get(index)?;
+                if GetWindowRect(pin.hwnd, &mut bounds) == 0 {
                     return None;
                 }
                 let offset = point.x - bounds.left;
                 let width = bounds.right - bounds.left;
                 return Some(
-                    if self.bookmark_glyphs[index].borrow().folder
-                        && (width / 4..width * 3 / 4).contains(&offset)
-                    {
+                    if pin.glyph.folder && (width / 4..width * 3 / 4).contains(&offset) {
                         BookmarkDrop::Into(index)
                     } else if offset < width / 2 {
                         BookmarkDrop::Before(index)
@@ -1525,7 +1614,13 @@ impl Toolbar {
 
     pub fn show_bookmark_drop(&self, drop: Option<BookmarkDrop>) {
         if self.bookmark_drop.replace(drop) != drop {
-            for hwnd in self.pins.into_iter().chain([self.bookmarks]) {
+            for hwnd in self
+                .pins
+                .borrow()
+                .iter()
+                .map(|pin| pin.hwnd)
+                .chain([self.bookmarks])
+            {
                 repaint(hwnd);
             }
         }
@@ -1568,8 +1663,9 @@ impl Toolbar {
         }
         // SAFETY: Each handle belongs to this live toolbar and the rect's storage is writable.
         unsafe {
+            let pins = self.pins.borrow();
             if position == -1 {
-                let index = self.pins.iter().position(|&pin| pin == source);
+                let index = pins.iter().position(|pin| pin.hwnd == source);
                 if source != self.bookmarks && index.is_none() {
                     return None;
                 }
@@ -1597,10 +1693,10 @@ impl Toolbar {
             {
                 return None;
             }
-            let pin = self.pins.iter().position(|&pin| {
+            let pin = pins.iter().position(|pin| {
                 let mut bounds = RECT::default();
-                IsWindowVisible(pin) != 0
-                    && GetWindowRect(pin, &mut bounds) != 0
+                IsWindowVisible(pin.hwnd) != 0
+                    && GetWindowRect(pin.hwnd, &mut bounds) != 0
                     && PtInRect(&bounds, point) != 0
             });
             Some((point, pin))
@@ -2017,7 +2113,7 @@ unsafe extern "system" fn child_keys(
             SendMessageW(hwnd, EM_SETSEL, 0, -1);
             return 0;
         }
-        let pin = (i32::from(PIN_FIRST)..i32::from(PIN_FIRST) + 3).contains(&id);
+        let pin = id >= i32::from(PIN_FIRST);
         if pin && msg == WM_SETTEXT {
             let result = DefSubclassProc(hwnd, msg, wparam, lparam);
             repaint(hwnd);
@@ -2119,15 +2215,15 @@ unsafe extern "system" fn child_keys(
 fn drag_input(hwnd: HWND, parent: HWND, id: u16, msg: u32, key: WPARAM, pos: LPARAM) -> bool {
     let press = windows_sys::w!("Brisa.DragPress");
     let dragging = windows_sys::w!("Brisa.Dragging");
-    let (slot, moving, drop, cancel) = if id >= TAB_LABEL_FIRST {
-        (id - TAB_LABEL_FIRST, TAB_DRAG, TAB_DROP, TAB_DRAG_CANCEL)
-    } else {
+    let (slot, moving, drop, cancel) = if id >= PIN_FIRST {
         (
             id - PIN_FIRST,
             BOOKMARK_DRAG,
             BOOKMARK_DROP,
             BOOKMARK_DRAG_CANCEL,
         )
+    } else {
+        (id - TAB_LABEL_FIRST, TAB_DRAG, TAB_DROP, TAB_DRAG_CANCEL)
     };
     let point = |pos: LPARAM| POINT {
         x: i32::from(pos as i16),

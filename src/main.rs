@@ -29,6 +29,8 @@ mod omnibox;
 #[cfg(windows)]
 mod profile;
 #[cfg(windows)]
+mod site_permissions;
+#[cfg(windows)]
 mod translation;
 #[cfg(windows)]
 mod updates;

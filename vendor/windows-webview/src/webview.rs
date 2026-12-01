@@ -171,6 +171,22 @@ impl WebView {
         unsafe { self.0.Stop() }.ok()
     }
 
+    /// Returns whether the navigation history contains a previous page.
+    pub fn can_go_back(&self) -> Result<bool> {
+        let mut available = BOOL::default();
+        // SAFETY: The WebView is live on this apartment and the output is writable.
+        unsafe { (self.0.vtable().CanGoBack)(self.0.as_raw(), &mut available) }
+            .map(|| available.as_bool())
+    }
+
+    /// Returns whether the navigation history contains a next page.
+    pub fn can_go_forward(&self) -> Result<bool> {
+        let mut available = BOOL::default();
+        // SAFETY: The WebView is live on this apartment and the output is writable.
+        unsafe { (self.0.vtable().CanGoForward)(self.0.as_raw(), &mut available) }
+            .map(|| available.as_bool())
+    }
+
     /// Navigates back to the previous page in the navigation history.
     pub fn go_back(&self) -> Result<()> {
         unsafe { self.0.GoBack() }.ok()
@@ -348,11 +364,32 @@ impl WebView {
     }
 
     subscription! {
+        /// Subscribes to URL changes within the current document.
+        on_same_document_source_changed(String) =>
+            SameDocumentSourceChanged, add_SourceChanged / remove_SourceChanged
+    }
+
+    subscription! {
         /// Subscribes to the process-failed event.
         ///
         /// A renderer crash can be reloaded; a browser-process exit requires a new `WebView`.
         on_process_failed(ProcessFailedArgs) =>
             ProcessFailed, add_ProcessFailed / remove_ProcessFailed
+    }
+
+    /// Subscribes to changes in the navigation history.
+    pub fn on_history_changed<F: FnMut() + 'static>(
+        &self,
+        handler: F,
+    ) -> Result<EventRegistration> {
+        let handler = handler::HistoryChanged::create(handler);
+        // SAFETY: The WebView and the event handler belong to the same COM apartment.
+        let token = unsafe { self.0.add_HistoryChanged(&handler)? };
+        let source = self.0.clone();
+        Ok(EventRegistration::new(move || {
+            // SAFETY: This guard retains the originating WebView and is dropped on its apartment.
+            let _ = unsafe { source.remove_HistoryChanged(token) };
+        }))
     }
 
     /// Subscribes to HTML fullscreen state changes.
