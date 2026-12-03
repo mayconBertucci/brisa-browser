@@ -21,6 +21,8 @@ pub enum Page {
     Protection,
     #[serde(rename = "markdown")]
     Markdown,
+    #[serde(rename = "player")]
+    Player,
 }
 
 impl Page {
@@ -31,6 +33,7 @@ impl Page {
             Self::Settings => "Configurações",
             Self::Protection => "Bloqueios",
             Self::Markdown => "Visualizador de Markdown",
+            Self::Player => "Brisa Play",
         }
     }
 
@@ -41,6 +44,7 @@ impl Page {
             Self::Settings => "brisa://configuracoes",
             Self::Protection => "brisa://protecao",
             Self::Markdown => "brisa://markdown",
+            Self::Player => "brisa://player",
         }
     }
 
@@ -51,9 +55,23 @@ impl Page {
             Self::Settings,
             Self::Protection,
             Self::Markdown,
+            Self::Player,
         ]
         .into_iter()
         .find(|page| address.trim().trim_end_matches('/') == page.address())
+    }
+
+    pub fn document_url(self) -> &'static str {
+        match self {
+            Self::Player => crate::player::URL,
+            _ => URL,
+        }
+    }
+
+    pub fn shares_tab(self, other: Self) -> bool {
+        self == other
+            || (!matches!(self, Self::Markdown | Self::Player)
+                && !matches!(other, Self::Markdown | Self::Player))
     }
 }
 
@@ -174,7 +192,8 @@ impl Command {
     pub fn allowed(&self, page: Page) -> bool {
         use Command::*;
         match self {
-            Ready | Show { .. } => true,
+            Ready => true,
+            Show { page: target } => *target != Page::Player,
             Open { .. } => matches!(page, Page::Bookmarks | Page::History),
             RenderMarkdown { .. } | OpenMarkdownLink { .. } => page == Page::Markdown,
             AddFolder { .. }

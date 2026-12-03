@@ -1,12 +1,21 @@
 [package]
 name = "brisa-browser"
-version = "1.0.10"
+version = "1.0.11"
 edition = "2024"
 license = "MIT"
+default-run = "brisa"
 
 [[bin]]
 name = "brisa"
 path = "src/main.rs"
+
+[[bin]]
+name = "brisa-mac-rules"
+path = "macos/filter-rules.rs"
+required-features = ["macos-rules"]
+
+[features]
+macos-rules = ["adblock/content-blocking"]
 
 [dependencies]
 adblock = { version = "0.12", default-features = false, features = ["embedded-domain-resolver"] }

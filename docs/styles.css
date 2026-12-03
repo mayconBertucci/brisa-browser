@@ -154,3 +154,7 @@ th:last-child, td:last-child { padding-right: 0; text-align: right; }
   .language-nav a { padding-inline: .33rem; }
   th, td { padding-inline: .25rem; }
 }
+
+.platform-downloads { display:flex; flex-wrap:wrap; gap:.55rem; align-items:center; }
+.download.secondary { color:var(--ink,#18392d); background:transparent; border:1px solid currentColor; }
+.download.secondary:hover { background:#e2eee6; }

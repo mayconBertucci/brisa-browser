@@ -43,7 +43,7 @@ use crate::{
     color_picker,
     favicon::Favicon,
     instance::ProfileWindow,
-    omnibox,
+    omnibox, player,
     profile::{
         self, BookmarkItem, BookmarkPlacement, Link, Preferences, Store, Theme, display_title,
     },
@@ -60,6 +60,7 @@ const MAX_EXTRA_RULES_BYTES: u64 = 8 * 1024 * 1024;
 const TRANSLATE: u16 = 201;
 const PICK_COLOR: u16 = 202;
 const VIEW_MARKDOWN: u16 = 203;
+const VIEW_PLAYER: u16 = 204;
 const PARK: u16 = 208;
 const SHELF: u16 = 209;
 const ZOOM_IN: u16 = 211;
@@ -354,6 +355,10 @@ enum Pending {
         tab: usize,
         message: CenterMessage,
     },
+    PlayerSite {
+        tab: usize,
+        url: url::Url,
+    },
     TranslatePage {
         tab: usize,
         navigation: u64,
@@ -560,6 +565,10 @@ impl Browser {
         if page == CenterPage::Protection {
             return self.protection_details();
         }
+        if page == CenterPage::Player {
+            let private = self.current().is_ok_and(|tab| tab.private);
+            return self.open_center_section(page, private, None);
+        }
         let source = self
             .tabs
             .get(self.active)
@@ -575,10 +584,7 @@ impl Browser {
         source: Option<usize>,
     ) -> AppResult<()> {
         if let Some(index) = self.tabs.iter().position(|tab| {
-            tab.private == private
-                && tab.center.is_some_and(|center| {
-                    (center == CenterPage::Markdown) == (page == CenterPage::Markdown)
-                })
+            tab.private == private && tab.center.is_some_and(|center| center.shares_tab(page))
         }) {
             let tab = &mut self.tabs[index];
             let changed = tab.center != Some(page);
@@ -613,14 +619,14 @@ impl Browser {
     }
 
     fn start_tab(&mut self, mut tab: Tab, target: Option<&str>, index: usize) -> AppResult<()> {
-        let internal = tab.center.is_some();
-        tab.page.borrow_mut().new_tab_home = target.is_none() && !tab.private && !internal;
-        if !internal {
+        let center = tab.center;
+        tab.page.borrow_mut().new_tab_home = target.is_none() && !tab.private && center.is_none();
+        if center.is_none() {
             register_resource_filter(&mut tab, &self.runtime)?;
         }
         self.add_tab(tab, index)?;
-        if internal {
-            self.current()?.web.navigate(center::URL)?;
+        if let Some(page) = center {
+            self.current()?.web.navigate(page.document_url())?;
         } else {
             self.navigate(target)?;
             if target.is_none() {
@@ -1546,6 +1552,10 @@ impl Browser {
                 let private = self.current()?.private;
                 self.open_center_section(CenterPage::Markdown, private, None)?;
             }
+            VIEW_PLAYER => {
+                let private = self.current()?.private;
+                self.open_center_section(CenterPage::Player, private, None)?;
+            }
             TRANSLATE => {
                 let tab = self.current()?;
                 let (id, navigation) = (tab.id, tab.page.borrow().document_navigation);
@@ -2316,6 +2326,7 @@ impl Browser {
                 serde_json::json!({ "preferences": self.store.data.preferences, "download_folder": folder })
             }
             CenterPage::Markdown => serde_json::json!({}),
+            CenterPage::Player => return Ok(()),
             CenterPage::Protection => tab.protection_source
                 .and_then(|id| self.tabs.iter().find(|candidate| candidate.id == id && candidate.private == tab.private))
                 .map_or_else(|| serde_json::json!({ "entries": [] }), |origin| {
@@ -2596,6 +2607,7 @@ impl Browser {
                             .icon(Icon::Eyedropper),
                         MenuItem::action(VIEW_MARKDOWN, "Visualizador de Markdown")
                             .icon(Icon::Document),
+                        MenuItem::action(VIEW_PLAYER, "Brisa Play").icon(Icon::Play),
                         MenuItem::action(INSPECT, "Inspetor").shortcut("F12"),
                         MenuItem::action(INSPECT_MOBILE, "Modo responsivo").icon(Icon::Mobile),
                         MenuItem::action(crate::inspector::DETACHED, "DevTools em janela separada"),
@@ -2660,6 +2672,7 @@ impl Browser {
             }
             .icon(Icon::Eyedropper),
             MenuItem::action(VIEW_MARKDOWN, "Visualizador de Markdown").icon(Icon::Document),
+            MenuItem::action(VIEW_PLAYER, "Brisa Play").icon(Icon::Play),
         ];
         let command = chrome_menu::pick(
             self.runtime.hwnd,
@@ -3220,6 +3233,15 @@ impl Browser {
                 );
             }
             Some(Pending::Center { tab, message }) => self.center_command(tab, message)?,
+            Some(Pending::PlayerSite { tab, url }) => {
+                if let Some(source) = self
+                    .tabs
+                    .iter()
+                    .find(|source| source.id == tab && source.center == Some(CenterPage::Player))
+                {
+                    self.new_tab(Some(url.as_str()), source.private)?;
+                }
+            }
             Some(Pending::TranslatePage {
                 tab,
                 navigation,
@@ -3952,7 +3974,8 @@ fn prepare_center(
     let web = controller.webview()?;
     let settings = web.settings()?;
     settings.set_host_objects_allowed(false)?;
-    settings.set_web_message_enabled(true)?;
+    let media = center == CenterPage::Player;
+    settings.set_web_message_enabled(!media)?;
     settings.set_password_autosave_enabled(false)?;
     settings.set_general_autofill_enabled(false)?;
     settings.set_dev_tools_enabled(false)?;
@@ -3963,13 +3986,22 @@ fn prepare_center(
         ..Page::default()
     }));
     let events = vec![
-        web.on_navigation_starting(|args| {
-            if args.uri() != center::URL {
+        web.on_navigation_starting(move |args| {
+            if args.uri() != center.document_url() {
                 let _ = args.set_cancel(true);
             }
         })?,
-        web.on_new_window_requested(|args| {
-            let _ = args.set_handled(true);
+        web.on_new_window_requested({
+            let runtime = Rc::clone(&runtime);
+            move |args| {
+                let _ = args.set_handled(true);
+                if media
+                    && args.is_user_initiated()
+                    && let Some(url) = player::catalog_page(&args.uri()).or_else(|| player::party_page(&args.uri()))
+                {
+                    runtime.enqueue(Pending::PlayerSite { tab: id, url });
+                }
+            }
         })?,
         web.on_permission_requested(|args| {
             let _ = args.set_state(PermissionState::Deny);
@@ -3977,8 +4009,12 @@ fn prepare_center(
         web.on_download_starting(|args| {
             let _ = args.set_cancel(true);
         })?,
-        web.on_web_resource_requested("*", |request| {
-            Some(center::response(&request.uri(), &request.method()))
+        web.on_web_resource_requested("*", move |request| {
+            if media {
+                player::response(&request.uri(), &request.method())
+            } else {
+                Some(center::response(&request.uri(), &request.method()))
+            }
         })?,
         {
             let runtime = Rc::clone(&runtime);

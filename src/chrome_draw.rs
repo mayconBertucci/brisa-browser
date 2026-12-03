@@ -41,6 +41,7 @@ pub enum Icon {
     Loading(f32),
     Check,
     Tools,
+    Play,
     Eyedropper,
     Document,
     Swatch(u32),
@@ -204,6 +205,9 @@ impl Canvas {
                 ]);
                 line(&[(7.0, 7.5), (7.0, 4.0), (13.0, 4.0), (13.0, 7.5)]);
                 line(&[(3.0, 11.0), (17.0, 11.0)]);
+            }
+            Icon::Play => {
+                line(&[(6.0, 3.5), (16.5, 10.0), (6.0, 16.5), (6.0, 3.5)]);
             }
             Icon::Eyedropper => {
                 line(&[(6.0, 9.0), (11.0, 14.0)]);

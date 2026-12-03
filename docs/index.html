@@ -35,8 +35,8 @@
         <div class="hero-copy">
           <h1>Veja o que seu navegador bloqueia</h1>
           <p>O Brisa bloqueia anúncios de rede, rastreadores e pop-ups automáticos. Pelo escudo, você vê o endereço bloqueado, o motivo e os controles de cada site.</p>
-          <a class="download" href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/Brisa-Windows-x64.exe" data-local-file="Brisa-Windows-x64.exe" download><span aria-hidden="true">↓</span> Baixar para Windows</a>
-          <p class="requirements">Windows 10 &amp; 11 · x64</p>
+          <div class="platform-downloads"><a class="download" href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/Brisa-Windows-x64.exe" data-local-file="Brisa-Windows-x64.exe" download><span aria-hidden="true">↓</span> Baixar para Windows</a><a class="download secondary" href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/Brisa-macOS.dmg" download><span aria-hidden="true">↓</span> Baixar para Mac</a></div>
+          <p class="requirements">Windows 10 e 11 x64 · macOS 13 ou posterior</p>
         </div>
         <figure class="ram" aria-labelledby="memory-title">
           <h2 id="memory-title">RAM privada com uma aba aberta</h2>
@@ -87,6 +87,7 @@
         <div>
           <dl class="results"><div><dt>Bloqueios observados no servidor de teste</dt><dd>As requisições de um anúncio, um rastreador e um pop-up automático ficaram fora do servidor. Páginas e fluxos legítimos continuaram funcionando.</dd></div><div><dt>Sessões, permissões e atualização</dt><dd>Verificamos cookies durante limpeza de cache, controles por origem, proteções de transporte e validação SHA-256 do instalador.</dd></div><div><dt>Dependências consultadas</dt><dd>RustSec e OSV foram consultados. O OSV retornou 0 alertas conhecidos nas 70 versões Rust e npm verificadas.</dd></div></dl>
           <div class="translate"><h3>Tradução e ferramentas na versão 1.0.10</h3><p>Traduza um e-mail em outro idioma dentro de uma página em português. Com o botão direito, traduza só o trecho selecionado, no mesmo lugar. O texto é processado no computador.</p><p>Em Ferramentas, use a lupa para copiar uma cor em HEX ou RGB. Abra um arquivo Markdown ou cole o texto para ver a prévia local com tabelas e listas de tarefas.</p></div>
+          <div class="translate"><h3>Brisa Play na versão 1.0.11</h3><p>Importe uma lista M3U ou explore canais oficiais e serviços do Brasil e da Espanha. O player oferece HLS e vídeos sob demanda, com seleção de áudio, legendas e qualidade quando a fonte disponibiliza essas opções.</p></div>
         </div>
       </div>
     </section>
@@ -95,22 +96,22 @@
       <div class="wrap split">
         <div>
           <h2>Baixe o Brisa</h2>
-          <p class="intro">Para Windows 10 e 11 x64. O instalador oferece português, espanhol e inglês.</p>
-          <a class="download" href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/Brisa-Windows-x64.exe" data-local-file="Brisa-Windows-x64.exe" download><span aria-hidden="true">↓</span> Baixar para Windows</a>
+          <p class="intro">Escolha a versão para Windows x64 ou Mac com Apple Silicon ou Intel.</p>
+          <div class="platform-downloads"><a class="download" href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/Brisa-Windows-x64.exe" data-local-file="Brisa-Windows-x64.exe" download><span aria-hidden="true">↓</span> Baixar para Windows</a><a class="download secondary" href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/Brisa-macOS.dmg" download><span aria-hidden="true">↓</span> Baixar para Mac</a></div>
           <div class="links">
             <a href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/SHA256SUMS.txt" data-local-file="SHA256SUMS.txt">Soma SHA-256</a>
             <a href="https://github.com/mayconBertucci/brisa-browser/releases/latest">Notas da versão</a>
-            <a href="https://github.com/mayconBertucci/brisa-browser/blob/v1.0.9/PRIVACIDADE.md">Política de privacidade</a>
+            <a href="https://github.com/mayconBertucci/brisa-browser/blob/v1.0.11/PRIVACIDADE.md">Política de privacidade</a>
           </div>
         </div>
-        <div class="faq"><details><summary>O que preciso para instalar?</summary><p>O Brisa usa o Microsoft Edge WebView2. Se ele estiver ausente, o instalador busca o componente oficial da Microsoft.</p></details><details><summary>Como ativo a tradução local?</summary><p>Instale o Node.js no local padrão do Windows. Na primeira tradução para um idioma, o Brisa pode baixar o modelo correspondente.</p></details><details><summary>O instalador tem assinatura digital?</summary><p>A versão 1.0.10 é distribuída sem assinatura Authenticode. Confira o SHA-256 do arquivo na release oficial.</p></details></div>
+        <div class="faq"><details><summary>O que preciso para instalar?</summary><p>No Windows, o instalador busca o componente oficial WebView2 se ele estiver ausente. No Mac, abra a imagem de disco e arraste o Brisa para Aplicativos.</p></details><details><summary>Como ativo a tradução local?</summary><p>Instale o Node.js para usar a tradução local. Na primeira tradução para um idioma, o Brisa pode baixar o modelo correspondente.</p></details><details><summary>O instalador tem assinatura digital?</summary><p>O instalador do Windows é distribuído sem assinatura Authenticode. O app para Mac tem assinatura ad hoc e ainda não é notarizado. Confira o SHA-256 na release oficial.</p></details></div>
       </div>
     </section>
   </main>
 
   <footer class="footer"><div class="wrap">
     <a class="brand" href="#main"><img src="brisa.png" alt="" width="27" height="27"> Brisa</a>
-    <p>Interface em Rust. Renderização com Microsoft Edge WebView2.</p>
+    <p>Renderização com WebView2 no Windows e WebKit no macOS.</p>
   </div></footer>
 </body>
 </html>

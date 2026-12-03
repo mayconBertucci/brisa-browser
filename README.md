@@ -1,4 +1,4 @@
-# Brisa 1.0.10
+# Brisa 1.0.11
 
 O Brisa é um navegador gratuito para Windows x64. A interface e a lógica do aplicativo são escritas em Rust. O Microsoft Edge WebView2 renderiza as páginas e mantém o motor atualizado pelo Windows.
 
@@ -14,7 +14,7 @@ Quando o WebView2 Evergreen está ausente, o instalador baixa o runtime da Micro
 
 Se aparecer **Este perfil do Brisa já está aberto**, localize as janelas de versões anteriores pelo menu da barra de tarefas e feche-as antes de abrir a versão nova. O arquivo de bloqueio protege os favoritos, as configurações e os dados da sessão contra atualizações de duas versões ao mesmo tempo.
 
-O instalador da versão 1.0.10 é distribuído sem assinatura Authenticode. O SmartScreen pode sinalizar um aplicativo cuja reputação ainda é desconhecida. Compare o resultado do comando abaixo com a soma SHA-256 publicada na release. [Soma SHA-256 da versão mais recente](https://github.com/mayconBertucci/brisa-browser/releases/latest/download/SHA256SUMS.txt) · [Reputação no SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+O instalador da versão 1.0.11 é distribuído sem assinatura Authenticode. O SmartScreen pode sinalizar um aplicativo cuja reputação ainda é desconhecida. Compare o resultado do comando abaixo com a soma SHA-256 publicada na release. [Soma SHA-256 da versão mais recente](https://github.com/mayconBertucci/brisa-browser/releases/latest/download/SHA256SUMS.txt) · [Reputação no SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 
 ```powershell
 Get-FileHash -LiteralPath .\Brisa-Windows-x64.exe -Algorithm SHA256
@@ -53,6 +53,7 @@ Medição no mesmo Windows, com uma página local de 120 artigos, um perfil novo
 | Tradução | Clique com o botão direito na página e escolha **Traduzir para [idioma]** ou **Mostrar texto original**. Defina o destino em **Configurações › Idiomas › Traduzir para**. A ação também está em **⋯ › Ferramentas**. |
 | Seleção de cor | Em **Ferramentas**, ao lado da barra de endereço, escolha **Selecionar cor da página**. Use a lupa para escolher um pixel e copie o valor em HEX ou RGB. |
 | Markdown | Em **Ferramentas**, abra **Visualizador de Markdown**. Cole texto ou abra um arquivo para ver a prévia formatada. |
+| Brisa Play | Em **Ferramentas**, abra **Brisa Play**. Use links HTTPS, importe uma lista M3U ou abra um vídeo local. Escolha **Ao vivo** ou **Sob demanda**. |
 | DevTools | Pressione **F12** para inspecionar a aba. Use o ícone de celular no painel para ativar a visualização responsiva. Você pode escolher um tamanho de celular ou tablet, informar as dimensões e girar a tela. O Brisa restaura a visualização original ao fechar o inspetor. |
 | Downloads | Use o botão **Downloads** ou **Ctrl+J** para ver os downloads recentes desta sessão e abrir arquivos concluídos. Clique fora do painel para fechá-lo. Escolha **Alterar pasta…** no painel ou **Configurações › Downloads** para definir onde salvar os próximos arquivos. |
 | Atualizações | No perfil padrão, o Brisa consulta novas versões ao abrir, quando o atalho reativa a janela e a cada seis horas. No menu **⋯ › Atualização disponível**, confirme em **Atualizar**. O Brisa baixa o instalador oficial, verifica seu SHA-256 e pede ao Windows para iniciá-lo. O instalador atualiza a instalação existente e reabre o navegador. O Windows pode pedir sua confirmação. |
@@ -67,6 +68,10 @@ Em uma página com vários idiomas, o Brisa identifica o idioma dos trechos de t
 A interface usa português do Brasil. O modelo local de português pode apresentar construções de outras variantes.
 
 O visualizador de Markdown processa arquivos localmente. A prévia inclui tabelas, listas, código e citações. O HTML embutido aparece como texto e as imagens aparecem pela descrição. Links públicos são abertos por clique em outra aba.
+
+### Brisa Play
+
+Adicione transmissões HLS (`.m3u8`), vídeos MP4 ou WebM e listas M3U de fontes que você pode acessar. Se o provedor servir mídia pelo navegador, ele precisa permitir requisições entre origens (CORS). A lista é mantida na aba e a reprodução tenta reconectar até três vezes após uma falha temporária. Nas transmissões HLS com faixas alternativas, o player dá preferência ao português quando disponível.
 
 ## Segurança e compatibilidade
 
@@ -99,4 +104,4 @@ Para assinar o aplicativo e o instalador, adicione `-CodeSigningThumbprint` com 
 
 ## Página de lançamento
 
-Abra [a página local do Brisa](docs/index.html). O site é estático e pode ser publicado no GitHub Pages de um repositório público dedicado ao Brisa. Use o [kit de publicação](target/distribution/Brisa-1.0.10-GitHub-Pages.zip) e siga o [guia de publicação](installer/PUBLICAR.md).
+Abra [a página local do Brisa](docs/index.html). O site é estático e pode ser publicado no GitHub Pages de um repositório público dedicado ao Brisa. Use o [kit de publicação](target/distribution/Brisa-1.0.11-GitHub-Pages.zip) e siga o [guia de publicação](installer/PUBLICAR.md).
