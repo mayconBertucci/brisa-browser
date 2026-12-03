@@ -294,6 +294,8 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
         if web.url == playerURL && !catalogSites.contains(url) {
             guard url.scheme == "https", url.path == "/brisa-play/", url.query == nil,
                   url.fragment == nil, !localHost(url) else { return nil }
+            NSWorkspace.shared.open(url)
+            return nil
         }
         if !localHost(url) { addTab(url) }
         return nil

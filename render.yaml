@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: brisa-play
+    runtime: node
+    plan: free
+    buildCommand: node --check party/server.mjs
+    startCommand: node party/server.mjs
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.18.0
+      - key: BRISA_FIREBASE_API_KEY
+        sync: false
+      - key: BRISA_GOOGLE_CLIENT_ID
+        sync: false
+      - key: BRISA_PARTY_ICE
+        value: stun:stun.cloudflare.com:3478

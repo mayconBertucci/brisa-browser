@@ -358,6 +358,7 @@ enum Pending {
     PlayerSite {
         tab: usize,
         url: url::Url,
+        external: bool,
     },
     TranslatePage {
         tab: usize,
@@ -3049,7 +3050,7 @@ impl Browser {
             if !Path::new(&path).is_absolute() || !Path::new(&path).is_dir() {
                 return Err("A pasta de downloads não está disponível.".into());
             }
-            self.open_download_path(&path)?;
+            self.open_with_system(&path)?;
         } else if action == CHOOSE_FOLDER {
             if self.choose_download_folder()?
                 && let Ok(tab) = self.current()
@@ -3067,15 +3068,15 @@ impl Browser {
             if !file.is_absolute() || !file.is_file() {
                 return Err("O arquivo foi movido ou removido.".into());
             }
-            self.open_download_path(&path)?;
+            self.open_with_system(&path)?;
         }
         Ok(())
     }
 
-    fn open_download_path(&self, path: &str) -> AppResult<()> {
+    fn open_with_system(&self, path: &str) -> AppResult<()> {
         let filename = chrome::wide(path);
-        // SAFETY: The path is a local directory or finished WebView2 download chosen by the user.
-        // ShellExecute opens it through Windows, retaining the file's security zone.
+        // SAFETY: Callers pass a directory, a finished download, or a validated HTTPS URL
+        // that the user chose to open through Windows.
         let opened = unsafe {
             ShellExecuteW(
                 self.runtime.hwnd,
@@ -3233,13 +3234,17 @@ impl Browser {
                 );
             }
             Some(Pending::Center { tab, message }) => self.center_command(tab, message)?,
-            Some(Pending::PlayerSite { tab, url }) => {
+            Some(Pending::PlayerSite { tab, url, external }) => {
                 if let Some(source) = self
                     .tabs
                     .iter()
                     .find(|source| source.id == tab && source.center == Some(CenterPage::Player))
                 {
-                    self.new_tab(Some(url.as_str()), source.private)?;
+                    if external {
+                        self.open_with_system(url.as_str())?;
+                    } else {
+                        self.new_tab(Some(url.as_str()), source.private)?;
+                    }
                 }
             }
             Some(Pending::TranslatePage {
@@ -3995,11 +4000,13 @@ fn prepare_center(
             let runtime = Rc::clone(&runtime);
             move |args| {
                 let _ = args.set_handled(true);
-                if media
-                    && args.is_user_initiated()
-                    && let Some(url) = player::catalog_page(&args.uri()).or_else(|| player::party_page(&args.uri()))
-                {
-                    runtime.enqueue(Pending::PlayerSite { tab: id, url });
+                if media && args.is_user_initiated() {
+                    let uri = args.uri();
+                    if let Some(url) = player::catalog_page(&uri) {
+                        runtime.enqueue(Pending::PlayerSite { tab: id, url, external: false });
+                    } else if let Some(url) = player::party_page(&uri) {
+                        runtime.enqueue(Pending::PlayerSite { tab: id, url, external: true });
+                    }
                 }
             }
         })?,

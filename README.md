@@ -1,6 +1,6 @@
 # Brisa 1.0.11
 
-O Brisa é um navegador gratuito para Windows x64. A interface e a lógica do aplicativo são escritas em Rust. O Microsoft Edge WebView2 renderiza as páginas e mantém o motor atualizado pelo Windows.
+O Brisa é um navegador gratuito para Windows e macOS. A versão Windows usa Rust e Microsoft Edge WebView2. A versão Mac usa Swift, AppKit e WebKit.
 
 ## Baixar e instalar
 
@@ -19,6 +19,10 @@ O instalador da versão 1.0.11 é distribuído sem assinatura Authenticode. O Sm
 ```powershell
 Get-FileHash -LiteralPath .\Brisa-Windows-x64.exe -Algorithm SHA256
 ```
+
+### Instalar no Mac
+
+Baixe a [imagem de disco para Mac](https://github.com/mayconBertucci/brisa-browser/releases/latest/download/Brisa-macOS.dmg), abra o arquivo e arraste **Brisa** para **Aplicativos**. A imagem contém o aplicativo universal para Apple Silicon e Intel e requer macOS 13 ou posterior. A distribuição usa assinatura ad hoc e o Gatekeeper pode pedir a confirmação em **Ajustes do Sistema › Privacidade e Segurança**. [Abrir um app de desenvolvedor não identificado](https://support.apple.com/pt-br/guide/mac-help/mh40616/mac)
 
 ## O que você ganha
 
@@ -71,7 +75,11 @@ O visualizador de Markdown processa arquivos localmente. A prévia inclui tabela
 
 ### Brisa Play
 
-Adicione transmissões HLS (`.m3u8`), vídeos MP4 ou WebM e listas M3U de fontes que você pode acessar. Se o provedor servir mídia pelo navegador, ele precisa permitir requisições entre origens (CORS). A lista é mantida na aba e a reprodução tenta reconectar até três vezes após uma falha temporária. Nas transmissões HLS com faixas alternativas, o player dá preferência ao português quando disponível.
+Em **Ferramentas › Brisa Play**, explore canais oficiais do Brasil e da Espanha e atalhos para serviços de streaming. Busque pelo nome ou filtre por país, tipo e categoria. Os serviços com conta, DRM ou regras regionais abrem na página do provedor.
+
+Abra links HTTPS de HLS, MP4 e WebM, importe listas M3U ou selecione arquivos locais. Escolha a qualidade, o idioma do áudio e as legendas entre as opções da fonte. O modo automático ajusta a qualidade quando as opções HLS permitem. Após uma falha temporária de rede, o player tenta reconectar até três vezes. **Continuar assistindo** guarda a posição de vídeos sob demanda compatíveis no perfil. Para arquivos locais, escolha o mesmo arquivo novamente.
+
+**Salas** permitem reproduzir uma fonte pública em grupo, com controles compartilhados e chat de texto ou voz. A ferramenta abre o endereço do servidor no navegador padrão. Veja [instalação do serviço e autenticação gratuita](party/README.md).
 
 ## Segurança e compatibilidade
 
@@ -101,6 +109,10 @@ powershell.exe -NoProfile -File .\package.ps1 -Compiler 'C:\Program Files (x86)\
 O resultado fica em `target\distribution`. As [licenças e atribuições](installer/TERCEIROS.md) acompanham o aplicativo.
 
 Para assinar o aplicativo e o instalador, adicione `-CodeSigningThumbprint` com a impressão digital de um certificado de assinatura de código disponível na sua conta e indique o `signtool.exe` do SDK do Windows por `-SignTool` quando ele estiver fora do PATH. O script verifica as assinaturas antes de publicar o SHA-256.
+
+### Compilar para macOS
+
+Em macOS com Xcode, Rust e Node.js, use `bash macos/package.sh`. A compilação gera o aplicativo universal, executa uma verificação de abertura e produz o DMG em `target/distribution`. O GitHub Actions executa o mesmo fluxo no macOS.
 
 ## Página de lançamento
 

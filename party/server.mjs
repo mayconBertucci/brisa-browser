@@ -1,0 +1,380 @@
+import { createServer } from "node:http";
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
+import { promisify } from "node:util";
+import { emailAccount, firebaseEnabled, googleId, IdentityError, signInGoogle } from "./firebase.mjs";
+
+const port = Number(process.env.PORT ?? 8787);
+const origin = new URL(process.env.BRISA_PARTY_ORIGIN ?? process.env.RENDER_EXTERNAL_URL ?? `http://localhost:${port}`);
+const local = origin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname);
+if (origin.href !== origin.origin + "/" || origin.protocol !== "https:" && !local) {
+  throw new Error("BRISA_PARTY_ORIGIN deve ser a origem HTTPS pública do serviço.");
+}
+if (process.env.RENDER_EXTERNAL_URL && (!firebaseEnabled || !googleId)) {
+  throw new Error("Configure Firebase Authentication e o cliente Web do Google no painel do serviço.");
+}
+process.umask(0o077);
+const database = firebaseEnabled ? null : new DatabaseSync(process.env.BRISA_PARTY_DB ?? "brisa-party.sqlite");
+database?.exec(`PRAGMA journal_mode = WAL;
+  CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL) STRICT;`);
+const lookup = database?.prepare("SELECT * FROM accounts WHERE username = ?");
+const insert = database?.prepare("INSERT OR IGNORE INTO accounts VALUES (?, ?, ?, ?)");
+const saltFallback = randomBytes(16).toString("hex");
+const derive = promisify(scrypt);
+const sessions = new Map();
+const rooms = new Map();
+const throttles = new Map();
+const challenges = new Map();
+const sessionDuration = 12 * 60 * 60_000;
+const memberTimeout = 2 * 60_000;
+const roomLimit = 200;
+let authInFlight = 0;
+
+const assets = new Map([
+  ["/brisa-play/", ["src/player.html", "text/html"]],
+  ["/center.css", ["src/center.css", "text/css"]],
+  ["/player.css", ["src/player.css", "text/css"]],
+  ["/player.js", ["src/player.js", "text/javascript"]],
+  ["/party.js", ["src/party.js", "text/javascript"]],
+  ["/hls.js", ["vendor/hls.js/hls.min.js", "text/javascript"]],
+  ["/player-catalog.json", ["src/player-catalog.json", "application/json"]],
+].map(([path, [file, mime]]) => {
+  let data = readFileSync(new URL("../" + file, import.meta.url));
+  if (mime === "text/html") {
+    const mode = firebaseEnabled ? 'firebase' : 'local';
+    data = Buffer.from(data.toString().replace('<head>', `<head>\n  <meta name="brisa-party" content="${mode}">`));
+  }
+  return [path, { data, mime }];
+}));
+const iceUrls = (process.env.BRISA_PARTY_ICE ?? "").split(",").map(url => url.trim()).filter(Boolean);
+if (iceUrls.some(url => !/^(?:stuns?|turns?):[a-z0-9.:[\]-]+(?:\?transport=(?:udp|tcp))?$/iu.test(url))) {
+  throw new Error("BRISA_PARTY_ICE precisa conter endereços STUN ou TURN válidos.");
+}
+const ice = iceUrls.map(urls => urls.startsWith("stun") ? { urls } : {
+  urls, username: process.env.BRISA_TURN_USER, credential: process.env.BRISA_TURN_CREDENTIAL,
+});
+
+class Problem extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const token = (size = 32) => randomBytes(size).toString("hex");
+const hashToken = key => createHash("sha256").update(key).digest("hex");
+const fail = (status, message) => { throw new Problem(status, message); };
+const jar = value => `__${local ? "" : "Host-"}brisa=${value}; Path=/; HttpOnly; SameSite=Strict${local ? "" : "; Secure"}`;
+const googleCookie = name => `__${local ? "" : "Host-"}brisa-google=${name}; Path=/; HttpOnly; SameSite=Strict${local ? "" : "; Secure"}`;
+const headers = {
+  "Cache-Control": "no-store",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "X-Frame-Options": "DENY",
+  "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
+  ...(googleId ? { "Cross-Origin-Opener-Policy": "same-origin-allow-popups" } : {}),
+  "Content-Security-Policy": `default-src 'none'; script-src 'self'${googleId ? " https://accounts.google.com/gsi/client" : ""}; style-src 'self'${googleId ? " https://accounts.google.com/gsi/style" : ""}; connect-src 'self' https:; media-src 'self' https: blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'${googleId ? "; frame-src https://accounts.google.com/gsi/" : ""}`,
+};
+function reply(res, status, value, extra = {}) {
+  res.writeHead(status, { ...headers, "Content-Type": "application/json; charset=utf-8", ...extra });
+  res.end(JSON.stringify(value));
+}
+
+function throttle(key, max, window = 60_000) {
+  const now = Date.now();
+  if (throttles.size > 10_000 && !throttles.has(key)) fail(429, "Serviço ocupado. Tente novamente em instantes.");
+  let bucket = throttles.get(key);
+  if (!bucket || now >= bucket.until) {
+    bucket = { count: 0, until: now + window };
+    throttles.set(key, bucket);
+  }
+  if (++bucket.count > max) fail(429, "Muitas tentativas. Aguarde um momento.");
+}
+
+async function body(req) {
+  if (req.headers.origin !== origin.origin) fail(403, "Origem inválida.");
+  if (req.headers["content-type"]?.split(";")[0] !== "application/json") fail(415, "Envie JSON.");
+  const parts = [];
+  let length = 0;
+  if (Number(req.headers["content-length"]) > 24_576) fail(413, "Pedido muito grande.");
+  for await (const part of req) {
+    length += part.length;
+    if (length > 24_576) fail(413, "Pedido muito grande.");
+    parts.push(part);
+  }
+  let result;
+  try { result = JSON.parse(Buffer.concat(parts).toString()); }
+  catch { fail(400, "JSON inválido."); }
+  if (!result || typeof result !== "object" || Array.isArray(result)) fail(400, "Dados inválidos.");
+  return result;
+}
+
+function readSession(req) {
+  const key = req.headers.cookie?.split(";").map(part => part.trim())
+    .find(part => part.startsWith(local ? "__brisa=" : "__Host-brisa="))?.split("=")[1];
+  if (!key || !/^[0-9a-f]{64}$/u.test(key)) return null;
+  const digest = hashToken(key);
+  const account = sessions.get(digest);
+  if (!account || account.expires < Date.now()) return null;
+  return { digest, ...account };
+}
+
+async function authenticate(req, res, data, register) {
+  const username = typeof data.username === "string" ? data.username.trim().toLowerCase() : "";
+  const password = data.password;
+  if (!/^[a-z0-9_]{3,24}$/u.test(username) || typeof password !== "string"
+      || password.length < 12 || Buffer.byteLength(password) > 512) fail(400, "Confira o usuário e a senha.");
+  throttle(`auth:${req.socket.remoteAddress}`, 30);
+  throttle(`user:${username}`, 8, 10 * 60_000);
+  if (authInFlight >= 3 || sessions.size >= 3000) fail(429, "Serviço ocupado. Tente novamente em instantes.");
+  let account = lookup.get(username);
+  const salt = register ? token(16) : account?.salt ?? saltFallback;
+  authInFlight++;
+  let digest;
+  try { digest = await derive(password, Buffer.from(salt, "hex"), 64, { N: 32768, r: 8, p: 2, maxmem: 64 * 1024 * 1024 }); }
+  finally { authInFlight--; }
+  if (register) {
+    account = { username, id: token(12) };
+    if (!insert.run(account.id, username, salt, digest.toString("hex")).changes) fail(409, "Esse nome de usuário já está em uso.");
+  } else if (!account || !timingSafeEqual(digest, Buffer.from(account.hash, "hex"))) {
+    fail(401, "Usuário ou senha incorretos.");
+  }
+  issueSession(req, res, account);
+}
+
+function issueSession(req, res, account, extraCookies = []) {
+  if (sessions.size >= 3000) fail(429, "Serviço ocupado. Tente novamente em instantes.");
+  const { username } = account;
+  const old = readSession(req);
+  if (old) revoke(old);
+  const key = token();
+  sessions.set(hashToken(key), { id: account.id, username, expires: Date.now() + sessionDuration });
+  reply(res, 200, { username }, { "Set-Cookie": [jar(key) + "; Max-Age=43200", ...extraCookies] });
+}
+
+async function hostedAuth(req, res, path, data) {
+  throttle(`auth:${networkKey(req)}`, 30);
+  if (path === "/api/google") {
+    const name = local ? "__brisa-google=" : "__Host-brisa-google=";
+    const nonce = req.headers.cookie?.split(";").map(item => item.trim()).find(item => item.startsWith(name))?.slice(name.length);
+    const digest = nonce && hashToken(nonce);
+    const expires = digest && challenges.get(digest);
+    if (!expires || expires < Date.now()) fail(400, "Reabra o login com Google e tente novamente.");
+    challenges.delete(digest);
+    const account = await signInGoogle(data.credential, nonce, origin.origin);
+    issueSession(req, res, account, [googleCookie("") + "; Max-Age=0"]);
+    return;
+  }
+  const key = typeof data.email === "string" ? data.email.trim().toLowerCase().slice(0, 254) : "";
+  throttle(`email:${key}`, 7, 10 * 60_000);
+  const { account, notice } = await emailAccount(data, path.slice(5));
+  if (account) issueSession(req, res, account);
+  else reply(res, 200, { notice });
+}
+
+function networkKey(req) {
+  if (process.env.RENDER_EXTERNAL_URL) {
+    const forwarded = req.headers["x-forwarded-for"]?.split(",").at(-1)?.trim();
+    if (forwarded && isIP(forwarded)) return forwarded;
+  }
+  return req.socket.remoteAddress;
+}
+
+function roomFor(account, code) {
+  const room = rooms.get(code);
+  const member = room?.members.get(account.digest);
+  if (!member) fail(404, "Entre na sala para acessar este recurso.");
+  const now = Date.now();
+  if (member.seen < now - memberTimeout) {
+    room.members.delete(account.digest);
+    fail(404, "Sua participação expirou. Entre na sala novamente.");
+  }
+  member.seen = now;
+  room.seen = now;
+  return { room, member };
+}
+
+function prune(room, now) {
+  for (const [digest, member] of room.members) {
+    if (now - member.seen > memberTimeout) room.members.delete(digest);
+  }
+  room.signals = room.signals.filter(signal => now - signal.time < 60_000);
+}
+
+function revoke(account) {
+  sessions.delete(account.digest);
+  for (const room of rooms.values()) room.members.delete(account.digest);
+}
+
+function addMember(room, account, alias) {
+  const existing = room.members.get(account.digest);
+  if (existing) { existing.seen = Date.now(); return; }
+  if (room.members.size >= 6) fail(409, "Esta sala já tem seis pessoas.");
+  const name = typeof alias === "string" ? alias.replace(/[\p{C}]/gu, "").trim().slice(0, 32) : "";
+  room.members.set(account.digest, { peer: token(8), name: name || account.username, seen: Date.now() });
+  room.seen = Date.now();
+}
+
+function sharedSource(value) {
+  if (!value || typeof value.url !== "string" || value.url.length > 2048 || typeof value.title !== "string"
+      || !["vod", "live"].includes(value.mode)) fail(400, "Escolha um vídeo HTTPS público ou um canal HLS.");
+  let url;
+  try { url = new URL(value.url); }
+  catch { fail(400, "Endereço de vídeo inválido."); }
+  const host = url.hostname.replace(/\.$/u, "");
+  const kind = /\.(m3u8|mp4|webm)$/iu.exec(url.pathname)?.[1]?.toLowerCase();
+  if (url.protocol !== "https:" || url.port || url.search || url.hash || url.username || url.password
+      || !host.includes(".") || isIP(host) || /\.(?:localhost|local|internal|invalid|test)$/iu.test(host)
+      || url.origin === origin.origin || !kind || value.mode === "live" && kind !== "m3u8") {
+    fail(400, "Compartilhe um link HTTPS público, sem parâmetros de acesso, para MP4, WebM ou HLS.");
+  }
+  return { url: url.href, mode: value.mode, title: value.title.trim().slice(0, 130) || host };
+}
+
+function snapshot(room, member, after) {
+  const now = Date.now();
+  prune(room, now);
+  return {
+    code: room.code, self: member.peer, now, playback: room.playback,
+    members: [...room.members.values()].map(({ peer, name, voice }) => ({ peer, name, voice: !!voice })),
+    messages: room.messages.filter(message => message.id > after),
+    signals: room.signals.filter(signal => signal.id > after && signal.to === member.peer)
+      .map(({ id, from, type, sdp }) => ({ id, from, type, sdp })),
+    cursor: room.cursor, ice,
+  };
+}
+
+function updatePlayback(room, data, member) {
+  const now = Date.now();
+  const current = room.playback;
+  if (data.action === "share") {
+    const source = sharedSource(data.source);
+    room.playback = { source, paused: true, position: 0, updated: now, revision: ++room.cursor, owner: member.peer };
+    return;
+  }
+  if (!current || data.source !== current.source.url) fail(409, "O vídeo da sala mudou.");
+  let position = current.position;
+  if (!current.paused) position += (now - current.updated) / 1000;
+  if (data.action === "seek") {
+    if (current.source.mode !== "vod" || ![-10, 10].includes(data.delta)) fail(400, "Salto inválido para este vídeo.");
+    position += data.delta;
+  } else if (!["play", "pause"].includes(data.action)) fail(400, "Controle desconhecido.");
+  room.playback = { ...current, position: Math.min(7 * 86400, Math.max(0, position)),
+    paused: data.action === "seek" ? current.paused : data.action === "pause", updated: now, revision: ++room.cursor };
+}
+
+function roomAction(code, action, account, data) {
+  const { room, member } = roomFor(account, code);
+  const now = Date.now();
+  if (action === "state") {
+    throttle(`read:${member.peer}`, 170);
+    return snapshot(room, member, Number(data.after) || 0);
+  }
+  if (action === "leave") room.members.delete(account.digest);
+  else if (action === "playback") {
+    throttle(`control:${member.peer}`, 80);
+    updatePlayback(room, data, member);
+  } else if (action === "chat") {
+    throttle(`chat:${member.peer}`, 30);
+    const message = typeof data.message === "string" ? data.message.trim() : "";
+    if (!message || message.length > 500) fail(400, "Escreva uma mensagem de até 500 caracteres.");
+    room.messages.push({ id: ++room.cursor, name: member.name, message });
+    if (room.messages.length > 60) room.messages.shift();
+  } else if (action === "voice") {
+    member.voice = data.enabled === true;
+  } else if (action === "signal") {
+    throttle(`voice:${member.peer}`, 45);
+    if (!member.voice || !["offer", "answer"].includes(data.type) || typeof data.sdp !== "string" || data.sdp.length > 16_000
+        || !/^m=audio /mu.test(data.sdp) || /^m=(?!audio )/mu.test(data.sdp)
+        || ![...room.members.values()].some(peer => peer.voice && peer.peer === data.to && peer.peer !== member.peer)) {
+      fail(400, "Sinal de voz inválido.");
+    }
+    room.signals.push({ id: ++room.cursor, time: now, to: data.to, from: member.peer, type: data.type, sdp: data.sdp });
+    if (room.signals.length > 120) room.signals.shift();
+  } else fail(404, "Recurso indisponível.");
+  return { ok: true };
+}
+
+const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, async (req, res) => {
+  try {
+    const path = req.url;
+    if (req.method === "GET" || req.method === "HEAD") {
+      if (path === "/health") { reply(res, 200, { ok: true }); return; }
+      if (path === "/" && req.method === "GET") {
+        res.writeHead(302, { ...headers, Location: "/brisa-play/" });
+        res.end();
+        return;
+      }
+      if (path === "/api/google" && googleId && req.method === "GET") {
+        throttle(`challenge:${networkKey(req)}`, 15);
+        if (challenges.size >= 3000) fail(429, "Serviço ocupado. Tente novamente em instantes.");
+        const nonce = token(24);
+        challenges.set(hashToken(nonce), Date.now() + 10 * 60_000);
+        reply(res, 200, { clientId: googleId, nonce }, { "Set-Cookie": googleCookie(nonce) + "; Max-Age=600" });
+        return;
+      }
+      const file = assets.get(path);
+      if (file) {
+        res.writeHead(200, { ...headers, "Content-Type": file.mime + "; charset=utf-8" });
+        res.end(file.data);
+        return;
+      }
+      if (path === "/api/session") {
+        reply(res, 200, { username: readSession(req)?.username ?? null });
+        return;
+      }
+    }
+    if (req.method !== "POST" || !path.startsWith("/api/")) fail(404, "Página não encontrada.");
+    const data = await body(req);
+    if (firebaseEnabled && ["/api/register", "/api/login", "/api/reset", "/api/google"].includes(path)) {
+      await hostedAuth(req, res, path, data);
+      return;
+    }
+    if (!firebaseEnabled && (path === "/api/register" || path === "/api/login")) {
+      await authenticate(req, res, data, path === "/api/register");
+      return;
+    }
+    const account = readSession(req);
+    if (!account) fail(401, "Entre na sua conta para continuar.");
+    if (path === "/api/logout") {
+      revoke(account);
+      reply(res, 200, { ok: true }, { "Set-Cookie": jar("") + "; Max-Age=0" });
+      return;
+    }
+    if (path === "/api/create" || path === "/api/join") {
+      throttle(`rooms:${account.digest}`, 12);
+      const creating = path === "/api/create";
+      if (creating && rooms.size >= roomLimit) fail(409, "Limite de salas atingido. Tente mais tarde.");
+      const code = creating ? token(12) : typeof data.code === "string" ? data.code.trim().toLowerCase() : "";
+      const room = creating ? { code, members: new Map(), messages: [], signals: [], playback: null, cursor: 0 } : rooms.get(code);
+      if (!room) fail(404, "Convite inválido ou sala encerrada.");
+      prune(room, Date.now());
+      addMember(room, account, data.alias);
+      for (const other of rooms.values()) if (other !== room) other.members.delete(account.digest);
+      rooms.set(code, room);
+      reply(res, 200, snapshot(room, room.members.get(account.digest), 0));
+      return;
+    }
+    const match = /^\/api\/r\/([0-9a-f]{24})\/([a-z]+)$/u.exec(path);
+    if (!match) fail(404, "Recurso indisponível.");
+    reply(res, 200, roomAction(match[1], match[2], account, data));
+  } catch (error) {
+    if (!(error instanceof Problem || error instanceof IdentityError)) console.error("Erro interno do serviço:", error.code ?? error.name);
+    if (!res.headersSent && !res.destroyed) {
+      reply(res, error.status ?? 500, { error: error.status ? error.message : "Serviço indisponível." });
+    }
+  }
+});
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, account] of sessions) if (account.expires < now) sessions.delete(key);
+  for (const [key, expires] of challenges) if (expires < now) challenges.delete(key);
+  for (const [key, limit] of throttles) if (limit.until < now) throttles.delete(key);
+  for (const [key, room] of rooms) {
+    prune(room, now);
+    if (!room.members.size && now - room.seen > 20 * 60_000) rooms.delete(key);
+  }
+}, 30_000).unref();
+server.maxConnections = 300;
+const bind = process.env.RENDER_EXTERNAL_URL ? "0.0.0.0" : "127.0.0.1";
+server.listen(port, bind, () => console.log(`Brisa Play escutando em ${bind}:${port}`));
