@@ -34,8 +34,13 @@ try {
         $npmCache = Join-Path $toolDir 'npm-cache'
         $npmFlags = @('--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=0', '--cache', $npmCache)
         if ($Offline) { $npmFlags += '--offline' } else { $npmFlags += '--offline=false' }
-        & $nodePath $npmCli ci --prefix $translationDir @npmFlags
-        if ($LASTEXITCODE -ne 0) { throw 'Não foi possível preparar o Bergamot para tradução local.' }
+        Push-Location -LiteralPath $translationDir
+        try {
+            & $nodePath $npmCli ci @npmFlags
+            if ($LASTEXITCODE -ne 0) { throw 'Não foi possível preparar o Bergamot para tradução local.' }
+        } finally {
+            Pop-Location
+        }
     }
     if (Test-Path -LiteralPath (Join-Path $translationDir 'node_modules/@browsermt/bergamot-translator')) {
         Copy-Item -LiteralPath 'src/translate.mjs','src/translation-worker.mjs','src/translation-models.json' -Destination $translationDir -Force

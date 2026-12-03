@@ -48,7 +48,7 @@ for arch in arm64 x86_64; do
       -framework NaturalLanguage -o "$work/Brisa-$arch" macos/main.swift macos/Browser.swift macos/Translation.swift
 done
 xcrun lipo -create "$work/Brisa-arm64" "$work/Brisa-x86_64" -output "$app/Contents/MacOS/Brisa"
-xcrun lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Brisa"
+xcrun lipo "$app/Contents/MacOS/Brisa" -verify_arch arm64 x86_64
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 "$app/Contents/MacOS/Brisa" --smoke-test

@@ -41,6 +41,8 @@
   const peers = new Map();
   let room = null;
   let microphone = null;
+  let silence = null;
+  let audioContext = null;
   let voiceEnabled = false;
   let user = null;
   const firebase = document.querySelector('meta[name="brisa-party"]').content === "firebase";
@@ -361,7 +363,7 @@
     microphone = null;
     mic.setAttribute("aria-pressed", "false");
     mic.textContent = "Ligar microfone";
-    for (const { sender } of peers.values()) void sender.replaceTrack(null).catch(() => {});
+    for (const { sender } of peers.values()) void sender.replaceTrack(silence?.getAudioTracks()[0] ?? null).catch(() => {});
   }
 
   function removePeer(id, peer) {
@@ -373,20 +375,31 @@
     voiceEnabled = false;
     stopMicrophone();
     for (const [id, peer] of peers) removePeer(id, peer);
+    silence?.getTracks().forEach(track => track.stop());
+    silence = null;
+    if (audioContext) void audioContext.close().catch(() => {});
+    audioContext = null;
     voiceJoin.setAttribute("aria-pressed", "false");
     voiceJoin.textContent = "Ouvir sala";
     mic.hidden = true;
   }
 
   voiceJoin.addEventListener("click", async () => {
-    if (!room || !globalThis.RTCPeerConnection || !isSecureContext) {
+    if (!room || !globalThis.RTCPeerConnection || !globalThis.AudioContext || !isSecureContext) {
       message("A voz precisa de um navegador compatível e uma conexão segura.", true);
       return;
     }
     const active = room;
     const enable = !voiceEnabled;
+    voiceJoin.disabled = true;
     if (!enable) stopVoice();
     try {
+      if (enable) {
+        audioContext = new AudioContext();
+        silence = audioContext.createMediaStreamDestination().stream;
+        await audioContext.resume();
+      }
+      if (room !== active) return;
       await send("voice", { enabled: enable });
       if (room !== active || !enable) return;
       voiceEnabled = true;
@@ -394,7 +407,10 @@
       voiceJoin.textContent = "Sair do áudio";
       mic.hidden = false;
       message("Áudio da sala ligado. A conexão direta pode compartilhar seu endereço de rede com quem entrou no áudio.");
-    } catch (error) { message(error.message, true); }
+    } catch (error) {
+      stopVoice();
+      message(error.message, true);
+    } finally { voiceJoin.disabled = false; }
   });
   mic.addEventListener("click", async () => {
     if (!room || !voiceEnabled) return;
@@ -421,8 +437,8 @@
 
   function makePeer(id, iceServers) {
     const connection = new RTCPeerConnection({ iceServers });
-    const { sender } = connection.addTransceiver("audio", { direction: "sendrecv" });
-    if (microphone) void sender.replaceTrack(microphone.getAudioTracks()[0]).catch(() => {});
+    const stream = microphone ?? silence;
+    const { sender } = connection.addTransceiver(stream.getAudioTracks()[0], { direction: "sendrecv", streams: [stream] });
     const audio = document.createElement("audio");
     audio.autoplay = true;
     get("voice-audio").append(audio);
