@@ -299,6 +299,17 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
         return nil
     }
 
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        guard frame.isMainFrame, let url = webView.url, url.scheme == "https",
+              origin.protocol == "https", origin.host == url.host else {
+            decisionHandler(.deny)
+            return
+        }
+        decisionHandler(.prompt)
+    }
+
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         let panel = NSOpenPanel()
@@ -517,7 +528,7 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
     @objc func restoreOriginal() {
         guard !translationBusy, let web = selectedWeb else { return }
         Task { @MainActor in
-            _ = try? await web.evaluateJavaScript("globalThis.brisaPageTranslation?.restore()", in: nil, in: MacTranslation.world)
+            _ = try? await web.runScript("globalThis.brisaPageTranslation?.restore()", world: MacTranslation.world)
             self.status.stringValue = "Texto original restaurado."
         }
     }

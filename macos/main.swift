@@ -61,7 +61,7 @@ final class BrisaApp: NSObject, NSApplicationDelegate {
     private func testPlayer(_ view: WKWebView) {
         Task { @MainActor in
             do {
-                let result = try await view.callAsyncJavaScript("""
+                let result = try await view.runScript("""
                     for (let attempt = 0; attempt < 30; attempt++) {
                       if (typeof Hls === 'function' && typeof catalog !== 'undefined' && catalog.length >= 20) {
                         return document.documentElement.lang === 'pt-BR' && !!document.querySelector('video');
@@ -69,7 +69,7 @@ final class BrisaApp: NSObject, NSApplicationDelegate {
                       await new Promise(resolve => setTimeout(resolve, 200));
                     }
                     return false;
-                    """, arguments: [:], in: nil, in: .page)
+                    """, world: .page)
                 guard result as? Bool == true else {
                     fputs("Recursos locais ou catálogo do player indisponíveis.\n", stderr)
                     exit(EXIT_FAILURE)
@@ -119,8 +119,13 @@ final class BrisaApp: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
-let application = NSApplication.shared
-let delegate = BrisaApp()
-application.setActivationPolicy(.regular)
-application.delegate = delegate
-application.run()
+@main
+struct BrisaMain {
+    @MainActor static func main() {
+        let application = NSApplication.shared
+        let delegate = BrisaApp()
+        application.setActivationPolicy(.regular)
+        application.delegate = delegate
+        withExtendedLifetime(delegate) { application.run() }
+    }
+}

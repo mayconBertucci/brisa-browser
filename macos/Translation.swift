@@ -2,6 +2,16 @@ import Foundation
 import NaturalLanguage
 import WebKit
 
+extension WKWebView {
+    @MainActor func runScript(_ script: String, arguments: [String: Any] = [:], world: WKContentWorld) async throws -> Any? {
+        try await withCheckedThrowingContinuation { continuation in
+            callAsyncJavaScript(script, arguments: arguments, in: nil, in: world, completionHandler: { result in
+                continuation.resume(with: result.map { $0 as Any? })
+            })
+        }
+    }
+}
+
 enum TranslationFailure: LocalizedError {
     case unavailable, interrupted, tooLarge, worker
 
@@ -23,18 +33,18 @@ final class MacTranslation {
 
     func run(_ web: WKWebView, url: URL, selection: Bool) async throws -> Int {
         let target = UserDefaults.standard.string(forKey: "macTranslationLanguage") ?? "pt"
-        let hasScript = try await web.evaluateJavaScript("Boolean(globalThis.brisaPageTranslation)", in: nil, in: Self.world) as? Bool == true
+        let hasScript = try await web.runScript("return Boolean(globalThis.brisaPageTranslation)", world: Self.world) as? Bool == true
         if !hasScript {
             guard let scriptURL = Bundle.main.url(forResource: "translate-document", withExtension: "js"),
                   let script = try? String(contentsOf: scriptURL, encoding: .utf8) else { throw TranslationFailure.worker }
-            _ = try await web.evaluateJavaScript(script, in: nil, in: Self.world)
+            _ = try await web.runScript(script, world: Self.world)
         }
 
         var translated = 0
         for _ in 0..<120 {
             guard web.url == url else { throw TranslationFailure.interrupted }
-            let result = try await web.callAsyncJavaScript("return globalThis.brisaPageTranslation.collect(selection)",
-                arguments: ["selection": selection], in: nil, in: Self.world)
+            let result = try await web.runScript("return globalThis.brisaPageTranslation.collect(selection)",
+                arguments: ["selection": selection], world: Self.world)
             guard let batch = result as? [String: Any], let entries = batch["text"] as? [[String: String]] else {
                 throw TranslationFailure.interrupted
             }
@@ -58,8 +68,8 @@ final class MacTranslation {
                 texts = try await Task.detached { try Self.translate(request) }.value
             }
             guard web.url == url, texts.count == entries.count else { throw TranslationFailure.interrupted }
-            _ = try await web.callAsyncJavaScript("return globalThis.brisaPageTranslation?.apply(texts, selection)",
-                arguments: ["texts": texts, "selection": selection], in: nil, in: Self.world)
+            _ = try await web.runScript("return globalThis.brisaPageTranslation?.apply(texts, selection)",
+                arguments: ["texts": texts, "selection": selection], world: Self.world)
             translated += zip(original, texts).filter { $0.0 != $0.1 }.count
             if selection || !more { break }
         }
