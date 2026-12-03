@@ -3412,7 +3412,13 @@ windows_core::imp::interface_hierarchy!(
 #[repr(C)]
 pub struct ICoreWebView2Environment9_Vtbl {
     pub base__: ICoreWebView2Environment8_Vtbl,
-    CreateContextMenuItem: usize,
+    pub CreateContextMenuItem: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        windows_core::PCWSTR,
+        *mut core::ffi::c_void,
+        i32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_interface!(
     ICoreWebView2EnvironmentOptions,
@@ -6177,8 +6183,13 @@ windows_core::imp::interface_hierarchy!(
 pub struct ICoreWebView2_11_Vtbl {
     pub base__: ICoreWebView2_10_Vtbl,
     CallDevToolsProtocolMethodForSession: usize,
-    add_ContextMenuRequested: usize,
-    remove_ContextMenuRequested: usize,
+    pub add_ContextMenuRequested: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub remove_ContextMenuRequested:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
 }
 windows_core::imp::define_interface!(
     ICoreWebView2_12,

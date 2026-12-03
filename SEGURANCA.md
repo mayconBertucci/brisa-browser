@@ -1,5 +1,19 @@
 # Revisão de segurança do Brisa
 
+## Verificação do Brisa 1.0.9
+
+Em 3 de dezembro de 2026, 20 testes automatizados passaram na compilação Windows x64. A suíte também abriu páginas locais no WebView2 para verificar os fluxos de navegação, pop-ups, cookies e configurações.
+
+| Cenário | Resultado observado |
+| --- | --- |
+| Bloqueio de conteúdo | O Brisa bloqueou os pedidos de uma imagem de anúncio, um script rastreador e uma janela automática. O servidor local registrou zero requisições para os três recursos. O Chrome com perfil novo foi usado como controle e buscou a imagem e o script. |
+| Cookies e pop-ups permitidos | O fluxo de login compartilhou a sessão entre abas e devolveu o controle à página de origem. A sessão persistiu após reiniciar e limpar o cache. O logout encerrou a sessão. |
+| Controle por origem | Os testes validaram permissões de sites, separação das exceções por origem e perfil privado, HTTPS por padrão e bloqueio de destinos locais declarados em URLs de páginas públicas. |
+| Atualizador | A suíte verificou a seleção de versões estáveis e a rejeição de metadados ou bytes incompatíveis com o SHA-256 esperado. Dois testes adicionais consultaram a release 1.0.8 e validaram o tamanho, o SHA-256 e a marca de origem da Internet do instalador baixado. |
+| Dependências | O cargo-audit consultou o RustSec na revisão `181bf75` e retornou zero vulnerabilidades. Uma consulta ao OSV retornou zero alertas para 69 versões de crates e uma versão npm fixadas nos arquivos de lock. |
+
+O relatório cobre o código do Brisa, as dependências listadas e os cenários executados. O WebView2 e o Windows têm ciclos próprios de atualização. O instalador da versão 1.0.9 é distribuído sem assinatura Authenticode. O SHA-256 da versão está nos anexos oficiais. [Resultados do benchmark e da filtragem](benchmark-1.0.9.json) · [RustSec](https://rustsec.org/) · [OSV](https://osv.dev/) · [Release 1.0.9](https://github.com/mayconBertucci/brisa-browser/releases/tag/v1.0.9)
+
 ## Correções
 
 | Área | Comportamento revisado |

@@ -101,6 +101,10 @@ try {
             "release/$latestInstaller" = (Join-Path $output $latestInstaller)
             'release/SHA256SUMS.txt' = (Join-Path $output 'SHA256SUMS.txt')
         }
+        $benchmark = "docs/benchmark-$projectVersion.json"
+        if (Test-Path -LiteralPath $benchmark -PathType Leaf) {
+            $files[$benchmark] = $benchmark
+        }
         foreach ($file in $files.GetEnumerator()) {
             [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
                 $archive, (Resolve-Path -LiteralPath $file.Value).Path, $file.Key

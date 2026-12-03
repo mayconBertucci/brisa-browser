@@ -122,6 +122,8 @@ class Fixture:
     ready: threading.Event = field(default_factory=threading.Event)
     result: dict = field(default_factory=dict)
     resource_requests: set = field(default_factory=set)
+    ready_at: float = 0.0
+    user_agent: str = ""
 
 
 PAGE = """<!doctype html>
@@ -165,6 +167,7 @@ def handler_for(fixtures):
                 self.send_error(404)
                 return
             if resource == "":
+                fixture.user_agent = self.headers.get("User-Agent", "")
                 page = PAGE
                 if fixture.filtering:
                     page += (
@@ -184,6 +187,7 @@ def handler_for(fixtures):
             elif resource == "result":
                 fixture.result = {key: values[0] for key, values in parse_qs(url.query).items()}
                 self.reply("text/plain", b"OK")
+                fixture.ready_at = time.perf_counter()
                 fixture.ready.set()
             else:
                 self.send_error(404)
@@ -216,7 +220,11 @@ def run_browser(name, executable, server, fixtures, processes, filtering=False):
                 rules.write_text("/ad.svg|$image\n/tracker.js|$script\n", encoding="utf-8")
                 arguments.extend(["--rules", str(rules)])
         else:
-            arguments = [f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", url]
+            arguments = [
+                f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+                "--window-size=1120,790", url,
+            ]
+        started = time.perf_counter()
         browser = subprocess.Popen([str(executable), *arguments], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             deadline = time.monotonic() + 35
@@ -241,6 +249,8 @@ def run_browser(name, executable, server, fixtures, processes, filtering=False):
                 "private_ram_mib": statistics.median(s["private_ram_mib"] for s in samples),
                 "private_commit_mib": statistics.median(s["private_commit_mib"] for s in samples),
                 "profile_mib": profile_mib(profile),
+                "launch_to_ready_ms": round((fixture.ready_at - started) * 1000, 2),
+                "user_agent": fixture.user_agent,
                 "samples": samples,
             }
         finally:
@@ -275,12 +285,15 @@ def main():
     parser.add_argument("--baseline", type=Path, help="Executável anterior do Brisa para medir no mesmo cenário.")
     parser.add_argument("--chrome", type=Path, default=Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"))
     parser.add_argument("--brave", type=Path, default=Path(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"))
+    parser.add_argument("--edge", type=Path, help="Executável do Microsoft Edge usado na comparação.")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--output", type=Path, default=ROOT / "evidence/benchmark-v0.6.json")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs deve ser maior ou igual a 1")
     browsers = {"Brisa": args.brisa, "Chrome": args.chrome, "Brave": args.brave}
+    if args.edge:
+        browsers["Edge"] = args.edge
     if args.baseline:
         browsers["Brisa anterior"] = args.baseline
     for path in browsers.values():
@@ -312,14 +325,19 @@ def main():
                 for name, executable in ordered_browsers[offset:] + ordered_browsers[:offset]:
                     sample = run_browser(name, executable, server, fixtures, processes)
                     results[name].append(sample)
-                    print(f"{name}: {sample['private_ram_mib']:.1f} MiB de RAM privada", flush=True)
+                    print(
+                        f"{name}: {sample['private_ram_mib']:.1f} MiB de RAM privada, "
+                        f"{sample['launch_to_ready_ms']:.0f} ms até a página responder",
+                        flush=True,
+                    )
         finally:
             server.shutdown()
             thread.join()
-    metrics = ("private_ram_mib", "private_commit_mib", "profile_mib")
+    metrics = ("private_ram_mib", "private_commit_mib", "profile_mib", "launch_to_ready_ms")
     report = {
         "fixture": "1 página local, 120 artigos no DOM, perfil novo por execução",
         "filtering": {"Chrome": unfiltered, "Brisa": filtered},
+        "runs_per_browser": args.runs,
         "median": {
             name: {metric: statistics.median(sample[metric] for sample in runs) for metric in metrics}
             for name, runs in results.items()

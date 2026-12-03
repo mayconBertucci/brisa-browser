@@ -12,6 +12,7 @@ use windows_sys::Win32::{
         Dwm::{DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute},
         Gdi::*,
     },
+    System::SystemServices::SS_OWNERDRAW,
     UI::{
         Controls::*,
         HiDpi::GetDpiForWindow,
@@ -75,6 +76,7 @@ pub const INSPECT_CLOSE: u16 = 142;
 pub const DOWNLOADS: u16 = 143;
 pub const INSPECT_MOBILE: u16 = 144;
 pub const BOOKMARK_OVERFLOW: u16 = 146;
+const TRANSLATION_STATUS: u16 = 147;
 const INSPECT_BUTTONS: [(&str, u16); 6] = [
     ("Modo responsivo", INSPECT_MOBILE),
     ("Encaixar DevTools à esquerda", INSPECT_LEFT),
@@ -208,6 +210,23 @@ struct ControlPlacement {
     bounds: Option<(i32, i32, i32, i32)>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TranslationNotice {
+    Working,
+    Complete,
+    Partial,
+}
+
+impl TranslationNotice {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Working => "Traduzindo página…",
+            Self::Complete => "Página traduzida",
+            Self::Partial => "Tradução parcial",
+        }
+    }
+}
+
 pub struct Toolbar {
     parent: HWND,
     pub address: HWND,
@@ -232,6 +251,10 @@ pub struct Toolbar {
     menu: HWND,
     protection: HWND,
     status: HWND,
+    translation_status: HWND,
+    translation_notice: Cell<Option<TranslationNotice>>,
+    translation_bounds: Cell<Option<(i32, i32, i32, i32)>>,
+    translation_started: Cell<Instant>,
     caption: [HWND; 3],
     app_icon: HICON,
     tabs: Vec<TabButton>,
@@ -332,6 +355,17 @@ impl Toolbar {
             menu: button("Menu do Brisa", MENU)?,
             protection: button("Proteção da página", PROTECTION)?,
             status: button("Ver bloqueios", BLOCK_REPORT)?,
+            translation_status: control(
+                parent,
+                "STATIC",
+                "",
+                SS_OWNERDRAW,
+                TRANSLATION_STATUS,
+                font,
+            )?,
+            translation_notice: Cell::new(None),
+            translation_bounds: Cell::new(None),
+            translation_started: Cell::new(Instant::now()),
             caption: [
                 button("Minimizar", MINIMIZE_WINDOW)?,
                 button("Maximizar ou restaurar", MAXIMIZE_WINDOW)?,
@@ -362,7 +396,11 @@ impl Toolbar {
         for hwnd in toolbar.keyboard_controls() {
             subclass(hwnd, parent)?;
         }
-        for hwnd in toolbar.inspect_controls {
+        for hwnd in toolbar
+            .inspect_controls
+            .into_iter()
+            .chain([toolbar.translation_status])
+        {
             // SAFETY: These controls are live children and stay owned by this toolbar.
             unsafe { ShowWindow(hwnd, SW_HIDE) };
         }
@@ -813,6 +851,7 @@ impl Toolbar {
             for hwnd in self.keyboard_controls() {
                 SendMessageW(hwnd, WM_SETFONT, font as WPARAM, 0);
             }
+            SendMessageW(self.translation_status, WM_SETFONT, font as WPARAM, 0);
             DeleteObject(previous);
         }
         Ok(())
@@ -830,6 +869,9 @@ impl Toolbar {
                 null_mut(),
                 RDW_INVALIDATE | RDW_ALLCHILDREN,
             );
+        }
+        if self.translation_notice.get().is_some() {
+            repaint(self.translation_status);
         }
     }
 
@@ -898,6 +940,12 @@ impl Toolbar {
     }
 
     pub fn draw(&self, item: &DRAWITEMSTRUCT) {
+        if item.hwndItem == self.translation_status {
+            if let Some(notice) = self.translation_notice.get() {
+                self.draw_translation_notice(item, notice);
+            }
+            return;
+        }
         if item.CtlType != ODT_BUTTON {
             return;
         }
@@ -1399,14 +1447,19 @@ impl Toolbar {
                 }
             }
         }
+        if self.animate_motion && self.translation_notice.get() == Some(TranslationNotice::Working)
+        {
+            repaint(self.translation_status);
+        }
         self.sync_loading_timer();
     }
 
     fn sync_loading_timer(&self) {
-        let needed = self
-            .tabs
-            .iter()
-            .any(|tab| tab.loading.get().is_some() && (self.animate_motion || !tab.spinner.get()));
+        let needed = (self.animate_motion
+            && self.translation_notice.get() == Some(TranslationNotice::Working))
+            || self.tabs.iter().any(|tab| {
+                tab.loading.get().is_some() && (self.animate_motion || !tab.spinner.get())
+            });
         if needed != self.loading_timer.get() {
             // SAFETY: The timer is owned by the live browser HWND and is dispatched on this thread.
             unsafe {
@@ -1419,6 +1472,110 @@ impl Toolbar {
                 }
             }
         }
+    }
+
+    pub fn show_translation_notice(&self, notice: Option<TranslationNotice>, page: RECT) {
+        let s = |value| scale(value, self.dpi);
+        let (width, height) = (s(186), s(34));
+        let (right_inset, top_inset) = (s(22), s(14));
+        let fits = page.right - page.left >= width + right_inset * 2
+            && page.bottom - page.top >= height + top_inset * 2;
+        let notice = notice.filter(|_| fits);
+        let changed = self.translation_notice.replace(notice) != notice;
+        if changed {
+            self.translation_started.set(Instant::now());
+            set_text(
+                self.translation_status,
+                notice.map_or("", TranslationNotice::label),
+            );
+            self.sync_loading_timer();
+        }
+
+        let bounds = notice.map(|_| {
+            (
+                page.right - width - right_inset,
+                page.top + top_inset,
+                width,
+                height,
+            )
+        });
+        if self.translation_bounds.replace(bounds) != bounds {
+            // SAFETY: The static control is a live child of the browser. Windows owns
+            // the region only after SetWindowRgn succeeds.
+            unsafe {
+                if let Some((x, y, width, height)) = bounds {
+                    let corner = s(16);
+                    let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, corner, corner);
+                    if !region.is_null() && SetWindowRgn(self.translation_status, region, 0) == 0 {
+                        DeleteObject(region);
+                    }
+                    SetWindowPos(
+                        self.translation_status,
+                        HWND_TOP,
+                        x,
+                        y,
+                        width,
+                        height,
+                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    );
+                } else {
+                    ShowWindow(self.translation_status, SW_HIDE);
+                }
+            }
+        }
+        if notice.is_some() && changed {
+            repaint(self.translation_status);
+        }
+    }
+
+    fn draw_translation_notice(&self, item: &DRAWITEMSTRUCT, notice: TranslationNotice) {
+        let s = |value| scale(value, self.dpi);
+        buffered(item.hDC, item.rcItem, |dc, rect| {
+            fill(dc, rect, self.palette.divider);
+            let color = if notice == TranslationNotice::Partial {
+                self.palette.warning
+            } else {
+                self.palette.accent
+            };
+            Canvas::with_dc(dc, |canvas| {
+                canvas.rounded(inset(rect, s(1)), s(7) as f32, self.palette.surface);
+                let icon = match notice {
+                    TranslationNotice::Working => {
+                        let angle = if self.animate_motion {
+                            (self.translation_started.get().elapsed().as_secs_f32() % 0.9) * 400.0
+                        } else {
+                            -90.0
+                        };
+                        Icon::Loading(angle)
+                    }
+                    TranslationNotice::Complete => Icon::Check,
+                    TranslationNotice::Partial => Icon::Globe,
+                };
+                centered_icon(
+                    canvas,
+                    RECT {
+                        right: rect.left + s(38),
+                        ..rect
+                    },
+                    s(17),
+                    icon,
+                    color,
+                );
+            });
+            let label = RECT {
+                left: rect.left + s(34),
+                right: rect.right - s(9),
+                ..rect
+            };
+            draw_text(
+                dc,
+                self.font,
+                label,
+                notice.label(),
+                self.palette.ink,
+                DT_LEFT,
+            );
+        });
     }
 
     pub fn set_update_available(&self, available: bool) {

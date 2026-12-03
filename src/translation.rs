@@ -24,12 +24,15 @@ const RESULT_LIMIT: u64 = 640_000;
 pub struct Text {
     pub language: String,
     pub text: Vec<String>,
+    pub more: bool,
 }
 
 pub struct Capture {
     pub context: i64,
     pub text: Text,
 }
+
+pub type CaptureResult = Receiver<Result<Capture, Failure>>;
 
 fn value(response: windows_result::Result<String>) -> Result<Value, Failure> {
     let data = response.map_err(|_| CAPTURE_ERROR)?;
@@ -39,7 +42,17 @@ fn value(response: windows_result::Result<String>) -> Result<Value, Failure> {
     serde_json::from_str(&data).map_err(|_| CAPTURE_ERROR)
 }
 
-pub fn capture(web: &WebView) -> windows_result::Result<Receiver<Result<Capture, Failure>>> {
+fn captured(response: windows_result::Result<String>, context: i64) -> Result<Capture, Failure> {
+    let mut data = value(response)?;
+    let body = data
+        .pointer_mut("/result/value")
+        .ok_or(CAPTURE_ERROR)?
+        .take();
+    let text = serde_json::from_value(body).map_err(|_| CAPTURE_ERROR)?;
+    Ok(Capture { context, text })
+}
+
+pub fn capture(web: &WebView) -> windows_result::Result<CaptureResult> {
     let (send, receive) = mpsc::channel();
     let source = web.clone();
     web.call_dev_tools_protocol_method("Page.getFrameTree", "{}", move |response| {
@@ -73,16 +86,7 @@ pub fn capture(web: &WebView) -> windows_result::Result<Receiver<Result<Capture,
                         context,
                         include_str!("translate-document.js"),
                         move |response| {
-                            let capture = value(response).and_then(|mut data| {
-                                let body = data
-                                    .pointer_mut("/result/value")
-                                    .ok_or(CAPTURE_ERROR)?
-                                    .take();
-                                let text = serde_json::from_value::<Text>(body)
-                                    .map_err(|_| CAPTURE_ERROR)?;
-                                Ok(Capture { context, text })
-                            });
-                            let _ = output.send(capture);
+                            let _ = output.send(captured(response, context));
                         },
                     )
                     .is_err()
@@ -97,6 +101,89 @@ pub fn capture(web: &WebView) -> windows_result::Result<Receiver<Result<Capture,
         }
     })?;
     Ok(receive)
+}
+
+pub fn collect(web: &WebView, context: i64) -> windows_result::Result<CaptureResult> {
+    let (send, receive) = mpsc::channel();
+    evaluate(
+        web,
+        context,
+        "globalThis.brisaPageTranslation?.collect()",
+        move |response| {
+            let _ = send.send(captured(response, context));
+        },
+    )?;
+    Ok(receive)
+}
+
+pub fn source_language(declared: &str, text: &[String]) -> Option<&'static str> {
+    const COMMON_WORDS: [(&str, &[&str]); 6] = [
+        (
+            "pt",
+            &[
+                "uma", "não", "você", "são", "também", "dos", "das", "seu", "esta", "isso", "mais",
+                "pela", "em",
+            ],
+        ),
+        (
+            "en",
+            &[
+                "the", "and", "this", "you", "that", "for", "with", "is", "are", "from", "not",
+                "your", "of",
+            ],
+        ),
+        (
+            "es",
+            &[
+                "una", "los", "las", "del", "usted", "también", "son", "más", "como", "está",
+                "para", "el", "y",
+            ],
+        ),
+        (
+            "fr",
+            &[
+                "les", "des", "dans", "une", "avec", "est", "vous", "pour", "sont", "pas", "sur",
+                "nous", "et",
+            ],
+        ),
+        (
+            "it",
+            &[
+                "una", "gli", "della", "sono", "delle", "nella", "questo", "anche", "con", "per",
+                "non", "che", "il",
+            ],
+        ),
+        (
+            "de",
+            &[
+                "der", "die", "das", "und", "ist", "sind", "für", "mit", "nicht", "den", "ich",
+                "sie", "auf",
+            ],
+        ),
+    ];
+    if !declared.is_empty() && declared != "und" {
+        return COMMON_WORDS
+            .iter()
+            .find_map(|&(code, _)| (code == declared).then_some(code));
+    }
+
+    // Pages without a language tag can still be translated when their text gives
+    // a clear signal in one of the languages available locally.
+    let mut scores = COMMON_WORDS.map(|(code, _)| (0, code));
+    let words = text
+        .iter()
+        .flat_map(|part| part.split(|character: char| !character.is_alphabetic()))
+        .filter(|word| !word.is_empty())
+        .take(1_000);
+    for word in words {
+        let word = word.to_lowercase();
+        for (score, (_, common)) in scores.iter_mut().zip(COMMON_WORDS) {
+            score.0 += usize::from(common.contains(&word.as_str()));
+        }
+    }
+    scores.sort_unstable_by_key(|&(score, _)| std::cmp::Reverse(score));
+    let [(best, code), (second, _), ..] = scores;
+    (best >= 2 && best >= second + 2).then_some(code)
 }
 
 pub fn evaluate(

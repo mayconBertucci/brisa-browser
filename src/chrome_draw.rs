@@ -39,6 +39,7 @@ pub enum Icon {
     Forward,
     Reload,
     Loading(f32),
+    Check,
     Download,
     Home,
     Star(bool),
@@ -188,6 +189,7 @@ impl Canvas {
                     )
                 };
             }
+            Icon::Check => line(&[(4.0, 10.0), (8.0, 14.0), (16.0, 6.0)]),
             Icon::Download => {
                 line(&[(10.0, 2.5), (10.0, 12.0)]);
                 line(&[(6.0, 8.5), (10.0, 12.5), (14.0, 8.5)]);

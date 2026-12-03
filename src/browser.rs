@@ -128,6 +128,10 @@ enum Connection {
 }
 
 impl Connection {
+    fn can_translate(self) -> bool {
+        matches!(self, Self::Https | Self::LocalHttp | Self::Http)
+    }
+
     fn needs_attention(self) -> bool {
         matches!(
             self,
@@ -193,6 +197,7 @@ impl Connection {
 #[derive(Default)]
 struct Page {
     nav_id: u64,
+    document_navigation: u64,
     navigation_target: String,
     download_navigation: Option<u64>,
     same_document_loading_until: Option<Instant>,
@@ -257,7 +262,7 @@ struct Tab {
     visible: Cell<bool>,
     bounds: Cell<Option<(i32, i32, i32, i32)>>,
     page: Rc<RefCell<Page>>,
-    translated: Cell<Option<(u64, i64)>>,
+    translated: Rc<Cell<Option<TranslatedPage>>>,
     _events: Vec<EventRegistration>,
 }
 
@@ -345,6 +350,10 @@ enum Pending {
     Center {
         tab: usize,
         message: CenterMessage,
+    },
+    TranslatePage {
+        tab: usize,
+        navigation: u64,
     },
 }
 
@@ -435,27 +444,78 @@ struct Browser {
     translation: Option<PageTranslation>,
 }
 
+#[derive(Clone, Copy)]
+struct TranslatedPage {
+    navigation: u64,
+    context: i64,
+    source: &'static str,
+    target: &'static str,
+    next_scan: Option<Instant>,
+    progress: TranslationProgress,
+}
+
+#[derive(Clone, Copy)]
+enum TranslationProgress {
+    Working,
+    Complete(Instant),
+    Partial(Instant),
+}
+
+impl TranslationProgress {
+    fn notice(self, now: Instant) -> Option<TranslationNotice> {
+        match self {
+            Self::Working => Some(TranslationNotice::Working),
+            Self::Complete(until) if now < until => Some(TranslationNotice::Complete),
+            Self::Partial(until) if now < until => Some(TranslationNotice::Partial),
+            Self::Complete(_) | Self::Partial(_) => None,
+        }
+    }
+
+    fn finished_batch(self, more: bool) -> Self {
+        match self {
+            Self::Working if !more => Self::Complete(Instant::now() + Duration::from_secs(3)),
+            _ => self,
+        }
+    }
+
+    fn failed_batch(self) -> Self {
+        match self {
+            Self::Working => Self::Partial(Instant::now() + Duration::from_secs(5)),
+            _ => self,
+        }
+    }
+}
+
 struct PageTranslation {
     tab: usize,
     navigation: u64,
     target: &'static str,
+    source: Option<&'static str>,
+    context: Option<i64>,
+    background: bool,
+    more: bool,
     phase: TranslationPhase,
 }
 
 enum TranslationPhase {
     Reading {
-        response: Receiver<Result<translation::Capture, &'static str>>,
+        response: translation::CaptureResult,
         deadline: Instant,
     },
-    Translating {
-        context: i64,
-        worker: translation::Worker,
-    },
+    Translating(translation::Worker),
     Applying {
-        context: i64,
         response: Receiver<bool>,
         deadline: Instant,
     },
+}
+
+impl TranslationPhase {
+    fn reading(response: translation::CaptureResult) -> Self {
+        Self::Reading {
+            response,
+            deadline: Instant::now() + Duration::from_secs(5),
+        }
+    }
 }
 
 impl BookmarkItem<'_> {
@@ -1026,7 +1086,9 @@ impl Browser {
         if let Ok(tab) = self.current() {
             self.toolbar.update_zoom(tab.controller.zoom_factor());
         }
-        self.poll_translation()?;
+        let translation = self.poll_translation();
+        self.update_translation_notice();
+        translation?;
         self.pending()
     }
 
@@ -1134,6 +1196,8 @@ impl Browser {
             if let Some(inspector) = &self.inspector {
                 let _ = inspector.layout(panel);
             }
+            self.toolbar
+                .show_translation_notice(self.translation_notice(tab), page);
         }
     }
 
@@ -1457,7 +1521,11 @@ impl Browser {
             DOWNLOADS => self.downloads_menu()?,
             CHECK_UPDATES => self.check_updates()?,
             SETTINGS => self.open_center(CenterPage::Settings)?,
-            TRANSLATE => self.translate_page()?,
+            TRANSLATE => {
+                let tab = self.current()?;
+                let (id, navigation) = (tab.id, tab.page.borrow().document_navigation);
+                self.translate_page(id, navigation)?;
+            }
             MENU => self.main_menu()?,
             PROTECTION => self.protection_menu()?,
             BLOCK_REPORT => self.protection_details()?,
@@ -1892,90 +1960,199 @@ impl Browser {
         }
     }
 
-    fn translate_page(&mut self) -> AppResult<()> {
-        let tab = self.current()?;
-        let (connection, navigation) = {
-            let page = tab.page.borrow();
-            (page.connection, page.nav_id)
+    fn translate_page(&mut self, id: usize, navigation: u64) -> AppResult<()> {
+        let Some(tab) = self
+            .tabs
+            .iter()
+            .find(|tab| tab.id == id && tab.page.borrow().document_navigation == navigation)
+        else {
+            return Ok(());
         };
-        if tab.center.is_some()
-            || !matches!(
-                connection,
-                Connection::Https | Connection::LocalHttp | Connection::Http
-            )
-        {
+        if !tab.page.borrow().connection.can_translate() {
             return Err("Abra uma página web carregada para traduzir.".into());
         }
-        if let Some((_, context)) = tab.translated.get().filter(|(id, _)| *id == navigation) {
+        if let Some(translated) = tab.translated.get() {
+            if self.translation.as_ref().is_some_and(|job| job.tab == id) {
+                self.translation = None;
+            }
             translation::evaluate(
                 &tab.web,
-                context,
+                translated.context,
                 "globalThis.brisaPageTranslation?.restore()",
                 |_| {},
             )?;
             tab.translated.set(None);
+            self.update_translation_notice();
             return Ok(());
         }
-        if self.translation.is_some() {
-            return Err("Uma tradução já está em andamento.".into());
+        if let Some(job) = &self.translation {
+            if job.tab == id && job.navigation == navigation {
+                return Ok(());
+            }
+            if !job.background {
+                return Err("Uma tradução já está em andamento em outra aba.".into());
+            }
+            if let Some(other) = self.tabs.iter().find(|other| other.id == job.tab)
+                && let Some(mut translated) = other.translated.get()
+            {
+                translated.next_scan = Some(Instant::now());
+                other.translated.set(Some(translated));
+            }
         }
         let response = translation::capture(&tab.web)?;
-        let target = self.store.data.preferences.translation_language.tag();
         self.translation = Some(PageTranslation {
-            tab: tab.id,
+            tab: id,
             navigation,
-            target: target.split('-').next().unwrap_or(target),
-            phase: TranslationPhase::Reading {
-                response,
-                deadline: Instant::now() + Duration::from_secs(5),
-            },
+            target: self
+                .store
+                .data
+                .preferences
+                .translation_language
+                .translation_code(),
+            source: None,
+            context: None,
+            background: false,
+            more: false,
+            phase: TranslationPhase::reading(response),
         });
+        self.update_translation_notice();
         Ok(())
+    }
+
+    fn translation_notice(&self, tab: &Tab) -> Option<TranslationNotice> {
+        let page = tab.page.borrow();
+        if !page.connection.can_translate() {
+            return None;
+        }
+        if self.translation.as_ref().is_some_and(|job| {
+            !job.background && job.tab == tab.id && job.navigation == page.document_navigation
+        }) {
+            return Some(TranslationNotice::Working);
+        }
+        tab.translated.get()?.progress.notice(Instant::now())
+    }
+
+    fn update_translation_notice(&self) {
+        let Ok(tab) = self.current() else {
+            return;
+        };
+        let notice = self.translation_notice(tab);
+        let page = notice.map_or_else(RECT::default, |_| {
+            let area = RECT {
+                top: self.toolbar.height(),
+                ..self.client_area()
+            };
+            self.pane_rects(tab.id, area).0
+        });
+        self.toolbar.show_translation_notice(notice, page);
     }
 
     fn poll_translation(&mut self) -> AppResult<()> {
         let Some(mut job) = self.translation.take() else {
+            self.scan_translated_page();
             return Ok(());
         };
-        let Some(tab) = self
-            .tabs
-            .iter()
-            .find(|tab| tab.id == job.tab && tab.page.borrow().nav_id == job.navigation)
-        else {
+        let Some(tab) = self.tabs.iter().find(|tab| {
+            tab.id == job.tab && tab.page.borrow().document_navigation == job.navigation
+        }) else {
             return Ok(());
         };
-        let phase = match job.phase {
+        match Self::advance_translation(tab, &mut job) {
+            Ok(true) => self.translation = Some(job),
+            Ok(false) => {}
+            Err(_) if job.background => {
+                if let Some(mut translated) = tab.translated.get() {
+                    translated.progress = translated.progress.failed_batch();
+                    tab.translated.set(Some(translated));
+                }
+            }
+            Err(error) => {
+                if let Some(context) = job.context {
+                    let _ = translation::evaluate(
+                        &tab.web,
+                        context,
+                        "globalThis.brisaPageTranslation?.restore()",
+                        |_| {},
+                    );
+                }
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    fn scan_translated_page(&mut self) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let Some(mut translated) = tab.translated.get().filter(|translated| {
+            translated
+                .next_scan
+                .is_some_and(|scan| Instant::now() >= scan)
+                && tab.page.borrow().connection.can_translate()
+        }) else {
+            return;
+        };
+        translated.next_scan = None;
+        if let Ok(response) = translation::collect(&tab.web, translated.context) {
+            self.translation = Some(PageTranslation {
+                tab: tab.id,
+                navigation: translated.navigation,
+                target: translated.target,
+                source: Some(translated.source),
+                context: Some(translated.context),
+                background: true,
+                more: false,
+                phase: TranslationPhase::reading(response),
+            });
+        } else {
+            translated.progress = translated.progress.failed_batch();
+        }
+        tab.translated.set(Some(translated));
+    }
+
+    fn advance_translation(tab: &Tab, job: &mut PageTranslation) -> AppResult<bool> {
+        job.phase = match &job.phase {
             TranslationPhase::Reading { response, deadline } => match response.try_recv() {
                 Ok(Ok(capture)) => {
-                    if !matches!(
-                        capture.text.language.as_str(),
-                        "pt" | "en" | "es" | "fr" | "it" | "de"
-                    ) {
-                        return Err("O idioma desta página não foi identificado entre os idiomas disponíveis.".into());
-                    }
-                    if capture.text.language == job.target {
-                        return Err("A página já está no idioma de destino.".into());
-                    }
+                    job.context = Some(capture.context);
+                    job.more = capture.text.more;
                     if capture.text.text.is_empty() {
+                        if job.more && !job.background {
+                            job.phase = TranslationPhase::reading(translation::collect(
+                                &tab.web,
+                                capture.context,
+                            )?);
+                            return Ok(true);
+                        }
+                        if job.background {
+                            Self::finish_translation_batch(tab, job);
+                            return Ok(false);
+                        }
                         return Err("Nenhum texto visível foi encontrado para traduzir.".into());
                     }
-                    TranslationPhase::Translating {
-                        context: capture.context,
-                        worker: translation::Worker::start(
-                            &capture.text.language,
-                            job.target,
-                            capture.text.text,
-                        )?,
+                    let source = job.source.or_else(|| {
+                        translation::source_language(&capture.text.language, &capture.text.text)
+                    }).ok_or("O idioma desta página não foi identificado entre os idiomas disponíveis.")?;
+                    if source == job.target {
+                        return Err("A página já está no idioma de destino.".into());
                     }
+                    job.source = Some(source);
+                    TranslationPhase::Translating(translation::Worker::start(
+                        source,
+                        job.target,
+                        capture.text.text,
+                    )?)
                 }
                 Ok(Err(error)) => return Err(error.into()),
-                Err(TryRecvError::Empty) if Instant::now() < deadline => {
-                    TranslationPhase::Reading { response, deadline }
-                }
+                Err(TryRecvError::Empty) if Instant::now() < *deadline => return Ok(true),
                 Err(_) => return Err("A página não respondeu ao pedido de tradução.".into()),
             },
-            TranslationPhase::Translating { context, worker } => match worker.poll() {
+            TranslationPhase::Translating(worker) => match worker.poll() {
                 Some(result) => {
+                    let context = job
+                        .context
+                        .ok_or("A página perdeu o contexto de tradução.")?;
                     let translated = serde_json::to_string(&result?)?;
                     let (send, response) = std::sync::mpsc::channel();
                     let apply = format!("globalThis.brisaPageTranslation?.apply({translated})");
@@ -1991,29 +2168,18 @@ impl Browser {
                         let _ = send.send(success);
                     })?;
                     TranslationPhase::Applying {
-                        context,
                         response,
                         deadline: Instant::now() + Duration::from_secs(5),
                     }
                 }
-                None => TranslationPhase::Translating { context, worker },
+                None => return Ok(true),
             },
-            TranslationPhase::Applying {
-                context,
-                response,
-                deadline,
-            } => match response.try_recv() {
+            TranslationPhase::Applying { response, deadline } => match response.try_recv() {
                 Ok(true) => {
-                    tab.translated.set(Some((job.navigation, context)));
-                    return Ok(());
+                    Self::finish_translation_batch(tab, job);
+                    return Ok(false);
                 }
-                Err(TryRecvError::Empty) if Instant::now() < deadline => {
-                    TranslationPhase::Applying {
-                        context,
-                        response,
-                        deadline,
-                    }
-                }
+                Err(TryRecvError::Empty) if Instant::now() < *deadline => return Ok(true),
                 _ => {
                     return Err(
                         "A página mudou antes que o Brisa pudesse aplicar a tradução.".into(),
@@ -2021,9 +2187,26 @@ impl Browser {
                 }
             },
         };
-        job.phase = phase;
-        self.translation = Some(job);
-        Ok(())
+        Ok(true)
+    }
+
+    fn finish_translation_batch(tab: &Tab, job: &PageTranslation) {
+        if let (Some(source), Some(context)) = (job.source, job.context) {
+            let delay = if job.more { 150 } else { 1_000 };
+            let progress = tab
+                .translated
+                .get()
+                .map_or(TranslationProgress::Working, |page| page.progress)
+                .finished_batch(job.more);
+            tab.translated.set(Some(TranslatedPage {
+                navigation: job.navigation,
+                source,
+                context,
+                target: job.target,
+                next_scan: Some(Instant::now() + Duration::from_millis(delay)),
+                progress,
+            }));
+        }
     }
 
     fn send_center(&self, id: usize, page: CenterPage, message: &str) -> AppResult<()> {
@@ -2278,29 +2461,39 @@ impl Browser {
                 MENU_TOOLS => {
                     let current = self.current()?;
                     let zoom = current.controller.zoom_factor() * 100.0;
-                    let translation = if current
-                        .translated
-                        .get()
-                        .is_some_and(|(id, _)| id == current.page.borrow().nav_id)
-                    {
-                        "Mostrar texto original"
-                    } else if self.translation.is_some() {
-                        "Traduzindo página…"
-                    } else {
-                        "Traduzir página"
-                    };
+                    let translation = current.page.borrow().connection.can_translate().then(|| {
+                        if self
+                            .translation
+                            .as_ref()
+                            .is_some_and(|job| !job.background && job.tab == current.id)
+                        {
+                            MenuItem::info("Traduzindo página…")
+                        } else {
+                            MenuItem::action(
+                                TRANSLATE,
+                                translation_label(
+                                    current.translated.get().is_some(),
+                                    self.store.data.preferences.translation_language,
+                                ),
+                            )
+                        }
+                    });
                     vec![
                         back("Ferramentas"),
                         MenuItem::action(ZOOM_RESET, "Restaurar zoom")
                             .shortcut(format!("{zoom:.0}%"))
                             .section(),
-                        MenuItem::action(TRANSLATE, translation),
+                    ]
+                    .into_iter()
+                    .chain(translation)
+                    .chain([
                         MenuItem::action(INSPECT, "Inspetor").shortcut("F12"),
                         MenuItem::action(INSPECT_MOBILE, "Modo responsivo").icon(Icon::Mobile),
                         MenuItem::action(crate::inspector::DETACHED, "DevTools em janela separada"),
                         MenuItem::action(PARK, "Guardar aba na estante").section(),
                         MenuItem::action(SHELF, "Abrir estante"),
-                    ]
+                    ])
+                    .collect()
                 }
                 _ => vec![
                     MenuItem::action(NEW_TAB, "Nova aba")
@@ -2858,6 +3051,9 @@ impl Browser {
                 );
             }
             Some(Pending::Center { tab, message }) => self.center_command(tab, message)?,
+            Some(Pending::TranslatePage { tab, navigation }) => {
+                self.translate_page(tab, navigation)?;
+            }
             None => {}
         }
         Ok(())
@@ -3066,6 +3262,14 @@ fn download_filename(path: &str) -> String {
         .map_or_else(|| "Arquivo".to_owned(), |name| display_title(name, 110))
 }
 
+fn translation_label(translated: bool, target: profile::Language) -> String {
+    if translated {
+        "Mostrar texto original".into()
+    } else {
+        format!("Traduzir para {}", target.name())
+    }
+}
+
 fn prepare_tab(
     host: crate::frame::ViewHost,
     controller: Controller,
@@ -3095,7 +3299,44 @@ fn prepare_tab(
         popup_source,
         ..Page::default()
     }));
+    let translated = Rc::new(Cell::new(None));
     let mut events = vec![
+        {
+            let page = Rc::clone(&page);
+            let translated = Rc::clone(&translated);
+            web.on_content_loading(move |args| {
+                page.borrow_mut().document_navigation = args.navigation_id();
+                translated.set(None);
+            })?
+        },
+        {
+            let runtime = Rc::clone(&runtime);
+            let page = Rc::clone(&page);
+            let translated = Rc::clone(&translated);
+            web.on_context_menu(move |menu| {
+                let navigation = {
+                    let page = page.borrow();
+                    if !page.connection.can_translate() {
+                        return Ok(());
+                    }
+                    page.document_navigation
+                };
+                if menu.is_editable()? {
+                    return Ok(());
+                }
+                let label = translation_label(
+                    translated.get().is_some(),
+                    runtime.preferences.get().translation_language,
+                );
+                let runtime = Rc::clone(&runtime);
+                menu.add_command(&label, move || {
+                    runtime.enqueue(Pending::TranslatePage {
+                        tab: id,
+                        navigation,
+                    });
+                })
+            })?
+        },
         {
             let runtime = Rc::clone(&runtime);
             let page = Rc::clone(&page);
@@ -3456,7 +3697,7 @@ fn prepare_tab(
         visible: Cell::new(false),
         bounds: Cell::new(None),
         page,
-        translated: Cell::new(None),
+        translated,
         _events: events,
     })
 }
@@ -3586,7 +3827,7 @@ fn prepare_center(
         visible: Cell::new(false),
         bounds: Cell::new(None),
         page: state,
-        translated: Cell::new(None),
+        translated: Rc::new(Cell::new(None)),
         _events: events,
     })
 }
@@ -3935,6 +4176,35 @@ pub fn show_error(message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translation_notice_stays_active_across_batches_and_expires_once() {
+        let progress = TranslationProgress::Working.finished_batch(true);
+        assert!(matches!(
+            progress.notice(Instant::now()),
+            Some(TranslationNotice::Working)
+        ));
+
+        let now = Instant::now();
+        let progress = progress.finished_batch(false);
+        assert!(matches!(
+            progress.notice(now),
+            Some(TranslationNotice::Complete)
+        ));
+        assert!(
+            progress
+                .finished_batch(false)
+                .notice(now + Duration::from_secs(4))
+                .is_none()
+        );
+
+        let partial = TranslationProgress::Working.failed_batch();
+        assert!(matches!(
+            partial.notice(now),
+            Some(TranslationNotice::Partial)
+        ));
+        assert!(partial.notice(now + Duration::from_secs(6)).is_none());
+    }
 
     #[test]
     fn center_settings_actions_require_the_settings_page() {

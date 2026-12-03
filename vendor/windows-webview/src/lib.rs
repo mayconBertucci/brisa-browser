@@ -8,6 +8,7 @@
     clippy::missing_transmute_annotations
 )]
 mod bindings;
+mod context_menu;
 mod controller;
 mod cookie;
 mod deferral;
@@ -32,6 +33,7 @@ mod webview;
 use bindings::*;
 use windows_core::*;
 
+pub use context_menu::ContextMenu;
 pub use controller::{Color, Controller, ControllerOptions};
 pub use cookie::{Cookie, CookieManager, SameSite};
 pub use deferral::Deferral;

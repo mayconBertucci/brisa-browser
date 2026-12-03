@@ -3,155 +3,114 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Meet Brisa, a Windows browser with built-in ad and tracker blocking and a streamlined interface.">
-  <meta name="theme-color" content="#eaf7f2">
-  <title>Brisa — Browse with fewer interruptions</title>
+  <meta name="description" content="Brisa blocks network ads, trackers and automatic pop-ups. The shield shows each blocked address, the reason and the controls for that site.">
+  <meta name="theme-color" content="#e8f4ec">
+  <title>Brisa — See what your browser blocks</title>
   <link rel="alternate" hreflang="pt-BR" href="index.html">
   <link rel="alternate" hreflang="es" href="es.html">
   <link rel="alternate" hreflang="en" href="en.html">
   <link rel="icon" href="brisa.png" type="image/png" sizes="128x128">
-  <link rel="apple-touch-icon" href="brisa.png">
   <link rel="stylesheet" href="styles.css">
   <script src="download.js" defer></script>
 </head>
 <body data-local-download-root="../target/distribution/">
-  <a class="skip" href="#conteudo">Skip to content</a>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="header">
     <div class="wrap nav">
-      <a class="brand" href="#conteudo"><img src="brisa.png" alt="" width="37" height="37"> Brisa</a>
-      <nav class="site-nav" aria-label="Main navigation">
-        <a href="#protecao">Protection</a>
-        <a href="#recursos">Features</a>
-        <a href="#instalar">Installation</a>
+      <a class="brand" href="#main"><img src="brisa.png" alt="" width="34" height="34"> Brisa</a>
+      <nav class="site-nav" aria-label="Navigation">
+        <a href="#performance">Performance</a>
+        <a href="#protection">Protection</a>
       </nav>
       <div class="nav-actions">
-        <nav class="language-nav" aria-label="Site language">
-          <a href="index.html" lang="pt-BR" hreflang="pt-BR" aria-label="Português do Brasil">PT</a>
-          <a href="es.html" lang="es" hreflang="es" aria-label="Español">ES</a>
-          <a href="en.html" lang="en" hreflang="en" aria-label="English" aria-current="page">EN</a>
-        </nav>
-        <a class="nav-download" href="#instalar">Download</a>
+        <nav class="language-nav" aria-label="Language"><a href="index.html" lang="pt-BR" hreflang="pt-BR" aria-label="Português do Brasil">PT</a><a href="es.html" lang="es" hreflang="es" aria-label="Español">ES</a><a href="en.html" lang="en" hreflang="en" aria-label="English" aria-current="page">EN</a></nav>
+        <a class="nav-download" href="#install">Download</a>
       </div>
     </div>
   </header>
 
-  <main id="conteudo">
+  <main id="main">
     <section class="hero">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <h1>Browse with fewer interruptions</h1>
-          <p>Brisa blocks network ads, trackers and automatic pop-ups. Organize your bookmarks, pin tabs and see what Brisa blocks as you browse.</p>
-          <a class="download" href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/Brisa-Windows-x64.exe" data-local-file="Brisa-Windows-x64.exe" download>
-            <span class="download-icon" aria-hidden="true">↓</span> Download for Windows
-          </a>
-          <p class="requirements">Windows 10 and 11 x64</p>
+          <h1>See what your browser blocks</h1>
+          <p>Brisa blocks network ads, trackers and automatic pop-ups. The shield shows each blocked address, the reason and the controls for that site.</p>
+          <a class="download" href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/Brisa-Windows-x64.exe" data-local-file="Brisa-Windows-x64.exe" download><span aria-hidden="true">↓</span> Download for Windows</a>
+          <p class="requirements">Windows 10 &amp; 11 · x64</p>
         </div>
+        <figure class="ram" aria-labelledby="memory-title">
+          <h2 id="memory-title">Private RAM with one tab open</h2>
+          <ol><li><div class="ram-label"><strong>Brisa</strong><span class="ram-value">79.0 MiB</span></div><span class="track" aria-hidden="true"><span style="--share:40.0%"></span></span></li><li><div class="ram-label"><strong>Chrome</strong><span class="ram-value">197.5 MiB<small>Brisa 60.0% less</small></span></div><span class="track" aria-hidden="true"><span style="--share:100.0%"></span></span></li><li><div class="ram-label"><strong>Brave</strong><span class="ram-value">128.8 MiB<small>Brisa 38.6% less</small></span></div><span class="track" aria-hidden="true"><span style="--share:65.2%"></span></span></li><li><div class="ram-label"><strong>Edge</strong><span class="ram-value">148.6 MiB<small>Brisa 46.8% less</small></span></div><span class="track" aria-hidden="true"><span style="--share:75.3%"></span></span></li></ol>
+          <figcaption>Brisa’s memory use compared with each browser. Median of 5 runs on the same computer.</figcaption>
+        </figure>
+      </div>
+    </section>
 
-        <figure class="preview">
-          <div class="browser" lang="pt-BR" aria-hidden="true">
-            <div class="browser-tabs">
-              <img src="brisa.png" alt="" width="22" height="22">
-              <span class="sample-tab">▤ &nbsp; Marcadores</span><span class="add-tab">+</span>
-              <span class="window-buttons">− &nbsp; □ &nbsp; ×</span>
-            </div>
-            <div class="browser-nav"><span>‹ &nbsp; › &nbsp; ↻</span><span class="sample-url">◈ &nbsp; brisa://marcadores</span><span>⋮</span></div>
-            <div class="browser-bookmarks"><span>▱ &nbsp; Marcadores</span><span>Projetos</span><span>Leitura</span></div>
-            <div class="browser-body">
-              <aside><strong>Brisa</strong><span class="active-section">Marcadores</span><span>Histórico</span><span>Configurações</span><span>Bloqueios</span></aside>
-              <div class="sample-content">
-                <strong>Marcadores</strong>
-                <div class="sample-search">Pesquisar marcadores</div>
-                <div class="sample-row"><span>▱</span> Projetos</div>
-                <div class="sample-row"><span>◈</span> Leitura</div>
-                <div class="sample-row"><span>✉</span> Gmail</div>
-              </div>
-            </div>
+    <section class="section performance" id="performance">
+      <div class="wrap split">
+        <div>
+          <h2>The same page, four browsers</h2>
+          <p class="intro">We opened a local page with 120 articles in each browser, with a fresh profile for each run. RAM covers the process tree, including WebView2 for Brisa.</p>
+          <details>
+            <summary>How we tested</summary>
+            <p><strong>Test environment</strong><br>Microsoft Windows 10 Enterprise build 19045 · Intel(R) Core(TM) i5-6500 CPU @ 3.20GHz · 8 GiB RAM</p>
+            <p><strong>Versions tested</strong><br>Brisa 1.0.9 · Chrome 158.0.8127.89 · Brave 158.1.100.62 · Edge 158.0.4370.45</p>
+            <p>Tested on December 3, 2026. Browser order was rotated. Edge ran from the extracted official package.</p>
+          </details>
+          <a class="evidence" href="benchmark-1.0.9.json">Download the results from each run (JSON)</a>
+        </div>
+        <div class="timing">
+          <h3 id="timing-title">From launch until the page responds</h3>
+          <table aria-labelledby="timing-title" aria-describedby="timing-method">
+            <thead><tr><th scope="col">Browser</th><th scope="col">Time</th><th scope="col">Brisa difference</th></tr></thead>
+            <tbody><tr><th scope="row">Brisa</th><td>807 ms</td><td>—</td></tr><tr><th scope="row">Chrome</th><td>1255 ms</td><td>35.6% less</td></tr><tr><th scope="row">Brave</th><td>954 ms</td><td>15.3% less</td></tr><tr><th scope="row">Edge</th><td>4346 ms</td><td>81.4% less</td></tr></tbody>
+          </table>
+          <p class="method" id="timing-method">Timing includes browser startup and loading the local page. A lower value means the browser responded sooner in this test.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section protection" id="protection">
+      <div class="wrap split">
+        <div><h2>See what was blocked</h2><p class="intro">Open the shield to inspect blocked requests. You can pause filtering for the current site during your session.</p></div>
+        <dl class="control-list"><div><dt>Ads and trackers</dt><dd>EasyList and EasyPrivacy filter requests that match their rules, including third-party images and scripts. Ads built into the page content can still appear.</dd></div><div><dt>Pop-ups and connections</dt><dd>Brisa blocks automatic pop-ups and requires HTTPS by default. Local network protection checks destinations declared in URLs opened by public pages.</dd></div><div><dt>Site permissions</dt><dd>Use the shield to review or change camera, microphone, notification and location permissions.</dd></div></dl>
+      </div>
+    </section>
+
+    <section class="section validation" id="validation">
+      <div class="wrap split">
+        <div>
+          <h2>What we checked in Brisa 1.0.9</h2>
+          <p class="intro">We ran automated checks on local pages and scanned this release’s dependencies. The report lists the scenarios and their scope.</p>
+          <a class="evidence" href="https://github.com/mayconBertucci/brisa-browser/blob/v1.0.9/SEGURANCA.md">Read the security report</a>
+        </div>
+        <div>
+          <dl class="results"><div><dt>Blocking observed at the test server</dt><dd>Requests for an ad, a tracker and an automatic pop-up stayed off the test server. Legitimate pages and flows continued to work.</dd></div><div><dt>Sessions, permissions and updates</dt><dd>We checked cookies during cache clearing, origin controls, transport protection and installer SHA-256 verification.</dd></div><div><dt>Dependencies checked</dt><dd>We checked RustSec and OSV. OSV returned 0 known advisories for the 70 Rust and npm versions reviewed.</dd></div></dl>
+          <div class="translate"><h3>Local translation in the page</h3><p>Right-click to translate text in the same tab. A progress indicator stays visible during longer translations. Your computer processes the text.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section install" id="install">
+      <div class="wrap split">
+        <div>
+          <h2>Get Brisa</h2>
+          <p class="intro">For Windows 10 and 11 x64. The installer is available in English, Spanish and Portuguese.</p>
+          <a class="download" href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/Brisa-Windows-x64.exe" data-local-file="Brisa-Windows-x64.exe" download><span aria-hidden="true">↓</span> Download for Windows</a>
+          <div class="links">
+            <a href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/SHA256SUMS.txt" data-local-file="SHA256SUMS.txt">SHA-256 checksum</a>
+            <a href="https://github.com/mayconBertucci/brisa-browser/releases/latest">Release notes</a>
+            <a href="https://github.com/mayconBertucci/brisa-browser/blob/v1.0.9/PRIVACIDADE.md">Privacy policy</a>
           </div>
-          <figcaption>Bookmarks manager preview in Portuguese, shown in dark mode</figcaption>
-        </figure>
-      </div>
-    </section>
-
-    <section class="protection" id="protecao">
-      <div class="wrap protection-grid">
-        <div>
-          <h2>See what Brisa blocked</h2>
-          <p>Open Brisa’s shield to see blocked addresses and why they were blocked. You can pause filtering for a site during your session.</p>
         </div>
-        <dl class="protection-list">
-          <div><dt>Ads and trackers</dt><dd>EasyList and EasyPrivacy rules block matching requests.</dd></div>
-          <div><dt>Automatic pop-ups</dt><dd>Brisa blocks windows that open without your input and destinations identified as ads.</dd></div>
-          <div><dt>Connections and sessions</dt><dd>Brisa requires HTTPS by default. Sign-in cookies remain available when the request is allowed.</dd></div>
-        </dl>
-      </div>
-    </section>
-
-    <section class="features wrap" id="recursos">
-      <div class="section-heading">
-        <h2>From work to reading</h2>
-        <p>Familiar shortcuts and tools to organize your tabs and customize Brisa.</p>
-      </div>
-      <div class="feature-list">
-        <article><h3>Tabs and bookmarks</h3><p>Pin the tabs you use most. Drag bookmarks to reorder them or move them into folders. Save pages to the shelf to free up tabs and reopen them later.</p></article>
-        <article><h3>Address bar</h3><p>Search with Google by default and get suggestions from your history and bookmarks. Press <kbd>Ctrl</kbd> + <kbd>A</kbd> to select the address.</p></article>
-        <article><h3>For reading or development</h3><p>Adjust zoom with <kbd>Ctrl</kbd> and the mouse wheel. Choose a light or dark theme and dock DevTools or open it in a separate window.</p></article>
-      </div>
-    </section>
-
-    <section class="performance" aria-labelledby="ram-heading">
-      <div class="wrap performance-grid">
-        <div>
-          <h2 id="ram-heading">76 MiB of RAM in a local benchmark</h2>
-          <p>The Rust interface uses the Windows WebView2 engine. In the Brisa 1.0.0 benchmark, a new profile used 5.32 MiB of disk space.</p>
-        </div>
-        <figure class="memory" aria-label="Private memory in MiB">
-          <div><strong>Brisa</strong><span class="measure brisa" style="--share: 36.5%"></span><b>76.31</b></div>
-          <div><strong>Brave</strong><span class="measure" style="--share: 61%"></span><b>127.43</b></div>
-          <div><strong>Chrome</strong><span class="measure" style="--share: 100%"></span><b>209.09</b></div>
-          <figcaption>Private memory in MiB. Median of three runs with a fresh profile and a local page containing 120 articles, including engine processes. Usage can vary with the tabs you open.</figcaption>
-        </figure>
-      </div>
-    </section>
-
-    <section class="install" id="instalar">
-      <div class="wrap install-grid">
-        <div>
-          <h2>Install Brisa</h2>
-          <p>Open the installer and choose English, Portuguese or Spanish. When setup finishes, you’ll find Brisa in the Windows Start menu.</p>
-          <a class="download" href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/Brisa-Windows-x64.exe" data-local-file="Brisa-Windows-x64.exe" download>
-            <span class="download-icon" aria-hidden="true">↓</span> Download for Windows
-          </a>
-          <a class="checksum" href="https://github.com/mayconBertucci/brisa-browser/releases/latest/download/SHA256SUMS.txt" data-local-file="SHA256SUMS.txt">SHA-256 checksum</a>
-          <a class="checksum" href="https://github.com/mayconBertucci/brisa-browser/releases/latest">Latest release notes</a>
-        </div>
-        <div class="faq">
-          <details open>
-            <summary>What are the system requirements?</summary>
-            <p>Windows 10 or 11 on an x64 processor. If WebView2 Evergreen is missing, setup downloads it from Microsoft.</p>
-          </details>
-          <details>
-            <summary>Do I need administrator permissions?</summary>
-            <p>Choose <strong>Install for me only</strong> to install for your account. Select <strong>Install for all users</strong> to install in Program Files with Windows approval.</p>
-          </details>
-          <details>
-            <summary>Can I keep my Brisa profile?</summary>
-            <p>Close earlier versions before opening the new one. Brisa uses the local profile it already created on Windows.</p>
-          </details>
-          <details>
-            <summary>How do I enable local translation?</summary>
-            <p>Install Node.js in the default Windows directory. The first translation downloads the language model. Brisa processes the page text on your computer.</p>
-          </details>
-          <details>
-            <summary>Is the installer digitally signed?</summary>
-            <p>The release notes say whether the installer is Authenticode-signed. Use the published SHA-256 checksum to verify the file.</p>
-          </details>
-        </div>
+        <div class="faq"><details><summary>What do I need to install it?</summary><p>Brisa uses Microsoft Edge WebView2. If it’s missing, the installer downloads Microsoft’s official component.</p></details><details><summary>How do I enable local translation?</summary><p>Install Node.js in its default Windows location. Your first translation into a language may download its model.</p></details><details><summary>Is the installer digitally signed?</summary><p>Version 1.0.9 ships without an Authenticode signature. Check the file’s SHA-256 checksum on the official release page.</p></details></div>
       </div>
     </section>
   </main>
 
-  <footer class="footer">
-    <div class="wrap"><a class="brand" href="#conteudo"><img src="brisa.ico" alt="" width="27" height="27"> Brisa</a><p>Windows browser with a Rust interface and the Microsoft Edge WebView2 engine.</p></div>
-  </footer>
+  <footer class="footer"><div class="wrap">
+    <a class="brand" href="#main"><img src="brisa.png" alt="" width="27" height="27"> Brisa</a>
+    <p>Interface written in Rust. Rendering with Microsoft Edge WebView2.</p>
+  </div></footer>
 </body>
 </html>

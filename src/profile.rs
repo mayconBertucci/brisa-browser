@@ -59,6 +59,23 @@ impl Language {
             Self::German => "de",
         }
     }
+
+    pub fn translation_code(self) -> &'static str {
+        self.tag()
+            .split_once('-')
+            .map_or(self.tag(), |(code, _)| code)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Portuguese => "português",
+            Self::English => "inglês",
+            Self::Spanish => "espanhol",
+            Self::French => "francês",
+            Self::Italian => "italiano",
+            Self::German => "alemão",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
