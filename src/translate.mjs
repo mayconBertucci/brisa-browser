@@ -91,11 +91,18 @@ try {
     if (bytes > 160_000) throw new Error("Texto acima do limite da página.");
     chunks.push(chunk);
   }
-  const { source, target, text } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  const translated = await Promise.all(text.map(async (phrase) => {
+  const { target, text } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  const cache = new Map();
+  const translated = await Promise.all(text.map(async ({ source, text: phrase }) => {
+    if (!source) return phrase;
     const prefix = phrase.match(/^\s*/u)[0];
     const suffix = phrase.match(/\s*$/u)[0];
-    const result = await translator.translate({ from: source, to: target, text: phrase.trim() });
+    const trimmed = phrase.trim();
+    const key = source + "\0" + trimmed;
+    if (!cache.has(key)) {
+      cache.set(key, translator.translate({ from: source, to: target, text: trimmed }));
+    }
+    const result = await cache.get(key);
     return prefix + result.target.text + suffix;
   }));
   process.stdout.write(JSON.stringify(translated));

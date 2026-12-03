@@ -1,5 +1,13 @@
 # Revisão de segurança do Brisa
 
+## Verificação do Brisa 1.0.10
+
+Em 3 de dezembro de 2026, 23 testes automatizados passaram na compilação Windows x64. Dois testes adicionais que dependem do GitHub público ficam fora da execução padrão. A auditoria das 79 entradas de dependências em `Cargo.lock` no RustSec, revisão `181bf75`, não encontrou avisos.
+
+- **Tradução local.** O WebView2 traduziu texto em espanhol dentro de uma página em português, preservou os menus e o rascunho e restaurou os originais. A tradução de seleção preservou o início, o fim e os demais trechos da página. O código de transformação roda em um contexto isolado do JavaScript do site.
+- **Markdown.** A prévia de um arquivo local exibiu a tabela, tratou HTML embutido como texto, apresentou a descrição no lugar da imagem remota e rejeitou o destino de um link `file:`.
+- **Seletor de cor.** O teste no Windows comparou o resultado HEX e RGB da lupa com uma amostra de cor conhecida. A ferramenta limita a leitura de pixels à área da página em primeiro plano.
+
 ## Verificação do Brisa 1.0.9
 
 Em 3 de dezembro de 2026, 20 testes automatizados passaram na compilação Windows x64. A suíte também abriu páginas locais no WebView2 para verificar os fluxos de navegação, pop-ups, cookies e configurações.

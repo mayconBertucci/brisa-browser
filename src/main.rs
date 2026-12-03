@@ -15,6 +15,8 @@ mod chrome_draw;
 #[cfg(windows)]
 mod chrome_menu;
 #[cfg(windows)]
+mod color_picker;
+#[cfg(windows)]
 mod favicon;
 #[cfg(windows)]
 mod frame;
@@ -30,6 +32,8 @@ mod omnibox;
 mod profile;
 #[cfg(windows)]
 mod site_permissions;
+#[cfg(windows)]
+mod tools;
 #[cfg(windows)]
 mod translation;
 #[cfg(windows)]

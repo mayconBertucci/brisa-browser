@@ -1,4 +1,4 @@
-# Brisa 1.0.9
+# Brisa 1.0.10
 
 O Brisa é um navegador gratuito para Windows x64. A interface e a lógica do aplicativo são escritas em Rust. O Microsoft Edge WebView2 renderiza as páginas e mantém o motor atualizado pelo Windows.
 
@@ -14,7 +14,7 @@ Quando o WebView2 Evergreen está ausente, o instalador baixa o runtime da Micro
 
 Se aparecer **Este perfil do Brisa já está aberto**, localize as janelas de versões anteriores pelo menu da barra de tarefas e feche-as antes de abrir a versão nova. O arquivo de bloqueio protege os favoritos, as configurações e os dados da sessão contra atualizações de duas versões ao mesmo tempo.
 
-O instalador da versão 1.0.9 é distribuído sem assinatura Authenticode. O SmartScreen pode sinalizar um aplicativo cuja reputação ainda é desconhecida. Compare o resultado do comando abaixo com a soma SHA-256 publicada na release. [Soma SHA-256 da versão mais recente](https://github.com/mayconBertucci/brisa-browser/releases/latest/download/SHA256SUMS.txt) · [Reputação no SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+O instalador da versão 1.0.10 é distribuído sem assinatura Authenticode. O SmartScreen pode sinalizar um aplicativo cuja reputação ainda é desconhecida. Compare o resultado do comando abaixo com a soma SHA-256 publicada na release. [Soma SHA-256 da versão mais recente](https://github.com/mayconBertucci/brisa-browser/releases/latest/download/SHA256SUMS.txt) · [Reputação no SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 
 ```powershell
 Get-FileHash -LiteralPath .\Brisa-Windows-x64.exe -Algorithm SHA256
@@ -51,6 +51,8 @@ Medição no mesmo Windows, com uma página local de 120 artigos, um perfil novo
 | Privacidade | **Ctrl+Shift+N** abre uma aba privada. Em **Dados de sites**, **Esvaziar cache** preserva os cookies. |
 | Permissões de sites | Abra **Escudo › Permissões do site** para revisar notificações, localização, câmera, microfone e outras autorizações. Escolha **Perguntar** para apagar a decisão anterior e deixar o site solicitar a permissão novamente. |
 | Tradução | Clique com o botão direito na página e escolha **Traduzir para [idioma]** ou **Mostrar texto original**. Defina o destino em **Configurações › Idiomas › Traduzir para**. A ação também está em **⋯ › Ferramentas**. |
+| Seleção de cor | Em **Ferramentas**, ao lado da barra de endereço, escolha **Selecionar cor da página**. Use a lupa para escolher um pixel e copie o valor em HEX ou RGB. |
+| Markdown | Em **Ferramentas**, abra **Visualizador de Markdown**. Cole texto ou abra um arquivo para ver a prévia formatada. |
 | DevTools | Pressione **F12** para inspecionar a aba. Use o ícone de celular no painel para ativar a visualização responsiva. Você pode escolher um tamanho de celular ou tablet, informar as dimensões e girar a tela. O Brisa restaura a visualização original ao fechar o inspetor. |
 | Downloads | Use o botão **Downloads** ou **Ctrl+J** para ver os downloads recentes desta sessão e abrir arquivos concluídos. Clique fora do painel para fechá-lo. Escolha **Alterar pasta…** no painel ou **Configurações › Downloads** para definir onde salvar os próximos arquivos. |
 | Atualizações | No perfil padrão, o Brisa consulta novas versões ao abrir, quando o atalho reativa a janela e a cada seis horas. No menu **⋯ › Atualização disponível**, confirme em **Atualizar**. O Brisa baixa o instalador oficial, verifica seu SHA-256 e pede ao Windows para iniciá-lo. O instalador atualiza a instalação existente e reabre o navegador. O Windows pode pedir sua confirmação. |
@@ -59,6 +61,12 @@ Medição no mesmo Windows, com uma página local de 120 artigos, um perfil novo
 ### Tradução local
 
 Para usar o tradutor, instale o [Node.js](https://nodejs.org/pt-br/download) no diretório padrão do Windows, `C:\Program Files\nodejs`. Na primeira tradução, o Brisa baixa o modelo Bergamot e verifica seu hash. O texto da página é processado no computador. Os idiomas disponíveis incluem português, inglês, espanhol, francês, italiano e alemão. O texto visível do documento principal é traduzido na própria aba, inclusive quando a página carrega mais conteúdo. Um indicador mostra o andamento e confirma quando a tradução termina. [Bergamot](https://github.com/browsermt/bergamot-translator)
+
+Em uma página com vários idiomas, o Brisa identifica o idioma dos trechos de texto. Selecione um trecho e use **Traduzir seleção para [idioma]** para atualizar aquele texto no mesmo lugar.
+
+A interface usa português do Brasil. O modelo local de português pode apresentar construções de outras variantes.
+
+O visualizador de Markdown processa arquivos localmente. A prévia inclui tabelas, listas, código e citações. O HTML embutido aparece como texto e as imagens aparecem pela descrição. Links públicos são abertos por clique em outra aba.
 
 ## Segurança e compatibilidade
 
@@ -91,4 +99,4 @@ Para assinar o aplicativo e o instalador, adicione `-CodeSigningThumbprint` com 
 
 ## Página de lançamento
 
-Abra [a página local do Brisa](docs/index.html). O site é estático e pode ser publicado no GitHub Pages de um repositório público dedicado ao Brisa. Use o [kit de publicação](target/distribution/Brisa-1.0.9-GitHub-Pages.zip) e siga o [guia de publicação](installer/PUBLICAR.md).
+Abra [a página local do Brisa](docs/index.html). O site é estático e pode ser publicado no GitHub Pages de um repositório público dedicado ao Brisa. Use o [kit de publicação](target/distribution/Brisa-1.0.10-GitHub-Pages.zip) e siga o [guia de publicação](installer/PUBLICAR.md).

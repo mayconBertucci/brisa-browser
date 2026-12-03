@@ -9,8 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use whatlang::{Lang, Script};
 use windows_webview::WebView;
 
 type Failure = &'static str;
@@ -22,9 +23,27 @@ const RESULT_LIMIT: u64 = 640_000;
 
 #[derive(Deserialize)]
 pub struct Text {
-    pub language: String,
-    pub text: Vec<String>,
+    pub text: Vec<Phrase>,
     pub more: bool,
+    pub overflow: bool,
+}
+
+#[derive(Deserialize)]
+pub struct Phrase {
+    pub language: String,
+    pub text: String,
+}
+
+#[derive(Serialize)]
+pub struct Task {
+    pub source: Option<&'static str>,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Page,
+    Selection,
 }
 
 pub struct Capture {
@@ -52,8 +71,38 @@ fn captured(response: windows_result::Result<String>, context: i64) -> Result<Ca
     Ok(Capture { context, text })
 }
 
-pub fn capture(web: &WebView) -> windows_result::Result<CaptureResult> {
+pub fn capture(web: &WebView, scope: Scope) -> windows_result::Result<CaptureResult> {
     let (send, receive) = mpsc::channel();
+    document_world(web, "Brisa Local Translation", move |web, context| {
+        let context = match context {
+            Ok(context) => context,
+            Err(error) => {
+                let _ = send.send(Err(error));
+                return;
+            }
+        };
+        let expression = format!(
+            "{}\nglobalThis.brisaPageTranslation.collect({})",
+            include_str!("translate-document.js"),
+            scope == Scope::Selection
+        );
+        let output = send.clone();
+        if evaluate(&web, context, &expression, move |response| {
+            let _ = output.send(captured(response, context));
+        })
+        .is_err()
+        {
+            let _ = send.send(Err(CAPTURE_ERROR));
+        }
+    })?;
+    Ok(receive)
+}
+
+pub fn document_world(
+    web: &WebView,
+    name: &'static str,
+    on_ready: impl FnOnce(WebView, Result<i64, Failure>) + 'static,
+) -> windows_result::Result<()> {
     let source = web.clone();
     web.call_dev_tools_protocol_method("Page.getFrameTree", "{}", move |response| {
         let frame = value(response).ok().and_then(|data| {
@@ -62,53 +111,42 @@ pub fn capture(web: &WebView) -> windows_result::Result<CaptureResult> {
                 .map(str::to_owned)
         });
         let Some(frame) = frame else {
-            let _ = send.send(Err(CAPTURE_ERROR));
+            on_ready(source, Err(CAPTURE_ERROR));
             return;
         };
-        let params = json!({ "frameId": frame, "worldName": "Brisa Local Translation" });
+        let params = json!({ "frameId": frame, "worldName": name });
         let page = source.clone();
-        let result = send.clone();
+        let callback = std::rc::Rc::new(std::cell::Cell::new(Some(on_ready)));
+        let result = callback.clone();
         if source
             .call_dev_tools_protocol_method(
                 "Page.createIsolatedWorld",
                 &params.to_string(),
                 move |response| {
-                    let Some(context) = value(response)
-                        .ok()
-                        .and_then(|data| data["executionContextId"].as_i64())
-                    else {
-                        let _ = result.send(Err(CAPTURE_ERROR));
-                        return;
-                    };
-                    let output = result.clone();
-                    if evaluate(
-                        &page,
-                        context,
-                        include_str!("translate-document.js"),
-                        move |response| {
-                            let _ = output.send(captured(response, context));
-                        },
-                    )
-                    .is_err()
-                    {
-                        let _ = result.send(Err(CAPTURE_ERROR));
+                    let context = value(response)
+                        .and_then(|data| data["executionContextId"].as_i64().ok_or(CAPTURE_ERROR));
+                    if let Some(on_ready) = result.take() {
+                        on_ready(page, context);
                     }
                 },
             )
             .is_err()
+            && let Some(on_ready) = callback.take()
         {
-            let _ = send.send(Err(CAPTURE_ERROR));
+            on_ready(source, Err(CAPTURE_ERROR));
         }
-    })?;
-    Ok(receive)
+    })
 }
 
-pub fn collect(web: &WebView, context: i64) -> windows_result::Result<CaptureResult> {
+pub fn collect(web: &WebView, context: i64, scope: Scope) -> windows_result::Result<CaptureResult> {
     let (send, receive) = mpsc::channel();
     evaluate(
         web,
         context,
-        "globalThis.brisaPageTranslation?.collect()",
+        &format!(
+            "globalThis.brisaPageTranslation?.collect({})",
+            scope == Scope::Selection
+        ),
         move |response| {
             let _ = send.send(captured(response, context));
         },
@@ -116,13 +154,13 @@ pub fn collect(web: &WebView, context: i64) -> windows_result::Result<CaptureRes
     Ok(receive)
 }
 
-pub fn source_language(declared: &str, text: &[String]) -> Option<&'static str> {
+fn source_language(declared: &str, text: &str) -> Option<&'static str> {
     const COMMON_WORDS: [(&str, &[&str]); 6] = [
         (
             "pt",
             &[
-                "uma", "não", "você", "são", "também", "dos", "das", "seu", "esta", "isso", "mais",
-                "pela", "em",
+                "uma", "não", "você", "são", "também", "dos", "das", "seu", "isso", "mais", "pela",
+                "em",
             ],
         ),
         (
@@ -135,8 +173,8 @@ pub fn source_language(declared: &str, text: &[String]) -> Option<&'static str> 
         (
             "es",
             &[
-                "una", "los", "las", "del", "usted", "también", "son", "más", "como", "está",
-                "para", "el", "y",
+                "una", "los", "las", "del", "usted", "también", "son", "más", "el", "y", "hola",
+                "gracias", "mañana", "buenos", "buenas", "días", "correo", "reunión", "puedes",
             ],
         ),
         (
@@ -161,21 +199,48 @@ pub fn source_language(declared: &str, text: &[String]) -> Option<&'static str> 
             ],
         ),
     ];
-    if !declared.is_empty() && declared != "und" {
-        return COMMON_WORDS
-            .iter()
-            .find_map(|&(code, _)| (code == declared).then_some(code));
+    let hint = COMMON_WORDS
+        .iter()
+        .find_map(|&(code, _)| (code == declared).then_some(code));
+    let detect = whatlang::detect(text);
+    if detect
+        .as_ref()
+        .is_some_and(|info| info.script() != Script::Latin)
+    {
+        return None;
+    }
+    let words = text
+        .split(|character: char| !character.is_alphabetic())
+        .filter(|word| !word.is_empty());
+    if let Some(info) = detect
+        && (info.is_reliable() || words.clone().take(4).count() == 4 && info.confidence() >= 0.72)
+    {
+        return match info.lang() {
+            Lang::Por => Some("pt"),
+            Lang::Eng => Some("en"),
+            Lang::Spa => Some("es"),
+            Lang::Fra => Some("fr"),
+            Lang::Ita => Some("it"),
+            Lang::Deu => Some("de"),
+            _ => None,
+        };
     }
 
-    // Pages without a language tag can still be translated when their text gives
-    // a clear signal in one of the languages available locally.
+    if text.contains(['ñ', 'Ñ', '¿', '¡'])
+        || matches!(
+            text.trim()
+                .trim_end_matches(['!', '.'])
+                .to_lowercase()
+                .as_str(),
+            "hola" | "gracias"
+        )
+    {
+        return Some("es");
+    }
+
+    // A few representative words also help with short messages and controls.
     let mut scores = COMMON_WORDS.map(|(code, _)| (0, code));
-    let words = text
-        .iter()
-        .flat_map(|part| part.split(|character: char| !character.is_alphabetic()))
-        .filter(|word| !word.is_empty())
-        .take(1_000);
-    for word in words {
+    for word in words.take(1_000) {
         let word = word.to_lowercase();
         for (score, (_, common)) in scores.iter_mut().zip(COMMON_WORDS) {
             score.0 += usize::from(common.contains(&word.as_str()));
@@ -183,7 +248,18 @@ pub fn source_language(declared: &str, text: &[String]) -> Option<&'static str> 
     }
     scores.sort_unstable_by_key(|&(score, _)| std::cmp::Reverse(score));
     let [(best, code), (second, _), ..] = scores;
-    (best >= 2 && best >= second + 2).then_some(code)
+    (best >= 2 && best >= second + 2).then_some(code).or(hint)
+}
+
+pub fn tasks(phrases: Vec<Phrase>, target: &str) -> Vec<Task> {
+    phrases
+        .into_iter()
+        .map(|phrase| Task {
+            source: source_language(&phrase.language, &phrase.text)
+                .filter(|source| *source != target),
+            text: phrase.text,
+        })
+        .collect()
 }
 
 pub fn evaluate(
@@ -240,10 +316,10 @@ pub struct Worker {
 }
 
 impl Worker {
-    pub fn start(source: &str, target: &str, text: Vec<String>) -> Result<Self, Failure> {
+    pub fn start(target: &str, text: Vec<Task>) -> Result<Self, Failure> {
         let (node, translator, models) = locate_worker()?;
         let length = text.len();
-        let data = serde_json::to_vec(&json!({ "source": source, "target": target, "text": text }))
+        let data = serde_json::to_vec(&json!({ "target": target, "text": text }))
             .map_err(|_| CAPTURE_ERROR)?;
         let mut command = Command::new(node);
         command.arg(translator).env_remove("NODE_OPTIONS");
@@ -318,5 +394,32 @@ impl Drop for Worker {
         if let Some(pipe) = self.pipe.take() {
             let _ = pipe.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identifies_spanish_inside_a_portuguese_page() {
+        assert_eq!(source_language("pt", "Caixa de entrada"), Some("pt"));
+        assert_eq!(source_language("pt", "Como está?"), Some("pt"));
+        assert_eq!(source_language("pt", "Buenos días"), Some("es"));
+        assert_eq!(
+            source_language(
+                "pt",
+                "Hola, escribo para confirmar que la reunión será mañana a las diez."
+            ),
+            Some("es"),
+        );
+        assert_eq!(source_language("pt", "Nos vemos mañana."), Some("es"));
+        assert_eq!(
+            source_language(
+                "pt",
+                "Você pode abrir as configurações desta página para alterar seu idioma."
+            ),
+            Some("pt"),
+        );
     }
 }

@@ -19,6 +19,8 @@ pub enum Page {
     Settings,
     #[serde(rename = "protecao")]
     Protection,
+    #[serde(rename = "markdown")]
+    Markdown,
 }
 
 impl Page {
@@ -28,6 +30,7 @@ impl Page {
             Self::History => "Histórico",
             Self::Settings => "Configurações",
             Self::Protection => "Bloqueios",
+            Self::Markdown => "Visualizador de Markdown",
         }
     }
 
@@ -37,6 +40,7 @@ impl Page {
             Self::History => "brisa://historico",
             Self::Settings => "brisa://configuracoes",
             Self::Protection => "brisa://protecao",
+            Self::Markdown => "brisa://markdown",
         }
     }
 
@@ -46,6 +50,7 @@ impl Page {
             Self::History,
             Self::Settings,
             Self::Protection,
+            Self::Markdown,
         ]
         .into_iter()
         .find(|page| address.trim().trim_end_matches('/') == page.address())
@@ -79,11 +84,21 @@ pub struct Message {
 impl Message {
     pub fn parse(json: &str) -> Option<Self> {
         // A history selection can include up to 200 URLs of 2 KiB each.
-        if json.len() > 1024 * 1024 {
+        if json.len() > 2 * 1024 * 1024 {
             return None;
         }
         let message: Self = serde_json::from_str(json).ok()?;
-        (json.len() <= 8192 || message.section == Some(Page::History)).then_some(message)
+        let accepted = match &message.command {
+            Command::RenderMarkdown { source, .. } => {
+                message.section == Some(Page::Markdown)
+                    && source.len() <= crate::tools::MARKDOWN_LIMIT
+            }
+            _ => {
+                json.len() <= 8192
+                    || (json.len() <= 1024 * 1024 && message.section == Some(Page::History))
+            }
+        };
+        accepted.then_some(message)
     }
 }
 
@@ -146,6 +161,13 @@ pub enum Command {
     ClearSites,
     ClearCache,
     ChooseDownloadFolder,
+    RenderMarkdown {
+        id: u32,
+        source: String,
+    },
+    OpenMarkdownLink {
+        url: String,
+    },
 }
 
 impl Command {
@@ -154,6 +176,7 @@ impl Command {
         match self {
             Ready | Show { .. } => true,
             Open { .. } => matches!(page, Page::Bookmarks | Page::History),
+            RenderMarkdown { .. } | OpenMarkdownLink { .. } => page == Page::Markdown,
             AddFolder { .. }
             | RenameFolder { .. }
             | RemoveFolder { .. }

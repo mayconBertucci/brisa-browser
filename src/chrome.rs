@@ -77,6 +77,7 @@ pub const DOWNLOADS: u16 = 143;
 pub const INSPECT_MOBILE: u16 = 144;
 pub const BOOKMARK_OVERFLOW: u16 = 146;
 const TRANSLATION_STATUS: u16 = 147;
+pub const TOOLBOX: u16 = 148;
 const INSPECT_BUTTONS: [(&str, u16); 6] = [
     ("Modo responsivo", INSPECT_MOBILE),
     ("Encaixar DevTools à esquerda", INSPECT_LEFT),
@@ -213,7 +214,10 @@ struct ControlPlacement {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TranslationNotice {
     Working,
+    SelectionWorking,
     Complete,
+    SelectionComplete,
+    NoForeignText,
     Partial,
 }
 
@@ -221,9 +225,16 @@ impl TranslationNotice {
     fn label(self) -> &'static str {
         match self {
             Self::Working => "Traduzindo página…",
+            Self::SelectionWorking => "Traduzindo seleção…",
             Self::Complete => "Página traduzida",
+            Self::SelectionComplete => "Seleção traduzida",
+            Self::NoForeignText => "Nenhum trecho para traduzir",
             Self::Partial => "Tradução parcial",
         }
+    }
+
+    fn is_working(self) -> bool {
+        matches!(self, Self::Working | Self::SelectionWorking)
     }
 }
 
@@ -234,6 +245,7 @@ pub struct Toolbar {
     forward: HWND,
     reload: HWND,
     downloads: HWND,
+    tools: HWND,
     home: HWND,
     open: HWND,
     new_tab: HWND,
@@ -331,6 +343,7 @@ impl Toolbar {
             forward: button("Avançar", FORWARD)?,
             reload: button("Recarregar", RELOAD)?,
             downloads: button("Downloads", DOWNLOADS)?,
+            tools: button("Ferramentas", TOOLBOX)?,
             home: button("Página inicial", GOTO_HOME)?,
             open: button("Abrir endereço", OPEN)?,
             new_tab: button("Nova aba", NEW_TAB)?,
@@ -479,6 +492,7 @@ impl Toolbar {
             (self.forward, "Avançar (Alt+→)"),
             (self.reload, "Recarregar (Ctrl+R)"),
             (self.downloads, "Downloads (Ctrl+J)"),
+            (self.tools, "Ferramentas"),
             (self.home, "Página inicial (Alt+Home)"),
             (self.open, "Abrir endereço (Enter)"),
             (self.new_tab, "Nova aba (Ctrl+T)"),
@@ -531,6 +545,7 @@ impl Toolbar {
                 self.zoom,
                 self.mark,
                 self.open,
+                self.tools,
                 self.downloads,
                 self.menu,
                 self.bookmarks,
@@ -664,10 +679,11 @@ impl Toolbar {
         place(self.reload, 82, 53, 34, 34, true);
         place(self.home, 118, 53, 34, 34, true);
         place(self.protection, 166, 55, 31, 31, true);
-        place(self.address, 202, 61, right - 435, 22, true);
-        place(self.zoom, right - 229, 55, 76, 31, true);
-        place(self.mark, right - 147, 55, 32, 31, true);
-        place(self.open, right - 112, 55, 30, 31, true);
+        place(self.address, 202, 61, right - 471, 22, true);
+        place(self.zoom, right - 265, 55, 76, 31, true);
+        place(self.mark, right - 183, 55, 32, 31, true);
+        place(self.open, right - 148, 55, 30, 31, true);
+        place(self.tools, right - 112, 55, 32, 31, true);
         place(self.downloads, right - 76, 55, 34, 31, true);
         place(self.menu, right - 36, 53, 36, 34, true);
 
@@ -908,7 +924,7 @@ impl Toolbar {
                 RECT {
                     left: s(160),
                     top: s(51),
-                    right: rect.right - s(54),
+                    right: rect.right - s(127),
                     bottom: s(89),
                 },
                 s(19) as f32,
@@ -1065,6 +1081,7 @@ impl Toolbar {
             TAB_LIST => Some(Icon::Chevron),
             BOOKMARK_OVERFLOW => Some(Icon::Overflow),
             PROTECTION => Some(Icon::Shield),
+            TOOLBOX => Some(Icon::Tools),
             MARK => Some(Icon::Star(self.marked.get())),
             MENU => Some(Icon::Menu),
             BOOKMARKS => Some(Icon::Folder),
@@ -1447,7 +1464,11 @@ impl Toolbar {
                 }
             }
         }
-        if self.animate_motion && self.translation_notice.get() == Some(TranslationNotice::Working)
+        if self.animate_motion
+            && self
+                .translation_notice
+                .get()
+                .is_some_and(TranslationNotice::is_working)
         {
             repaint(self.translation_status);
         }
@@ -1456,7 +1477,10 @@ impl Toolbar {
 
     fn sync_loading_timer(&self) {
         let needed = (self.animate_motion
-            && self.translation_notice.get() == Some(TranslationNotice::Working))
+            && self
+                .translation_notice
+                .get()
+                .is_some_and(TranslationNotice::is_working))
             || self.tabs.iter().any(|tab| {
                 tab.loading.get().is_some() && (self.animate_motion || !tab.spinner.get())
             });
@@ -1476,7 +1500,12 @@ impl Toolbar {
 
     pub fn show_translation_notice(&self, notice: Option<TranslationNotice>, page: RECT) {
         let s = |value| scale(value, self.dpi);
-        let (width, height) = (s(186), s(34));
+        let width = s(if notice == Some(TranslationNotice::NoForeignText) {
+            233
+        } else {
+            190
+        });
+        let height = s(34);
         let (right_inset, top_inset) = (s(22), s(14));
         let fits = page.right - page.left >= width + right_inset * 2
             && page.bottom - page.top >= height + top_inset * 2;
@@ -1540,7 +1569,7 @@ impl Toolbar {
             Canvas::with_dc(dc, |canvas| {
                 canvas.rounded(inset(rect, s(1)), s(7) as f32, self.palette.surface);
                 let icon = match notice {
-                    TranslationNotice::Working => {
+                    TranslationNotice::Working | TranslationNotice::SelectionWorking => {
                         let angle = if self.animate_motion {
                             (self.translation_started.get().elapsed().as_secs_f32() % 0.9) * 400.0
                         } else {
@@ -1548,8 +1577,10 @@ impl Toolbar {
                         };
                         Icon::Loading(angle)
                     }
-                    TranslationNotice::Complete => Icon::Check,
-                    TranslationNotice::Partial => Icon::Globe,
+                    TranslationNotice::Complete | TranslationNotice::SelectionComplete => {
+                        Icon::Check
+                    }
+                    TranslationNotice::Partial | TranslationNotice::NoForeignText => Icon::Globe,
                 };
                 centered_icon(
                     canvas,
@@ -1726,6 +1757,7 @@ impl Toolbar {
             BOOKMARKS => self.bookmarks,
             BOOKMARK_OVERFLOW => self.bookmark_overflow,
             PROTECTION => self.protection,
+            TOOLBOX => self.tools,
             DOWNLOADS => self.downloads,
             INSPECT_MOBILE => self.inspect_controls[0],
             TAB_LIST => self.tab_list,

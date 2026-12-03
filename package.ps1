@@ -55,7 +55,7 @@ try {
     $output = 'target/distribution'
     $notices = Join-Path $output 'notices'
     New-Item -ItemType Directory -Path $notices -Force | Out-Null
-    Copy-Item -LiteralPath 'installer/TERCEIROS.md' -Destination $notices -Force
+    Copy-Item -LiteralPath 'installer/TERCEIROS.md','installer/LICENCAS-TRADUCAO-MARKDOWN.txt' -Destination $notices -Force
     Copy-Item -LiteralPath 'vendor/windows-webview/license-mit','vendor/windows-webview/license-apache-2.0' -Destination $notices -Force
     $sdk = Get-ChildItem -LiteralPath '.toolchain/webview2' -Filter '*1.0.4370.26.nupkg' -File | Select-Object -First 1
     if (!$sdk) {
@@ -101,8 +101,8 @@ try {
             "release/$latestInstaller" = (Join-Path $output $latestInstaller)
             'release/SHA256SUMS.txt' = (Join-Path $output 'SHA256SUMS.txt')
         }
-        $benchmark = "docs/benchmark-$projectVersion.json"
-        if (Test-Path -LiteralPath $benchmark -PathType Leaf) {
+        foreach ($report in Get-ChildItem -LiteralPath 'docs' -Filter 'benchmark-*.json' -File) {
+            $benchmark = "docs/$($report.Name)"
             $files[$benchmark] = $benchmark
         }
         foreach ($file in $files.GetEnumerator()) {

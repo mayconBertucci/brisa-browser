@@ -92,3 +92,37 @@ dialog label { margin:.75rem 0;display:grid;gap:.35rem }
  .row { flex-wrap:wrap;gap:.35rem }
  .tools { margin-left:auto }
 }
+
+:root[data-section=markdown] body { display:block }
+:root[data-section=markdown] body > aside { display:none }
+:root[data-section=markdown] main { max-width:100rem }
+:root[data-section=markdown] #feedback:empty { display:none }
+:root[data-section=markdown] #views { margin-top:1.55rem }
+.markdown-panel { display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:clamp(.65rem,2vw,1.15rem) }
+.markdown-panel.markdown-reading { grid-template-columns:minmax(0,1fr) }
+.markdown-source,.markdown-pane { min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:.85rem;overflow:hidden }
+.markdown-source { display:flex;flex-direction:column }
+.markdown-source label,.markdown-pane > h2 { display:block;font:650 .96rem/1.35 "Segoe UI",sans-serif;margin:0;padding:.85rem 1rem;border-bottom:1px solid var(--border) }
+.markdown-source textarea { resize:vertical;min-height:28rem;flex:1;display:block;width:100%;border:0;padding:1rem;background:var(--field);color:var(--text);font: .93rem/1.6 "Cascadia Mono",Consolas,monospace }
+.markdown-source textarea:focus-visible { outline-offset:-3px }
+.markdown-preview { min-height:28rem;padding:clamp(1rem,3vw,2.1rem);overflow-wrap:anywhere;line-height:1.63 }
+.markdown-reading .markdown-preview { max-width:76ch;margin-inline:auto }
+.markdown-preview :first-child { margin-top:0 }
+.markdown-preview h1 { font-size:clamp(1.75rem,4vw,2.6rem) }
+.markdown-preview h2 { font-size:1.4rem;margin-top:1.6rem }
+.markdown-preview pre,.markdown-preview blockquote { margin-inline:0;padding:.85rem 1rem;background:var(--field);border-radius:.5rem }
+.markdown-preview pre { white-space:pre-wrap;overflow-wrap:anywhere }
+.markdown-preview code { font-family:"Cascadia Mono",Consolas,monospace;font-size:.92em }
+.markdown-preview blockquote { border-inline-start:.2rem solid var(--mint);color:var(--muted) }
+.markdown-preview table { width:100%;border-collapse:collapse }
+.markdown-preview td,.markdown-preview th { padding:.35rem .7rem;border:1px solid var(--border);text-align:left }
+.markdown-preview th { background:var(--rail) }
+.markdown-preview a { color:var(--mint);text-underline-offset:.2em }
+.markdown-preview a[href=""] { color:inherit;text-decoration:none;cursor:default }
+.markdown-empty,.markdown-filename { color:var(--muted) }
+.markdown-filename:not(:empty) { display:block;margin-bottom:.6rem;overflow-wrap:anywhere }
+.markdown-message { margin:.6rem 0 }
+@media(max-width:760px) {
+  .markdown-panel { grid-template-columns:minmax(0,1fr) }
+  .markdown-source textarea,.markdown-preview { min-height:16rem }
+}

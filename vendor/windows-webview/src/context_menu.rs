@@ -40,16 +40,32 @@ pub struct ContextMenu {
 impl ContextMenu {
     /// Whether the menu was opened on an editable control.
     pub fn is_editable(&self) -> Result<bool> {
-        let mut raw = ptr::null_mut();
+        let target = self.target()?;
         let mut editable = 0;
-        // SAFETY: The event args and their returned target are live, and the out pointers
-        // match the SDK types. from_abi takes ownership of the returned reference.
+        // SAFETY: The target is live and the output matches the SDK's BOOL type.
         unsafe {
-            (self.args.vtable().target)(self.args.as_raw(), &mut raw).ok()?;
-            let target = MenuTarget::from_abi(raw)?;
             (target.vtable().is_editable)(target.as_raw(), &mut editable).ok()?;
         }
         Ok(editable != 0)
+    }
+
+    /// Whether this right-click was on selected document text.
+    pub fn has_selection(&self) -> Result<bool> {
+        const SELECTED_TEXT: i32 = 2;
+        let target = self.target()?;
+        let mut kind = 0;
+        // SAFETY: The target is live and the out pointer matches the SDK enum ABI.
+        unsafe { (target.vtable().kind)(target.as_raw(), &mut kind).ok()? };
+        Ok(kind == SELECTED_TEXT)
+    }
+
+    fn target(&self) -> Result<MenuTarget> {
+        let mut raw = ptr::null_mut();
+        // SAFETY: The event args are live and from_abi owns its returned reference.
+        unsafe {
+            (self.args.vtable().target)(self.args.as_raw(), &mut raw).ok()?;
+            MenuTarget::from_abi(raw)
+        }
     }
 
     /// Inserts a command ahead of the developer tools entries, when present.
@@ -227,7 +243,7 @@ pub struct MenuArgs_Vtbl {
 #[repr(C)]
 pub struct MenuTarget_Vtbl {
     base: IUnknown_Vtbl,
-    kind: usize,
+    kind: unsafe extern "system" fn(*mut c_void, *mut i32) -> HRESULT,
     is_editable: unsafe extern "system" fn(*mut c_void, *mut i32) -> HRESULT,
 }
 

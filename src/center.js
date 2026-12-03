@@ -1,7 +1,7 @@
 "use strict";
 
 const bridge = window.chrome.webview;
-const titles = { marcadores: "Marcadores", historico: "Histórico", configuracoes: "Configurações", protecao: "Bloqueios" };
+const titles = { marcadores: "Marcadores", historico: "Histórico", configuracoes: "Configurações", protecao: "Bloqueios", markdown: "Visualizador de Markdown" };
 const sectionButtons = document.querySelectorAll("nav button");
 let section = null;
 const views = document.querySelector("#views");
@@ -430,14 +430,16 @@ function showSettings() {
   ];
   const languageItems = [
     ["website_language", "Idioma preferido dos sites", "Enviado aos sites e usado nos menus do motor após reiniciar o Brisa."],
-    ["translation_language", "Traduzir para", "Idioma de destino ao traduzir uma página."],
+    ["translation_language", "Traduzir para", "Idioma usado para traduzir páginas e seleções no dispositivo."],
   ].map(([key, caption, hint]) => {
     const row = create("label", "", "row setting");
     const description = create("span");
     description.append(create("strong", caption), create("small", hint));
     const select = create("select");
     select.name = key;
-    for (const [value, title] of languages) {
+    const choices = key === "translation_language"
+      ? languages.map(([value, title]) => [value, title.split(" (")[0]]) : languages;
+    for (const [value, title] of choices) {
       const option = create("option", title);
       option.value = value;
       select.append(option);
@@ -449,7 +451,7 @@ function showSettings() {
     }));
     row.append(description, select);
     languagePanel.append(row);
-    return { element: row, text: [caption, hint, ...languages.map(([, title]) => title)].join(" ") };
+    return { element: row, text: [caption, hint, ...choices.map(([, title]) => title)].join(" ") };
   });
   categories.push({ heading: create("h2", "Idiomas"), panel: languagePanel, items: languageItems });
   const downloads = create("div", "", "panel");
@@ -525,14 +527,105 @@ function showProtection() {
   draw();
 }
 
+let markdownRequest = 0;
+const markdownLimit = 256 * 1024;
+const markdownPreview = () => views.querySelector(".markdown-preview");
+
+function showMarkdown() {
+  const file = create("input");
+  file.type = "file";
+  file.accept = ".md,.markdown,text/markdown";
+  file.hidden = true;
+  const fileName = create("span", "", "subtle markdown-filename");
+  const hint = create("p", "Cole um texto ou abra um arquivo Markdown.", "markdown-empty");
+  const panel = create("div", "", "markdown-panel");
+  const input = create("textarea");
+  input.id = "markdown-source";
+  input.spellcheck = false;
+  input.placeholder = "# Título";
+  const source = create("div", "", "markdown-source");
+  const sourceLabel = create("label", "Markdown");
+  sourceLabel.htmlFor = input.id;
+  source.append(sourceLabel, input);
+  const preview = create("section", "", "markdown-pane");
+  const heading = create("h2", "Prévia");
+  const content = create("article", "", "markdown-preview");
+  preview.append(heading, content);
+  content.append(hint);
+  panel.append(source, preview);
+  const message = create("p", "", "subtle markdown-message");
+  message.setAttribute("role", "status");
+  let wait;
+
+  const request = () => {
+    clearTimeout(wait);
+    const id = ++markdownRequest;
+    const value = input.value;
+    message.textContent = "";
+    if (!value.trim()) {
+      content.replaceChildren(hint);
+    } else if (new TextEncoder().encode(value).length > markdownLimit) {
+      content.replaceChildren();
+      message.textContent = "Abra um arquivo ou cole um texto de até 256 KiB.";
+    } else {
+      wait = setTimeout(() => send("renderMarkdown", { id, source: value }), 140);
+    }
+  };
+  file.addEventListener("change", async () => {
+    const selected = file.files?.[0];
+    file.value = "";
+    if (!selected) return;
+    if (selected.size > markdownLimit) {
+      message.textContent = "Escolha um arquivo Markdown de até 256 KiB.";
+      return;
+    }
+    clearTimeout(wait);
+    const id = ++markdownRequest;
+    try {
+      const value = await selected.text();
+      if (id !== markdownRequest || !input.isConnected) return;
+      fileName.textContent = selected.name;
+      input.value = value;
+      request();
+    } catch {
+      if (id === markdownRequest) message.textContent = "Não foi possível ler o arquivo.";
+    }
+  });
+  input.addEventListener("input", request);
+  content.addEventListener("click", event => {
+    const link = event.target.closest("a");
+    if (!link) return;
+    event.preventDefault();
+    const url = link.getAttribute("href");
+    if (event.isTrusted && url) send("openMarkdownLink", { url });
+  });
+  const readMode = button("Somente leitura", () => {
+    source.hidden = !source.hidden;
+    panel.classList.toggle("markdown-reading", source.hidden);
+    readMode.setAttribute("aria-pressed", String(source.hidden));
+    readMode.textContent = source.hidden ? "Ver Markdown" : "Somente leitura";
+  });
+  readMode.setAttribute("aria-pressed", "false");
+  actions.replaceChildren(button("Abrir arquivo", () => file.click(), "primary"), readMode);
+  views.replaceChildren(file, fileName, panel, message);
+}
+
 bridge.addEventListener("message", event => {
   const value = event.data;
+  if (value?.markdown) {
+    if (section === "markdown" && value.markdown.id === markdownRequest) {
+      const preview = markdownPreview();
+      if (preview) preview.innerHTML = value.markdown.html;
+    }
+    return;
+  }
   if (!value || !value.data || !Object.hasOwn(titles, value.section)) return;
   const changed = section !== value.section;
   if (changed) {
     if (editor.open) editor.close();
     submit = null;
     section = value.section;
+    document.documentElement.dataset.section = section;
     query = "";
     const title = titles[section];
     document.querySelector("#page-title").textContent = title;
@@ -550,6 +643,7 @@ bridge.addEventListener("message", event => {
   if (section === "marcadores") showBookmarks();
   if (section === "historico") showHistory();
   if (section === "protecao") showProtection();
+  if (section === "markdown" && (changed || !markdownPreview())) showMarkdown();
   if (section === "configuracoes") {
     if (changed || !views.querySelector(".search")) {
       showSettings();

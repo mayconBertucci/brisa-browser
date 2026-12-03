@@ -40,6 +40,10 @@ pub enum Icon {
     Reload,
     Loading(f32),
     Check,
+    Tools,
+    Eyedropper,
+    Document,
+    Swatch(u32),
     Download,
     Home,
     Star(bool),
@@ -190,6 +194,68 @@ impl Canvas {
                 };
             }
             Icon::Check => line(&[(4.0, 10.0), (8.0, 14.0), (16.0, 6.0)]),
+            Icon::Tools => {
+                line(&[
+                    (3.0, 7.5),
+                    (17.0, 7.5),
+                    (17.0, 16.0),
+                    (3.0, 16.0),
+                    (3.0, 7.5),
+                ]);
+                line(&[(7.0, 7.5), (7.0, 4.0), (13.0, 4.0), (13.0, 7.5)]);
+                line(&[(3.0, 11.0), (17.0, 11.0)]);
+            }
+            Icon::Eyedropper => {
+                line(&[(6.0, 9.0), (11.0, 14.0)]);
+                line(&[
+                    (7.5, 10.5),
+                    (12.5, 5.5),
+                    (15.0, 3.0),
+                    (17.0, 5.0),
+                    (12.0, 10.0),
+                ]);
+                line(&[
+                    (8.3, 11.3),
+                    (3.5, 16.1),
+                    (3.0, 18.0),
+                    (5.0, 17.5),
+                    (10.4, 12.6),
+                ]);
+            }
+            Icon::Document => {
+                line(&[
+                    (5.0, 3.0),
+                    (12.0, 3.0),
+                    (15.5, 6.5),
+                    (15.5, 17.0),
+                    (5.0, 17.0),
+                    (5.0, 3.0),
+                ]);
+                line(&[(8.0, 10.0), (12.5, 10.0)]);
+                line(&[(8.0, 13.0), (12.5, 13.0)]);
+            }
+            Icon::Swatch(swatch) => {
+                self.rounded(
+                    RECT {
+                        left: x as i32,
+                        top: y as i32,
+                        right: (x + size) as i32,
+                        bottom: (y + size) as i32,
+                    },
+                    size * 0.22,
+                    color,
+                );
+                self.rounded(
+                    RECT {
+                        left: (x + scale) as i32,
+                        top: (y + scale) as i32,
+                        right: (x + size - scale) as i32,
+                        bottom: (y + size - scale) as i32,
+                    },
+                    size * 0.18,
+                    swatch,
+                );
+            }
             Icon::Download => {
                 line(&[(10.0, 2.5), (10.0, 12.0)]);
                 line(&[(6.0, 8.5), (10.0, 12.5), (14.0, 8.5)]);
