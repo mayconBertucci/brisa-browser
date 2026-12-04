@@ -20,6 +20,8 @@ const googleFailures = new Map([
   ["INVALID_ID_TOKEN", [401, "A autorização do Google expirou. Abra o login novamente."]],
   ["MISSING_OR_INVALID_NONCE", [401, "O desafio desta janela de login expirou. Reabra o pop-up e tente de novo."]],
   ["OPERATION_NOT_ALLOWED", [503, "O login com Google está indisponível na configuração do Brisa Play."]],
+  ["ADMIN_ONLY_OPERATION", [503, "O cadastro de novas contas está desativado no Firebase do Brisa Play."]],
+  ["ADMIN_RESTRICTED_OPERATION", [503, "O cadastro de novas contas está desativado no Firebase do Brisa Play."]],
   ["UNAUTHORIZED_DOMAIN", [503, "O domínio do Brisa Play precisa ser autorizado para o login com Google."]],
   ["INVALID_CONTINUE_URI", [503, "O endereço de retorno do login Google precisa ser corrigido no Brisa Play."]],
   ["INVALID_OAUTH_CLIENT_ID", [503, "O cliente OAuth do Brisa Play precisa ser corrigido."]],
@@ -116,7 +118,7 @@ export async function signInGoogle(credential, { rawNonce, expectedNonce }, orig
   if (typeof result.idToken !== "string" || !result.idToken) throw googleFailure();
   const account = await confirmAccount(result.idToken, result.refreshToken, true);
   if (!account) throw new IdentityError(401, "Use uma conta Google com e-mail verificado.");
-  return account;
+  return { ...account, created: result.isNewUser === true };
 }
 
 export async function restoreFirebaseAccount(refresh) {

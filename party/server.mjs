@@ -153,7 +153,9 @@ function issueSession(req, res, account, extraCookies = []) {
   if (old) revoke(old);
   const key = token();
   sessions.set(hashToken(key), { id: account.id, username, expires: Date.now() + sessionDuration, refresh: account.refresh });
-  reply(res, 200, { username }, { "Set-Cookie": [jar(key) + "; Max-Age=43200", ...extraCookies] });
+  reply(res, 200, { username, ...(account.created && { created: true }) }, {
+    "Set-Cookie": [jar(key) + "; Max-Age=43200", ...extraCookies],
+  });
 }
 
 async function hostedAuth(req, res, path, data) {

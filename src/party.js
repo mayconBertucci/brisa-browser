@@ -72,8 +72,9 @@
       client_id: clientId, nonce, ux_mode: "popup",
       callback: async ({ credential }) => {
         try {
-          account((await api("google", { credential })).username);
-          message("");
+          const result = await api("google", { credential });
+          account(result.username);
+          message(result.created ? "Conta do Brisa Play criada com o Google." : "");
         } catch (error) {
           message(error.message, true);
           void renderGoogle().catch(() => {});

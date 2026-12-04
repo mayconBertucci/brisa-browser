@@ -18,6 +18,8 @@ Abra `http://localhost:8787/brisa-play/` em dois perfis de navegador e cadastre 
 
 O aplicativo usa [brisa-play.onrender.com](https://brisa-play.onrender.com/brisa-play/) ao abrir **Sala** no vídeo. Uma implantação própria do serviço oferece o player e as salas pela sua URL web.
 
+**Entrar com Google** cria a conta do Brisa Play no primeiro acesso com uma conta Google verificada. Os acessos seguintes usam a conta vinculada no Firebase.
+
 A configuração [render.yaml](../render.yaml) define um serviço **Free** no Render. As contas ficam no **Firebase Authentication**, no plano **Spark**. O Brisa recebe a sessão após a autenticação e guarda o identificador do perfil, o apelido escolhido para a sala e o cookie de sessão. O Firebase cuida da senha, da verificação e da recuperação por e-mail. As salas são temporárias. Se a instância gratuita do Render suspender ou reiniciar, os participantes criam outra sala e entram novamente. [Render Free](https://render.com/docs/free) · [Firebase Spark](https://firebase.google.com/pricing)
 
 1. Crie um projeto no [Firebase Console](https://console.firebase.google.com/) no plano Spark. Em **Authentication**, habilite **E-mail/senha** e **Google**. Registre um app Web para obter a chave Web do Firebase e confira o ID do cliente OAuth Web na configuração do provedor Google.
