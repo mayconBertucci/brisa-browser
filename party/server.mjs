@@ -165,7 +165,7 @@ async function hostedAuth(req, res, path, data) {
     const expires = digest && challenges.get(digest);
     if (!expires || expires < Date.now()) fail(400, "Reabra o login com Google e tente novamente.");
     challenges.delete(digest);
-    const account = await signInGoogle(data.credential, nonce, origin.origin);
+    const account = await signInGoogle(data.credential, { rawNonce: nonce, expectedNonce: digest }, origin.origin);
     issueSession(req, res, account, [googleCookie("") + "; Max-Age=0"]);
     return;
   }
@@ -379,8 +379,9 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
         throttle(`challenge:${networkKey(req)}`, 15);
         if (challenges.size >= 3000) fail(429, "Serviço ocupado. Tente novamente em instantes.");
         const nonce = token(24);
-        challenges.set(hashToken(nonce), Date.now() + 10 * 60_000);
-        reply(res, 200, { clientId: googleId, nonce }, { "Set-Cookie": googleCookie(nonce) + "; Max-Age=600" });
+        const digest = hashToken(nonce);
+        challenges.set(digest, Date.now() + 10 * 60_000);
+        reply(res, 200, { clientId: googleId, nonce: digest }, { "Set-Cookie": googleCookie(nonce) + "; Max-Age=600" });
         return;
       }
       const file = assets.get(path);

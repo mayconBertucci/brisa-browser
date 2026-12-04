@@ -12,7 +12,33 @@ export class IdentityError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-async function googleIdentity(method, data) {
+const googleFailures = new Map([
+  ["EMAIL_EXISTS", [409, "Já existe uma conta neste e-mail. Entre pelo método usado no cadastro."]],
+  ["FEDERATED_USER_ID_ALREADY_LINKED", [409, "Essa conta Google já está vinculada a outro acesso do Brisa Play."]],
+  ["USER_DISABLED", [403, "O acesso desta conta ao Brisa Play foi desativado."]],
+  ["INVALID_IDP_RESPONSE", [401, "O Firebase rejeitou a autorização do Google. Feche o pop-up e tente entrar novamente."]],
+  ["INVALID_ID_TOKEN", [401, "A autorização do Google expirou. Abra o login novamente."]],
+  ["MISSING_OR_INVALID_NONCE", [401, "O desafio desta janela de login expirou. Reabra o pop-up e tente de novo."]],
+  ["OPERATION_NOT_ALLOWED", [503, "O login com Google está indisponível na configuração do Brisa Play."]],
+  ["UNAUTHORIZED_DOMAIN", [503, "O domínio do Brisa Play precisa ser autorizado para o login com Google."]],
+  ["INVALID_CONTINUE_URI", [503, "O endereço de retorno do login Google precisa ser corrigido no Brisa Play."]],
+  ["INVALID_OAUTH_CLIENT_ID", [503, "O cliente OAuth do Brisa Play precisa ser corrigido."]],
+  ["API_KEY_INVALID", [503, "O Brisa Play precisa revisar a chave do Firebase usada pelo login."]],
+  ["API_KEY_HTTP_REFERRER_BLOCKED", [503, "A chave do Firebase precisa permitir o acesso do serviço de login do Brisa Play."]],
+  ["API_KEY_SERVICE_BLOCKED", [503, "A chave do Firebase precisa permitir o serviço de autenticação."]],
+  ["SERVICE_DISABLED", [503, "O serviço de autenticação do Firebase está desativado para este projeto."]],
+]);
+
+function googleFailure(error) {
+  const details = Array.isArray(error?.details) ? error.details : [];
+  const reason = details.find(detail => googleFailures.has(detail?.reason))?.reason;
+  const code = typeof error?.message === "string" ? error.message.match(/^[A-Z][A-Z_]{1,63}(?=\s|:|$)/u)?.[0] : null;
+  const kind = googleFailures.has(reason) ? reason : googleFailures.has(code) ? code : "UNKNOWN";
+  console.warn("Autenticação Google rejeitada pelo Firebase:", kind);
+  return new IdentityError(...(googleFailures.get(kind) ?? [401, "O Firebase não confirmou o login com Google. Tente novamente."]));
+}
+
+async function googleIdentity(method, data, google = false) {
   const url = new URL("https://identitytoolkit.googleapis.com/v1/accounts:" + method);
   url.searchParams.set("key", apiKey);
   let response;
@@ -24,17 +50,20 @@ async function googleIdentity(method, data) {
   } catch {
     throw new IdentityError(503, "O serviço de autenticação está indisponível. Tente de novo.");
   }
-  const result = await response.json();
+  const result = await response.json().catch(() => {
+    throw new IdentityError(503, "O serviço de autenticação retornou uma resposta inválida.");
+  });
   if (response.ok) return result;
   if (response.status === 429 || result.error?.message?.startsWith("TOO_MANY_ATTEMPTS")) {
     throw new IdentityError(429, "Muitas tentativas de acesso. Aguarde um momento.");
   }
   if (response.status >= 500) throw new IdentityError(503, "O serviço de autenticação está indisponível.");
+  if (google) throw googleFailure(result.error);
   throw new IdentityError(401, "Não foi possível entrar. Confira seus dados e a confirmação do e-mail.");
 }
 
-async function confirmAccount(idToken, refresh) {
-  const { users } = await googleIdentity("lookup", { idToken });
+async function confirmAccount(idToken, refresh, google = false) {
+  const { users } = await googleIdentity("lookup", { idToken }, google);
   const account = users?.[0];
   if (!account?.localId || !account.emailVerified || account.disabled) return null;
   return { id: account.localId, username: "Participante " + account.localId.slice(-5), refresh };
@@ -63,22 +92,29 @@ export async function emailAccount(data, action) {
   return { notice: AUTH_NOTICE };
 }
 
-export async function signInGoogle(credential, nonce, origin) {
-  if (!googleId || typeof credential !== "string" || credential.length > 12000 || !nonce) {
+export async function signInGoogle(credential, { rawNonce, expectedNonce }, origin) {
+  if (!googleId || typeof credential !== "string" || credential.length > 12000 || !rawNonce || !expectedNonce) {
     throw new IdentityError(400, "Reabra o login com Google e tente novamente.");
   }
   let claims;
   try { claims = JSON.parse(Buffer.from(credential.split(".")[1], "base64url").toString("utf8")); } catch {}
-  if (!claims || claims.aud !== googleId || claims.nonce !== nonce) {
+  if (!claims || claims.aud !== googleId || claims.nonce !== expectedNonce) {
     throw new IdentityError(401, "O convite de login expirou. Reabra o login com Google.");
   }
-  // Firebase verifies the Google signature and checks that this OAuth client belongs to the project.
-  const { idToken, refreshToken } = await googleIdentity("signInWithIdp", {
+  // Google embeds the digest in its token. Firebase also needs the original
+  // nonce to validate the credential along with its signature and audience.
+  const result = await googleIdentity("signInWithIdp", {
     requestUri: origin + "/brisa-play/",
-    postBody: new URLSearchParams({ id_token: credential, providerId: "google.com" }).toString(),
+    postBody: new URLSearchParams({ id_token: credential, providerId: "google.com", nonce: rawNonce }).toString(),
     returnSecureToken: true,
-  });
-  const account = await confirmAccount(idToken, refreshToken);
+  }, true);
+  if (result.needConfirmation) throw googleFailure({ message: "EMAIL_EXISTS" });
+  if (result.errorMessage) throw googleFailure({ message: result.errorMessage });
+  if (result.mfaPendingCredential) {
+    throw new IdentityError(403, "Esta conta exige uma verificação adicional. Use o método de acesso cadastrado.");
+  }
+  if (typeof result.idToken !== "string" || !result.idToken) throw googleFailure();
+  const account = await confirmAccount(result.idToken, result.refreshToken, true);
   if (!account) throw new IdentityError(401, "Use uma conta Google com e-mail verificado.");
   return account;
 }
