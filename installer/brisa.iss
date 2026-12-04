@@ -28,6 +28,7 @@ VersionInfoProductName=Brisa
 VersionInfoCompany=Brisa
 CloseApplications=yes
 RestartApplications=no
+ChangesAssociations=yes
 
 [Languages]
 Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
@@ -58,6 +59,22 @@ Source: "..\target\distribution\notices\*"; DestDir: "{app}\Licencas"; Flags: ig
 [Icons]
 Name: "{autoprograms}\Brisa"; Filename: "{app}\brisa.exe"; WorkingDir: "{app}"
 Name: "{autodesktop}\Brisa"; Filename: "{app}\brisa.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[Registry]
+Root: HKA; Subkey: "Software\Classes\Brisa.Url"; ValueType: string; ValueData: "Link da web no Brisa"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Brisa.Url"; ValueType: string; ValueName: "URL Protocol"
+Root: HKA; Subkey: "Software\Classes\Brisa.Url\DefaultIcon"; ValueType: string; ValueData: "{app}\brisa.exe,0"
+Root: HKA; Subkey: "Software\Classes\Brisa.Url\shell\open\command"; ValueType: string; ValueData: """{app}\brisa.exe"" --url ""%1"""
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Brisa"; ValueType: string; ValueData: "Brisa"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Brisa\DefaultIcon"; ValueType: string; ValueData: "{app}\brisa.exe,0"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Brisa\shell\open\command"; ValueType: string; ValueData: """{app}\brisa.exe"""
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Brisa\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Brisa"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Brisa\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Navegador Brisa para abrir links HTTP e HTTPS."
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Brisa\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\brisa.exe,0"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Brisa\Capabilities\Startmenu"; ValueType: string; ValueName: "StartmenuInternet"; ValueData: "Brisa"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Brisa\Capabilities\URLAssociations"; ValueType: string; ValueName: "http"; ValueData: "Brisa.Url"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Brisa\Capabilities\URLAssociations"; ValueType: string; ValueName: "https"; ValueData: "Brisa.Url"
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Brisa"; ValueData: "Software\Clients\StartMenuInternet\Brisa\Capabilities"; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\brisa.exe"; Description: "{cm:LaunchProgram,Brisa}"; Flags: nowait postinstall runasoriginaluser skipifsilent unchecked
