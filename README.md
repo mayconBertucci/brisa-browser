@@ -77,16 +77,18 @@ O visualizador de Markdown processa arquivos localmente. A prévia inclui tabela
 
 ### Brisa Play
 
-Em **Ferramentas › Brisa Play**, explore vídeos e sinais públicos do Brasil e da Espanha. Busque pelo nome ou filtre por país, tipo e categoria. **Sites oficiais** reúne os atalhos dos serviços com conta, DRM ou regras regionais.
+Em **Ferramentas › Brisa Play › Catálogo Brisa**, explore vídeos e sinais públicos do Brasil e da Espanha que abrem no player. Busque pelo nome ou filtre por país, tipo e categoria. **Minhas listas** reúne seus links e listas importadas. **Sites oficiais** reúne os atalhos dos serviços com conta, DRM ou regras regionais.
 
 Abra links HTTPS de HLS, MP4 e WebM, instale listas M3U em **Minhas listas** ou selecione arquivos locais. Uma lista pode ter até 16 MiB. A biblioteca suporta 20.000 fontes e navegação paginada. Para vídeos sob demanda e canais com janela de gravação, use **−10 s** e **+10 s**. **Tela cheia** ocupa o monitor e mantém os controles acessíveis. Escolha a qualidade, o idioma do áudio e as legendas entre as opções da fonte. O modo automático ajusta a qualidade quando as opções HLS permitem. Após uma falha temporária de rede, o player tenta reconectar até três vezes. **Continuar assistindo** guarda a posição de vídeos sob demanda compatíveis no perfil. Para arquivos locais, escolha o mesmo arquivo novamente.
 
 **Sala**, ao lado do vídeo, permite ver uma fonte pública em grupo com controles compartilhados e chat por texto ou voz. Para conectar, autorize a conta no navegador padrão com o código mostrado no Brisa Play. A reprodução e o chat ficam na aba do player. [Configuração do servidor gratuito](party/README.md)
 
-O catálogo embutido referencia as transmissões dos emissores e os arquivos originais, sem alterações nas obras. [Canal Gov da EBC](https://canalgov.ebc.com.br/) · [Canal Parlamento](https://www.congreso.es/es/actualidad/canal-parlamento) · [Filmes da Blender Foundation](https://studio.blender.org/films/)
+O catálogo embutido referencia as transmissões das emissoras e as cópias publicadas das obras. [Canal Gov](https://canalgov.ebc.com.br/) · [TV Brasil](https://tvbrasil.ebc.com.br/webtv) · [Canal Parlamento](https://www.congreso.es/es/actualidad/canal-parlamento) · [Canal Extremadura](https://www.canalextremadura.es/node/376693) · [Televisión Canaria](https://rtvc.es/en-directo/) · [Filmes da Blender Foundation](https://studio.blender.org/films/)
 
 - **Pesquisa e desenvolvimento no Brasil e no mundo**, Daniel Dieb e Giulia Ebohon, CEPID NeuroMat. [Obra](https://commons.wikimedia.org/wiki/File:PDBrasilMundo.webm) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 - **Dolmen de Soto**, María Valero García. [Obra](https://commons.wikimedia.org/wiki/File:Dolmen_de_Soto.webm) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- **Direitos humanos no Brasil**, NBR Entrevista, de 29 de abril de 2016. O player referencia o vídeo publicado sem alterações. [Obra](https://commons.wikimedia.org/wiki/File:Programa_fala_sobre_os_direitos_humanos_no_Brasil.webm) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+- **L’hereu de Ca’n Pruna**, Segundo de Chomón. O player usa a versão de 480p disponibilizada pelo Wikimedia Commons. [Obra em domínio público](https://commons.wikimedia.org/wiki/File:L%27hereu_de_Ca%27n_Pruna_(1904).webm)
 
 ## Segurança e compatibilidade
 

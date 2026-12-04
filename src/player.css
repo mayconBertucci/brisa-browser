@@ -90,7 +90,8 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 .featured p { color: #e2f0e9; margin: .72rem 0 1.2rem }
 .featured-actions { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap }
 .featured-actions a { display: inline-flex; gap: .45rem; align-items: center; padding: .57rem .8rem; border-radius: .55rem; text-decoration: none }
-.featured-actions button { background: #10251fe8; border-color: #63917b }
+.featured-actions button:where(:not(.primary)) { background: #10251f; border-color: #63917b }
+.featured-actions button:where(:not(.primary)):hover { background: #213d33 }
 .filter-bar { margin: 1rem 0 }
 .filter-bar select { max-width: 100%; font-size: .92rem; padding-block: .48rem }
 .shelf { margin: 1.5rem 0 1rem; min-width: 0 }

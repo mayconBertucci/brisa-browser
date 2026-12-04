@@ -918,7 +918,10 @@ playlistFilter.addEventListener("change", () => {
 get("prev-page").addEventListener("click", () => { listPage--; renderList(); });
 get("next-page").addEventListener("click", () => { listPage++; renderList(); });
 updatePlaylistOptions();
-get("feature-live").addEventListener("click", () => setMode("live"));
+get("feature-live").addEventListener("click", () => {
+  setMode("live");
+  document.querySelector('[data-mode="live"]').focus();
+});
 get("feature-play").addEventListener("click", () => {
   if (!featured) return;
   start(featured);
