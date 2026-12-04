@@ -963,7 +963,9 @@ async function toggleFullscreen() {
 }
 function refreshFullscreen() {
   const full = !!fullscreenElement();
-  fullscreenButton.textContent = full ? "Sair da tela cheia" : "Tela cheia";
+  const label = full ? "Sair da tela cheia" : "Tela cheia";
+  fullscreenButton.setAttribute("aria-label", label);
+  fullscreenButton.title = label;
   fullscreenButton.setAttribute("aria-pressed", String(full));
 }
 
