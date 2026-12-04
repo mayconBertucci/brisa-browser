@@ -85,7 +85,7 @@ Passe o mouse sobre a parte inferior do vídeo para ver os controles do Brisa ou
 
 O modo automático ajusta a qualidade quando as opções HLS permitem. Após uma falha temporária de rede, o player tenta reconectar até três vezes. **Continuar assistindo** guarda a posição de vídeos sob demanda compatíveis no perfil. Para arquivos locais, escolha o mesmo arquivo novamente.
 
-**Sala**, ao lado do vídeo, permite ver uma fonte pública em grupo com controles compartilhados e chat por texto ou voz. Para conectar, autorize a conta no navegador padrão com o código mostrado no Brisa Play. A reprodução e o chat ficam na aba do player. [Configuração do servidor gratuito](party/README.md)
+Abra um vídeo e clique em **Sala** no canto do player. O painel permite criar uma sala com o vídeo atual ou entrar com um código de convite. No primeiro acesso, o Brisa abre um pop-up de login. Confirme o código mostrado no player para autorizar sua conta. O perfil mantém a sessão e **Sair da conta** encerra o acesso neste Brisa. O painel se recolhe ao começar a assistir em grupo. Use **Chat da sala** para ver as mensagens ou copiar um convite. [Configuração do servidor gratuito](party/README.md)
 
 O catálogo embutido referencia as transmissões das emissoras e as cópias publicadas das obras. [Canal Gov](https://canalgov.ebc.com.br/) · [TV Brasil](https://tvbrasil.ebc.com.br/webtv) · [Canal Parlamento](https://www.congreso.es/es/actualidad/canal-parlamento) · [Canal Extremadura](https://www.canalextremadura.es/node/376693) · [Televisión Canaria](https://rtvc.es/en-directo/) · [Filmes da Blender Foundation](https://studio.blender.org/films/)
 

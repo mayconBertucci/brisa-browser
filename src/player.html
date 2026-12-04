@@ -18,7 +18,6 @@
       <div class="open-file">
         <button type="button" id="open-playlist">Importar lista M3U</button>
         <button type="button" id="open-video">Abrir vídeo local</button>
-        <button type="button" id="open-party">Salas</button>
         <input type="file" id="playlist-file" accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl" hidden>
         <input type="file" id="video-file" accept="video/*,.mp4,.webm" hidden>
         <input type="file" id="subtitles-file" accept=".vtt,text/vtt" hidden>
@@ -42,15 +41,15 @@
     </details>
     <p id="input-status" role="status" hidden></p>
 
-    <div class="watch-layout" id="watch-layout">
-      <section id="screen" class="screen" aria-label="Reprodutor" hidden>
+    <section class="watch-layout" id="watch-layout" aria-label="Reprodutor">
+      <div id="screen" class="screen" hidden>
         <div class="picture">
           <video id="video" controls playsinline preload="none" crossorigin="anonymous" controlslist="nodownload" aria-label="Vídeo" tabindex="0" hidden></video>
+          <button type="button" id="watch-party" aria-controls="party-dock" aria-expanded="false">Sala</button>
           <div class="playback-actions" id="video-actions" role="group" aria-label="Controles do Brisa Play">
             <div class="media-actions">
               <button type="button" id="skip-back" aria-label="Voltar 10 segundos" title="Voltar 10 segundos">−10 s</button>
               <button type="button" id="skip-forward" aria-label="Avançar 10 segundos" title="Avançar 10 segundos">+10 s</button>
-              <button type="button" id="watch-party">Sala</button>
             </div>
             <label for="quality" id="quality-label" hidden>Qualidade <select id="quality"></select></label>
             <span id="current-resolution" hidden></span>
@@ -82,62 +81,70 @@
             <small id="playing-credit" class="subtle" hidden></small>
           </div>
         </div>
-      </section>
-      <section id="room-panel" class="room-panel" aria-label="Sala do Brisa Play" hidden>
-        <header><h2>Sala <span id="room-code"></span></h2><button id="leave-room" type="button">Sair da sala</button></header>
-        <p id="room-members" class="subtle"></p>
-        <div class="room-actions">
-          <button type="button" id="copy-code">Copiar convite</button>
-          <button type="button" id="share-video">Compartilhar vídeo atual</button>
-          <button type="button" id="accept-video" hidden>Abrir vídeo compartilhado</button>
-          <button type="button" id="voice-join" aria-pressed="false">Ouvir sala</button>
-          <button type="button" id="toggle-mic" hidden aria-pressed="false">Ligar microfone</button>
-        </div>
-        <p id="room-status" role="status"></p>
-        <div id="room-chat" class="room-chat" role="log" aria-label="Mensagens da sala" tabindex="0"></div>
-        <form id="chat-form" class="chat-compose">
-          <label class="visually-hidden" for="chat-message">Mensagem</label>
-          <input required maxlength="500" id="chat-message" placeholder="Escreva uma mensagem" autocomplete="off">
-          <button type="submit">Enviar</button>
-        </form>
-        <div id="voice-audio"></div>
-      </section>
-  <dialog id="party-dialog" aria-labelledby="party-title">
-    <header><h2 id="party-title">Salas do Brisa Play</h2>
-      <form method="dialog"><button type="submit" aria-label="Fechar">×</button></form>
-    </header>
-    <form id="party-server" hidden>
-      <p>Conecte um servidor de salas do Brisa Play. A autorização da conta abre no navegador padrão, e a sala fica aqui, junto do vídeo.</p>
-      <label for="party-url">Servidor Brisa Play <input id="party-url" type="url" required placeholder="https://…" maxlength="2048"></label>
-      <button type="submit" class="primary">Conectar servidor</button>
-      <a id="open-party-server" target="_blank" rel="noopener noreferrer" hidden>Autorizar conta ↗</a>
-      <small id="pairing-code" hidden></small>
-    </form>
-    <div id="party-approval" hidden>
-      <p>Confira se o Brisa Play mostra o mesmo código antes de permitir o acesso.</p>
-      <p>Código <strong id="approve-code"></strong></p>
-      <button type="button" class="primary" id="approve-player">Autorizar Brisa Play</button>
-    </div>
-    <form id="party-auth" hidden>
-      <label for="party-user"><span id="party-user-label">Nome de usuário</span> <input id="party-user" required minlength="3" maxlength="24" autocomplete="username" pattern="[A-Za-z0-9_]{3,24}"></label>
-      <label for="party-password">Senha <input id="party-password" type="password" required minlength="12" maxlength="128" autocomplete="current-password"></label>
-      <button type="submit" value="login" class="primary">Entrar</button>
-      <button type="submit" value="register">Criar conta</button>
-      <button type="button" id="reset-password" hidden>Redefinir senha</button>
-      <small id="party-password-help">Use 3 a 24 letras sem acento, números ou “_” e uma senha de pelo menos 12 caracteres.</small>
-      <div id="google-signin" hidden></div>
-    </form>
-    <form id="party-join" hidden>
-      <p>Conectado como <strong id="party-name"></strong>. Cada pessoa abre o vídeo da fonte compartilhada no próprio player.</p>
-      <label for="party-alias">Apelido na sala <input id="party-alias" maxlength="32" autocomplete="nickname" placeholder="Opcional"></label>
-      <label for="join-code">Código do convite <input id="join-code" maxlength="32" autocomplete="off" spellcheck="false"></label>
-      <button type="submit" value="join">Entrar na sala</button>
-      <button type="submit" value="create" class="primary">Criar sala</button>
-      <button type="button" id="party-logout">Sair da conta</button>
-    </form>
-    <p id="party-status" role="status"></p>
-  </dialog>
-    </div>
+      </div>
+      <aside id="party-dock" aria-label="Assistir em grupo" hidden>
+        <section id="room-panel" class="room-panel" aria-label="Sala do Brisa Play" hidden>
+          <header>
+            <h2>Sala <span id="room-code"></span></h2>
+            <button type="button" id="hide-room" aria-label="Recolher chat" title="Recolher chat">×</button>
+          </header>
+          <p id="room-members" class="subtle"></p>
+          <div class="room-actions">
+            <button type="button" id="copy-code">Copiar convite</button>
+            <button type="button" id="share-video">Compartilhar vídeo atual</button>
+            <button type="button" id="accept-video" hidden>Abrir vídeo compartilhado</button>
+            <button type="button" id="voice-join" aria-pressed="false">Ouvir sala</button>
+            <button type="button" id="toggle-mic" hidden aria-pressed="false">Ligar microfone</button>
+            <button type="button" id="leave-room">Sair da sala</button>
+            <button type="button" id="room-logout">Sair da conta</button>
+          </div>
+          <p id="room-status" role="status"></p>
+          <div id="room-chat" class="room-chat" role="log" aria-label="Mensagens da sala" tabindex="0"></div>
+          <form id="chat-form" class="chat-compose">
+            <label class="visually-hidden" for="chat-message">Mensagem</label>
+            <input required maxlength="500" id="chat-message" placeholder="Escreva uma mensagem" autocomplete="off">
+            <button type="submit">Enviar</button>
+          </form>
+          <div id="voice-audio"></div>
+        </section>
+        <dialog id="party-dialog" aria-labelledby="party-title">
+          <header><h2 id="party-title">Salas do Brisa Play</h2>
+            <form method="dialog"><button type="submit" aria-label="Fechar painel da sala">×</button></form>
+          </header>
+          <div id="party-login-panel" hidden>
+            <p>Entre com e-mail ou Google para assistir em grupo.</p>
+            <button type="button" id="party-login" class="primary">Entrar na conta</button>
+            <button type="button" id="open-party-server" hidden>Reabrir janela de login ↗</button>
+            <small id="pairing-code" hidden></small>
+          </div>
+          <div id="party-approval" hidden>
+            <p>Confira se o Brisa Play mostra o mesmo código antes de permitir o acesso.</p>
+            <p>Código <strong id="approve-code"></strong></p>
+            <button type="button" class="primary" id="approve-player">Autorizar Brisa Play</button>
+          </div>
+          <form id="party-auth" hidden>
+            <label for="party-user"><span id="party-user-label">Nome de usuário</span> <input id="party-user" required minlength="3" maxlength="24" autocomplete="username" pattern="[A-Za-z0-9_]{3,24}"></label>
+            <label for="party-password">Senha <input id="party-password" type="password" required minlength="12" maxlength="128" autocomplete="current-password"></label>
+            <button type="submit" value="login" class="primary">Entrar</button>
+            <button type="submit" value="register">Criar conta</button>
+            <button type="button" id="reset-password" hidden>Redefinir senha</button>
+            <small id="party-password-help">Use 3 a 24 letras sem acento, números ou “_” e uma senha de pelo menos 12 caracteres.</small>
+            <div id="google-signin" hidden></div>
+          </form>
+          <form id="party-join" hidden>
+            <p>Conectado como <strong id="party-name"></strong>.</p>
+            <label for="party-alias">Apelido na sala <input id="party-alias" maxlength="32" autocomplete="nickname" placeholder="Opcional"></label>
+            <label for="join-code">Código do convite <input id="join-code" maxlength="32" autocomplete="off" spellcheck="false"></label>
+            <div class="room-actions">
+              <button type="submit" value="join">Entrar na sala</button>
+              <button type="submit" value="create" class="primary">Criar sala com este vídeo</button>
+              <button type="button" id="party-logout">Sair da conta</button>
+            </div>
+          </form>
+          <p id="party-status" role="status"></p>
+        </dialog>
+      </aside>
+    </section>
 
     <section class="library" aria-label="Catálogo e minha lista">
       <div class="library-bar">

@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::{env, io, path::PathBuf, process::Command, sync::OnceLock};
 
 use serde::Deserialize;
 use windows_webview::WebResourceResponse;
@@ -46,6 +46,51 @@ pub fn party_page(uri: &str) -> Option<url::Url> {
         return None;
     }
     Some(target)
+}
+
+pub fn party_login(code: &str) -> Option<url::Url> {
+    if code.len() != 32 || !code.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut target = url::Url::parse("https://brisa-play.onrender.com/brisa-play/").ok()?;
+    target.set_fragment(Some(&format!("pair={code}")));
+    Some(target)
+}
+
+pub fn open_login_popup(target: &url::Url) -> io::Result<()> {
+    let roots = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+        .into_iter()
+        .filter_map(env::var_os)
+        .map(PathBuf::from)
+        .filter(|root| root.is_absolute())
+        .collect::<Vec<_>>();
+    for (browser, app_mode) in [
+        ("Google/Chrome/Application/chrome.exe", true),
+        ("Microsoft/Edge/Application/msedge.exe", true),
+        ("BraveSoftware/Brave-Browser/Application/brave.exe", true),
+        ("Mozilla Firefox/firefox.exe", false),
+    ] {
+        for root in &roots {
+            let path = root.join(browser);
+            if !path.is_file() {
+                continue;
+            }
+            let mut command = Command::new(path);
+            if app_mode {
+                command
+                    .arg("--window-size=540,750")
+                    .arg(format!("--app={target}"));
+            } else {
+                command.arg("-new-window").arg(target.as_str());
+            }
+            if command.spawn().is_ok() {
+                return Ok(());
+            }
+        }
+    }
+    Err(io::Error::other(
+        "O Brisa não conseguiu abrir uma janela separada de login.",
+    ))
 }
 
 pub fn response(uri: &str, method: &str) -> Option<WebResourceResponse> {
@@ -109,4 +154,22 @@ pub fn response(uri: &str, method: &str) -> Option<WebResourceResponse> {
             )
             .header("X-Content-Type-Options", "nosniff"),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn party_login_opens_only_the_official_pairing_page() {
+        let code = "0123456789abcdef0123456789abcdef";
+        assert_eq!(
+            party_login(code).as_ref().map(url::Url::as_str),
+            Some(
+                "https://brisa-play.onrender.com/brisa-play/#pair=0123456789abcdef0123456789abcdef"
+            )
+        );
+        assert!(party_login("https://example.com/brisa-play/").is_none());
+        assert!(party_login("0123456789abcdef0123456789abcde/").is_none());
+    }
 }

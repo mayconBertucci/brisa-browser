@@ -1,4 +1,5 @@
 import AppKit
+import AuthenticationServices
 import WebKit
 import UniformTypeIdentifiers
 
@@ -72,6 +73,45 @@ final class InternalPages: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+}
+
+@MainActor
+private final class PlayerLogin: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
+    private weak var window: NSWindow?
+    private var authentication: ASWebAuthenticationSession?
+
+    func userContentController(_ content: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url == playerURL,
+              let web = message.webView, let window = web.window, web.url == playerURL, !web.isHiddenOrHasHiddenAncestor,
+              let code = message.body as? String,
+              code.range(of: "^[0-9a-f]{32}$", options: .regularExpression) != nil,
+              let url = URL(string: "https://brisa-play.onrender.com/brisa-play/#pair=" + code) else { return }
+        for id in ["com.google.Chrome", "com.microsoft.edgemac", "com.brave.Browser", "org.mozilla.firefox"] {
+            guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id),
+                  let executable = Bundle(url: application)?.executableURL else { continue }
+            let process = Process()
+            process.executableURL = executable
+            process.arguments = id == "org.mozilla.firefox"
+                ? ["-new-window", url.absoluteString]
+                : ["--window-size=540,750", "--app=" + url.absoluteString]
+            do { try process.run(); return }
+            catch { continue }
+        }
+
+        guard authentication == nil,
+              let systemURL = URL(string: url.absoluteString + "&window=system") else { return }
+        self.window = window
+        let popup = ASWebAuthenticationSession(url: systemURL, callbackURLScheme: "brisa-auth") { [weak self] _, _ in
+            Task { @MainActor in self?.authentication = nil }
+        }
+        popup.presentationContextProvider = self
+        if popup.start() { authentication = popup }
+        else { web.evaluateJavaScript("globalThis.brisaPartyLoginUnavailable?.()") }
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        window ?? ASPresentationAnchor()
+    }
 }
 
 private final class BrowserTab: NSObject {
@@ -195,6 +235,7 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
         if player {
             config.preferences.isElementFullscreenEnabled = true
             config.mediaTypesRequiringUserActionForPlayback = []
+            config.userContentController.add(PlayerLogin(), name: "brisaPartyLogin")
         } else if let rules = filterRules, UserDefaults.standard.object(forKey: "macTrackingProtection") as? Bool != false {
             config.userContentController.add(rules)
         }

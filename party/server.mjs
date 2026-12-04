@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { promisify } from "node:util";
-import { emailAccount, firebaseEnabled, googleId, IdentityError, signInGoogle } from "./firebase.mjs";
+import { emailAccount, firebaseEnabled, googleId, IdentityError, restoreFirebaseAccount, signInGoogle } from "./firebase.mjs";
 
 const port = Number(process.env.PORT ?? 8787);
 const origin = new URL(process.env.BRISA_PARTY_ORIGIN ?? process.env.RENDER_EXTERNAL_URL ?? `http://localhost:${port}`);
@@ -118,8 +118,8 @@ function readSession(req, desktop = false) {
   if (!key || !/^[0-9a-f]{64}$/u.test(key)) return null;
   const digest = hashToken(key);
   const account = sessions.get(digest);
-  if (!account || account.expires < Date.now() || Boolean(account.parent) !== desktop
-      || desktop && !sessions.has(account.parent)) return null;
+  if (!account || account.expires < Date.now() || Boolean(account.desktop) !== desktop
+      || account.parent && !sessions.has(account.parent)) return null;
   return { digest, ...account };
 }
 
@@ -152,7 +152,7 @@ function issueSession(req, res, account, extraCookies = []) {
   const old = readSession(req);
   if (old) revoke(old);
   const key = token();
-  sessions.set(hashToken(key), { id: account.id, username, expires: Date.now() + sessionDuration });
+  sessions.set(hashToken(key), { id: account.id, username, expires: Date.now() + sessionDuration, refresh: account.refresh });
   reply(res, 200, { username }, { "Set-Cookie": [jar(key) + "; Max-Age=43200", ...extraCookies] });
 }
 
@@ -257,7 +257,11 @@ function updatePlayback(room, data, member) {
   const current = room.playback;
   if (data.action === "share") {
     const source = sharedSource(data.source);
-    room.playback = { source, paused: true, position: 0, updated: now, revision: ++room.cursor, owner: member.peer };
+    const position = source.mode === "vod" && Number.isFinite(data.position)
+      ? Math.min(7 * 86400, Math.max(0, data.position)) : 0;
+    room.playback = {
+      source, paused: data.paused !== false, position, updated: now, revision: ++room.cursor, owner: member.peer,
+    };
     return;
   }
   if (!current || data.source !== current.source.url) fail(409, "O vídeo da sala mudou.");
@@ -332,12 +336,17 @@ function desktopPair(req, route, data) {
   const account = pending.account;
   if (!account) return { pending: true };
   if (!sessions.has(account.digest) || account.expires < Date.now()) fail(401, "A conta saiu. Autorize novamente.");
-  if (sessions.size >= 3000) fail(429, "Serviço ocupado. Tente novamente.");
+  const signedIn = issueDesktopSession(account, account, data.remember === true);
   desktopPairs.delete(id);
+  return signedIn;
+}
+
+function issueDesktopSession(account, parent, remember) {
+  if (sessions.size >= 3000) fail(429, "Serviço ocupado. Tente novamente.");
   const access = token();
   sessions.set(hashToken(access), { id: account.id, username: account.username,
-    expires: account.expires, parent: account.digest });
-  return { access, username: account.username };
+    expires: parent?.expires ?? Date.now() + sessionDuration, parent: parent?.digest, desktop: true });
+  return { access, username: account.username, ...(remember && account.refresh && { refresh: account.refresh }) };
 }
 
 const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, async (req, res) => {
@@ -356,7 +365,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
         return;
       }
       if (req.method !== "POST") fail(405, "Use POST.");
-      if (!["/api/pair", "/api/claim", "/api/session", "/api/logout", "/api/create", "/api/join"].includes(path)
+      if (!["/api/pair", "/api/claim", "/api/session", "/api/resume", "/api/logout", "/api/create", "/api/join"].includes(path)
           && !path.startsWith("/api/r/")) fail(404, "Recurso indisponível.");
     }
     if (req.method === "GET" || req.method === "HEAD") {
@@ -406,6 +415,12 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       reply(res, 200, { username: account?.username ?? null });
       return;
     }
+    if (desktop && path === "/api/resume") {
+      throttle(`desktop-resume:${networkKey(req)}`, 15);
+      const account = await restoreFirebaseAccount(data.refresh);
+      reply(res, 200, issueDesktopSession(account, null, true));
+      return;
+    }
     if (firebaseEnabled && ["/api/register", "/api/login", "/api/reset", "/api/google"].includes(path)) {
       await hostedAuth(req, res, path, data);
       return;
@@ -430,6 +445,9 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       if (!room) fail(404, "Convite inválido ou sala encerrada.");
       prune(room, Date.now());
       addMember(room, account, data.alias);
+      if (creating && data.playback != null) {
+        updatePlayback(room, { ...data.playback, action: "share" }, room.members.get(account.digest));
+      }
       for (const other of rooms.values()) if (other !== room) other.members.delete(account.digest);
       rooms.set(code, room);
       reply(res, 200, snapshot(room, room.members.get(account.digest), 0));

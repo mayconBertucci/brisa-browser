@@ -11,6 +11,13 @@
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.0.0</string>
   <key>CFBundleVersion</key><string>0.0.0</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>io.github.mayconbertucci.brisa.login</string>
+      <key>CFBundleURLSchemes</key><array><string>brisa-auth</string></array>
+    </dict>
+  </array>
   <key>CFBundleIconFile</key><string>Brisa</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

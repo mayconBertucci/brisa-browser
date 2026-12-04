@@ -33,11 +33,11 @@ async function googleIdentity(method, data) {
   throw new IdentityError(401, "Não foi possível entrar. Confira seus dados e a confirmação do e-mail.");
 }
 
-async function confirmAccount(idToken) {
+async function confirmAccount(idToken, refresh) {
   const { users } = await googleIdentity("lookup", { idToken });
   const account = users?.[0];
-  if (!account?.localId || !account.emailVerified) return null;
-  return { id: account.localId, username: "Participante " + account.localId.slice(-5) };
+  if (!account?.localId || !account.emailVerified || account.disabled) return null;
+  return { id: account.localId, username: "Participante " + account.localId.slice(-5), refresh };
 }
 
 export async function emailAccount(data, action) {
@@ -54,10 +54,10 @@ export async function emailAccount(data, action) {
   if (typeof password !== "string" || password.length < 12 || password.length > 128 || Buffer.byteLength(password) > 512) {
     throw new IdentityError(400, "Use uma senha de 12 a 128 caracteres.");
   }
-  const { idToken } = await googleIdentity(action === "register" ? "signUp" : "signInWithPassword", {
+  const { idToken, refreshToken } = await googleIdentity(action === "register" ? "signUp" : "signInWithPassword", {
     email, password, returnSecureToken: true,
   });
-  const account = await confirmAccount(idToken);
+  const account = await confirmAccount(idToken, refreshToken);
   if (account) return { account };
   await googleIdentity("sendOobCode", { requestType: "VERIFY_EMAIL", idToken });
   return { notice: AUTH_NOTICE };
@@ -73,12 +73,37 @@ export async function signInGoogle(credential, nonce, origin) {
     throw new IdentityError(401, "O convite de login expirou. Reabra o login com Google.");
   }
   // Firebase verifies the Google signature and checks that this OAuth client belongs to the project.
-  const { idToken } = await googleIdentity("signInWithIdp", {
+  const { idToken, refreshToken } = await googleIdentity("signInWithIdp", {
     requestUri: origin + "/brisa-play/",
     postBody: new URLSearchParams({ id_token: credential, providerId: "google.com" }).toString(),
     returnSecureToken: true,
   });
-  const account = await confirmAccount(idToken);
+  const account = await confirmAccount(idToken, refreshToken);
   if (!account) throw new IdentityError(401, "Use uma conta Google com e-mail verificado.");
+  return account;
+}
+
+export async function restoreFirebaseAccount(refresh) {
+  if (!firebaseEnabled || typeof refresh !== "string" || !/^[\x21-\x7e]{20,4096}$/u.test(refresh)) {
+    throw new IdentityError(401, "Entre na sua conta novamente.");
+  }
+  const url = new URL("https://securetoken.googleapis.com/v1/token");
+  url.searchParams.set("key", apiKey);
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh }),
+      signal: AbortSignal.timeout(8_000),
+      redirect: "error",
+    });
+  } catch { throw new IdentityError(503, "Não foi possível verificar sua sessão. Tente novamente."); }
+  if (response.status === 429 || response.status >= 500) {
+    throw new IdentityError(503, "Não foi possível verificar sua sessão. Tente novamente.");
+  }
+  if (!response.ok) throw new IdentityError(401, "Sua sessão expirou. Entre novamente.");
+  const { id_token: idToken, refresh_token: next } = await response.json();
+  const account = await confirmAccount(idToken, next);
+  if (!account) throw new IdentityError(401, "Entre com um endereço de e-mail confirmado.");
   return account;
 }

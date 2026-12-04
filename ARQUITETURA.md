@@ -8,7 +8,7 @@ flowchart LR
     mac["macOS · Swift, AppKit e WebKit"]
     play["Brisa Play · HTML, CSS e JavaScript"]
     media["Emissores de vídeo e listas M3U"]
-    authWeb["Navegador padrão · autorização da conta"]
+    authWeb["Janela de login · autorização da conta"]
     party["Render Free · API de salas em Node.js"]
     firebase["Firebase Spark · Authentication"]
     google["Google Identity Services"]
@@ -54,13 +54,13 @@ No Windows, [inspector.rs](src/inspector.rs) gerencia o encaixe do DevTools do W
 
 ## Salas e login
 
-1. [src/party.js](src/party.js) inicia o pareamento com a API de salas e abre a autorização no navegador padrão. A pessoa confere o código nas duas janelas. A autorização expira em cinco minutos e o player resgata o acesso temporário com uma prova de uso único.
+1. [src/party.js](src/party.js) verifica a sessão do perfil ao abrir o painel do vídeo. Quando é preciso entrar, o player inicia o pareamento com o serviço oficial e passa o código ao host. O host abre o endereço HTTPS fixo em uma janela de login de um navegador instalado. O macOS também pode usar a janela de autenticação do sistema. A autorização expira em cinco minutos e o player resgata o acesso com uma prova de uso único.
 2. [party/firebase.mjs](party/firebase.mjs) usa o Firebase Authentication para cadastro por e-mail, confirmação e recuperação de senha. No login Google, o serviço verifica o destinatário e o nonce do login e envia o token ao Firebase para verificação. O serviço de salas só emite uma sessão para uma conta com e-mail verificado.
-3. [party/server.mjs](party/server.mjs) mantém a sessão web em cookie restrito e o acesso do aplicativo em token temporário. A API separa as origens web e desktop, limita as requisições e verifica a participação antes de aceitar ações da sala.
-4. Cada sala aceita até seis pessoas. O servidor guarda o estado de reprodução e até 60 mensagens em memória. Os players consultam esse estado, sincronizam reprodução, pausa e saltos compatíveis e baixam o vídeo diretamente do emissor.
+3. [party/server.mjs](party/server.mjs) mantém a sessão web em cookie restrito e o acesso do aplicativo em token temporário. O armazenamento da origem interna do player guarda os tokens no perfil. Quando o acesso expira ou o Render reinicia, o serviço verifica o token de renovação com o Firebase e emite um novo acesso. **Sair da conta** apaga esses dados do perfil e encerra o acesso ativo à API. A API separa as origens web e desktop, limita as requisições e verifica a participação antes de aceitar ações da sala.
+4. A criação e a entrada na sala acontecem no painel do player. Ao criar com uma fonte compartilhável, o servidor inicializa a sala com o vídeo, a posição e o estado de reprodução enviados pelo player. Cada sala aceita até seis pessoas e mantém até 60 mensagens em memória. Os players sincronizam os controles e baixam o vídeo diretamente do emissor.
 5. A API encaminha a sinalização de voz. O áudio segue por WebRTC entre os participantes que ativarem a escuta. O microfone depende da ação explícita de cada pessoa. O STUN auxilia a conexão direta. Algumas redes exigem um relay TURN para a voz funcionar.
 
-As contas ficam no Firebase Spark. O [manifesto do Render](render.yaml) define o serviço Free e carrega os identificadores públicos do Firebase e do Google pelo painel. O aplicativo usa [brisa-play.onrender.com](https://brisa-play.onrender.com/brisa-play/) por padrão e mantém a opção de conectar a outro servidor. A suspensão ou reinicialização da instância encerra sessões e salas temporárias. Dados locais de reprodução ficam no dispositivo. O modo de desenvolvimento usa SQLite para testar contas e salas em loopback. Veja as [instruções de configuração e teste](party/README.md).
+As contas ficam no Firebase Spark. O [manifesto do Render](render.yaml) define o serviço Free e carrega os identificadores públicos do Firebase e do Google pelo painel. O aplicativo usa [brisa-play.onrender.com](https://brisa-play.onrender.com/brisa-play/). A suspensão ou reinicialização da instância encerra as salas em memória. Dados locais de reprodução ficam no dispositivo. O modo de desenvolvimento usa SQLite para testar contas e salas em loopback. Veja as [instruções de configuração e teste](party/README.md).
 
 ## Compilação e distribuição
 

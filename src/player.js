@@ -484,6 +484,7 @@ function stop() {
   resolution.hidden = true;
   get("open-subtitles").hidden = true;
   status("As fontes ficam nesta aba.");
+  window.dispatchEvent(new Event("brisa-play-stop"));
   renderList();
 }
 
@@ -1057,7 +1058,6 @@ picture.addEventListener("pointermove", event => {
 });
 picture.addEventListener("pointerleave", () => picture.removeAttribute("data-controls-visible"));
 picture.addEventListener("keydown", () => picture.setAttribute("data-controls-visible", ""));
-get("watch-party").addEventListener("click", () => get("open-party").click());
 document.addEventListener("fullscreenchange", refreshFullscreen);
 document.addEventListener("webkitfullscreenchange", refreshFullscreen);
 for (const name of ["emptied", "loadedmetadata", "durationchange", "timeupdate", "progress"]) {

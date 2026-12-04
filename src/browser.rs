@@ -360,6 +360,10 @@ enum Pending {
         tab: usize,
         enabled: bool,
     },
+    PlayerLogin {
+        tab: usize,
+        url: url::Url,
+    },
     PlayerMicrophone {
         tab: usize,
         args: PermissionRequestedArgs,
@@ -3315,6 +3319,17 @@ impl Browser {
             Some(Pending::PlayerFullscreen { tab, enabled }) => {
                 self.set_media_fullscreen(tab, enabled)?
             }
+            Some(Pending::PlayerLogin { tab, url }) => {
+                if let Ok(source) = self.current()
+                    && source.id == tab
+                    && source.center == Some(CenterPage::Player)
+                    && player::open_login_popup(&url).is_err()
+                {
+                    source
+                        .web
+                        .execute_script("globalThis.brisaPartyLoginUnavailable?.()", |_| {})?;
+                }
+            }
             Some(Pending::PlayerMicrophone {
                 tab,
                 args,
@@ -3346,9 +3361,9 @@ impl Browser {
                     .iter()
                     .find(|source| source.id == tab && source.center == Some(CenterPage::Player))
                 {
-                    if external {
+                    if external && self.current().is_ok_and(|current| current.id == tab) {
                         self.open_with_system(url.as_str())?;
-                    } else {
+                    } else if !external {
                         self.new_tab(Some(url.as_str()), source.private)?;
                     }
                 }
@@ -4166,12 +4181,20 @@ fn prepare_center(
             web.on_web_message_received(move |args| {
                 if media {
                     if args.source() == player::URL {
-                        let enabled = match args.web_message_as_json().as_str() {
-                            "true" => true,
-                            "false" => false,
-                            _ => return,
-                        };
-                        runtime.enqueue(Pending::PlayerFullscreen { tab: id, enabled });
+                        let data = args.web_message_as_json();
+                        match data.as_str() {
+                            "true" | "false" => runtime.enqueue(Pending::PlayerFullscreen {
+                                tab: id,
+                                enabled: data == "true",
+                            }),
+                            _ => {
+                                if let Ok(code) = serde_json::from_str::<String>(&data)
+                                    && let Some(url) = player::party_login(&code)
+                                {
+                                    runtime.enqueue(Pending::PlayerLogin { tab: id, url });
+                                }
+                            }
+                        }
                     }
                     return;
                 }

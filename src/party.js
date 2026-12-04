@@ -2,23 +2,26 @@
 
 (() => {
   const dialog = get("party-dialog");
+  const dock = get("party-dock");
+  const partyButton = get("watch-party");
+  const roomPanel = get("room-panel");
   const service = document.querySelector('meta[name="brisa-party"]');
   const desktop = !service;
-  const remoteAccess = get("party-server");
-  const serverInput = get("party-url");
+  const loginPanel = get("party-login-panel");
+  const loginButton = get("party-login");
   const officialServer = "https://brisa-play.onrender.com";
+  const storedSessionKey = "brisa-play-party-session-v1";
   const serverLink = get("open-party-server");
   const codeLabel = get("pairing-code");
   const approval = get("party-approval");
   const linkParams = new URLSearchParams(location.hash.slice(1));
+  const systemLogin = !desktop && linkParams.get("window") === "system";
   let pairId = !desktop && /^[0-9a-f]{32}$/u.test(linkParams.get("pair") ?? "") ? linkParams.get("pair") : "";
-  let desktopService = "";
-  let desktopToken = "";
+  let credential = null;
   let pairing = null;
   let attempt = 0;
   if (desktop) {
-    serverInput.value = officialServer;
-    try { serverInput.value = localStorage.getItem("brisa-play-party-service") ?? officialServer; } catch {}
+    try { credential = sessionCredential(JSON.parse(localStorage.getItem(storedSessionKey))); } catch {}
   }
   const auth = get("party-auth");
   const join = get("party-join");
@@ -28,6 +31,7 @@
   const mic = get("toggle-mic");
   const peers = new Map();
   let room = null;
+  let joining = false;
   let microphone = null;
   let voiceOutput = null;
   let inputNode = null;
@@ -90,12 +94,11 @@
   }
 
   async function api(route, data) {
-    if (desktop && !desktopService) throw new Error("Conecte o servidor de salas.");
     const post = desktop || data;
-    const url = desktop ? desktopService + "/api/desktop/" + route : "/api/" + route;
+    const url = desktop ? officialServer + "/api/desktop/" + route : "/api/" + route;
     const headers = { "Content-Type": "application/json" };
-    if (desktop && desktopToken) headers.Authorization = "Bearer " + desktopToken;
-    const timeout = desktop && route === "pair" && desktopService === officialServer ? 65_000 : 8_000;
+    if (desktop && credential) headers.Authorization = "Bearer " + credential.access;
+    const timeout = desktop && ["pair", "session", "resume"].includes(route) ? 65_000 : 8_000;
     const response = await fetch(url, {
       method: post ? "POST" : "GET",
       ...(post ? { headers, body: JSON.stringify(data ?? {}) } : {}),
@@ -112,12 +115,25 @@
 
   function account(name) {
     user = name;
-    remoteAccess.hidden = !desktop || !!name;
+    loginPanel.hidden = !desktop || !!name;
     auth.hidden = desktop || !!name;
     join.hidden = !name || !!pairId;
     approval.hidden = !name || !pairId;
     if (pairId) get("approve-code").textContent = pairId.slice(0, 6).toUpperCase();
+    get("party-title").textContent = pairId ? (name ? "Autorizar este dispositivo" : "Entrar no Brisa Play") : "Assistir em grupo";
     get("party-name").textContent = name ?? "";
+    join.querySelector('[value="create"]').textContent = currentShare() ? "Criar sala com este vídeo" : "Criar sala";
+  }
+
+  function showDock(visible) {
+    dock.hidden = !visible;
+    partyButton.setAttribute("aria-expanded", String(visible));
+    partyButton.textContent = room ? "Chat da sala" : "Sala";
+  }
+
+  function hideChat() {
+    showDock(false);
+    if (session) partyButton.focus({ preventScroll: true });
   }
 
   const invited = !desktop && linkParams.get("s");
@@ -130,82 +146,178 @@
     void openDialog();
   }
 
-  async function openDialog() {
-    if (!dialog.open) dialog.showModal();
-    if (desktop && !desktopToken) { account(null); return; }
+  async function openDialog(launchLogin = false) {
+    if (!dialog.open) {
+      if (session) {
+        dock.append(dialog);
+        showDock(true);
+        dialog.show();
+        if (matchMedia("(max-width: 850px)").matches) dock.scrollIntoView({ block: "nearest" });
+      } else {
+        document.body.append(dialog);
+        dialog.showModal();
+      }
+    }
+    if (desktop) {
+      await connectAccount(launchLogin);
+      return;
+    }
     try {
       account((await api("session")).username);
-      if (!user) {
-        desktopToken = "";
-        showGoogle();
-      }
+      if (!user) showGoogle();
     } catch { message("O servidor está indisponível. Tente novamente.", true); }
   }
-  get("open-party").addEventListener("click", () => {
-    if (room) { get("room-panel").scrollIntoView({ block: "nearest" }); return; }
-    void openDialog();
+  partyButton.addEventListener("click", () => {
+    if (room) {
+      showDock(dock.hidden);
+      if (!dock.hidden) dock.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (dialog.open) { dialog.close(); return; }
+    void openDialog(true);
   });
+  dialog.addEventListener("close", () => {
+    if (dialog.open || room) return;
+    if (!pairing?.started) resetPair();
+    showDock(false);
+    if (session) partyButton.focus({ preventScroll: true });
+  });
+  dialog.addEventListener("keydown", event => {
+    if (event.key === "Escape" && dialog.parentElement === dock) {
+      event.preventDefault();
+      dialog.close();
+    }
+  });
+  window.addEventListener("brisa-play-stop", () => {
+    if (room) showDock(true);
+    else if (dialog.parentElement === dock && dialog.open) dialog.close();
+  });
+  get("hide-room").addEventListener("click", hideChat);
+  video.addEventListener("click", () => {
+    if (room && !dock.hidden) showDock(false);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && room && !dock.hidden) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      hideChat();
+    }
+  }, { capture: true });
 
   function resetPair() {
     ++attempt;
     pairing = null;
     serverLink.hidden = true;
     codeLabel.hidden = true;
+    loginButton.hidden = false;
   }
-  serverInput.addEventListener("input", () => {
-    resetPair();
-    message("");
-  });
-  remoteAccess.addEventListener("submit", async event => {
-    event.preventDefault();
+
+  function sessionCredential(value) {
+    if (typeof value?.access !== "string" || !/^[0-9a-f]{64}$/u.test(value.access)) return null;
+    const refresh = typeof value.refresh === "string" && /^[\x21-\x7e]{20,4096}$/u.test(value.refresh) ? value.refresh : "";
+    return { access: value.access, refresh };
+  }
+
+  function rememberSession(value) {
+    credential = sessionCredential(value);
+    try {
+      if (credential) localStorage.setItem(storedSessionKey, JSON.stringify(credential));
+      else localStorage.removeItem(storedSessionKey);
+    } catch {}
+  }
+
+  async function connectAccount(launchLogin) {
+    if (loginButton.disabled || pairing) return;
+    loginButton.disabled = true;
+    try {
+      if (credential) {
+        message("Verificando sua sessão…");
+        const saved = credential;
+        const state = await api("session");
+        if (saved !== credential) return;
+        if (state.username) {
+          account(state.username);
+          message("");
+          return;
+        }
+        account(null);
+        if (saved.refresh) {
+          try {
+            const restored = await api("resume", { refresh: saved.refresh });
+            if (saved !== credential) return;
+            if (!sessionCredential(restored) || typeof restored.username !== "string") throw Error("Não foi possível restaurar sua sessão.");
+            rememberSession(restored);
+            account(restored.username);
+            message("");
+            return;
+          } catch (error) {
+            if (saved !== credential) return;
+            if (error.status !== 401) throw error;
+          }
+        }
+        rememberSession(null);
+      }
+      account(null);
+      if (launchLogin && dialog.open) await startLogin();
+    } catch (error) {
+      account(null);
+      message(error.name === "TimeoutError" || error instanceof TypeError
+        ? "O login está indisponível. Tente novamente." : error.message, true);
+    } finally { loginButton.disabled = false; }
+  }
+
+  async function startLogin() {
     resetPair();
     const current = attempt;
-    const url = makeSource(serverInput.value.trim());
-    if (!url || url.search) { message("Informe o endereço HTTPS do servidor de salas.", true); return; }
-    desktopService = url.origin;
-    try {
-      message(desktopService === officialServer
-        ? "Conectando ao servidor… A primeira conexão pode demorar enquanto o serviço inicia."
-        : "Conectando ao servidor…");
-      const data = await api("pair", {});
-      if (current !== attempt) return;
-      if (!/^[0-9a-f]{32}$/u.test(data.id) || !/^[0-9a-f]{64}$/u.test(data.secret)) throw new Error("Servidor de salas incompatível.");
-      pairing = { id: data.id, secret: data.secret, end: Date.now() + 5 * 60_000 };
-      const external = new URL("/brisa-play/", desktopService);
-      external.hash = "pair=" + pairing.id;
-      serverLink.href = external.href;
-      serverLink.hidden = false;
-      codeLabel.hidden = false;
-      codeLabel.textContent = "Código " + data.id.slice(0, 6).toUpperCase();
-      message("Abra a autorização e confirme o código no navegador padrão.");
-      serverLink.focus();
-      try { localStorage.setItem("brisa-play-party-service", desktopService); } catch {}
-    } catch (error) {
-      if (current !== attempt) return;
-      if (error.name === "TimeoutError") message("O servidor demorou para responder. Tente conectar novamente.", true);
-      else if (error instanceof TypeError) message("Não foi possível conectar ao servidor HTTPS de salas.", true);
-      else message(error.message, true);
+    message("Preparando a janela de login…");
+    const data = await api("pair", {});
+    if (current !== attempt || !dialog.open) return;
+    if (!/^[0-9a-f]{32}$/u.test(data.id) || !/^[0-9a-f]{64}$/u.test(data.secret)) {
+      throw new Error("Não foi possível abrir o login.");
     }
-  });
+    pairing = { id: data.id, secret: data.secret, end: Date.now() + 5 * 60_000 };
+    serverLink.hidden = false;
+    loginButton.hidden = true;
+    codeLabel.hidden = false;
+    codeLabel.textContent = "Código " + data.id.slice(0, 6).toUpperCase();
+    message("Confirme o código na janela de login.");
+    launchLoginWindow();
+  }
 
-  serverLink.addEventListener("click", () => {
+  globalThis.brisaPartyLoginUnavailable = () => {
+    if (desktop && pairing) message("Não foi possível abrir o pop-up de login. Tente abrir novamente.", true);
+  };
+
+  function launchLoginWindow() {
+    if (!pairing) return;
+    const launcher = globalThis.chrome?.webview ?? globalThis.webkit?.messageHandlers?.brisaPartyLogin;
+    if (launcher) {
+      launcher.postMessage(pairing.id);
+      pollPair();
+    } else globalThis.brisaPartyLoginUnavailable();
+  }
+
+  loginButton.addEventListener("click", () => void connectAccount(true));
+  serverLink.addEventListener("click", launchLoginWindow);
+
+  function pollPair() {
     const challenge = pairing;
     if (!challenge || challenge.started) return;
     challenge.started = true;
     window.setTimeout(() => claimLink(challenge), 1000);
-  });
+  }
 
   async function claimLink(challenge) {
     if (pairing !== challenge) return;
     try {
-      if (Date.now() > challenge.end) throw new Error("O código expirou. Conecte novamente para gerar outro.");
-      const result = await api("claim", { id: challenge.id, secret: challenge.secret });
+      if (Date.now() > challenge.end) throw new Error("O código expirou. Abra o login novamente.");
+      const result = await api("claim", { id: challenge.id, secret: challenge.secret, remember: true });
       if (pairing !== challenge) return;
       if (result.pending) { window.setTimeout(() => claimLink(challenge), 1800); return; }
-      if (!/^[0-9a-f]{64}$/u.test(result.access) || typeof result.username !== "string") {
+      if (!sessionCredential(result) || typeof result.username !== "string") {
         throw new Error("O servidor não confirmou a conta.");
       }
-      desktopToken = result.access;
+      rememberSession(result);
       resetPair();
       account(result.username);
       message("Conta conectada. Crie uma sala ou entre com um código.");
@@ -227,6 +339,7 @@
     try {
       await api("approve", { id: pairId });
       message("Autorização concluída. Volte para a aba Brisa Play.");
+      if (systemLogin) location.href = "brisa-auth://complete";
     } catch (error) {
       button.disabled = false;
       message(error.message, true);
@@ -247,14 +360,37 @@
       message("");
     } catch (error) { message(error.message, true); }
   });
-  get("party-logout").addEventListener("click", async () => {
+  async function logout() {
+    if (desktop) {
+      void api("logout", {}).catch(() => {});
+      rememberSession(null);
+      resetPair();
+      if (room) closeRoom();
+      account(null);
+      await openDialog();
+      message("Você saiu da conta neste Brisa.");
+      return;
+    }
     try {
       await api("logout", {});
-      desktopToken = "";
+      if (room) { closeRoom(); await openDialog(); }
       account(null);
       showGoogle();
       message("");
     } catch (error) { message(error.message, true); }
+  }
+  get("party-logout").addEventListener("click", logout);
+  get("room-logout").addEventListener("click", logout);
+  window.addEventListener("storage", event => {
+    if (!desktop || event.key !== storedSessionKey) return;
+    if (event.newValue === null) {
+      credential = null;
+      resetPair();
+      if (room) closeRoom();
+      account(null);
+    } else if (!room) {
+      try { credential = sessionCredential(JSON.parse(event.newValue)); } catch {}
+    }
   });
   get("reset-password").addEventListener("click", async () => {
     if (!firebase || !userInput.reportValidity()) return;
@@ -263,20 +399,56 @@
   });
   join.addEventListener("submit", async event => {
     event.preventDefault();
-    if (!user || room) return;
+    if (!user || room || joining) return;
+    const creating = event.submitter?.value === "create";
+    const invite = get("join-code");
+    const code = invite.value.trim();
+    if (!creating && !code) { message("Informe o código do convite.", true); invite.focus(); return; }
+    const playback = creating ? currentShare() : null;
+    const currentVideo = session;
+    const buttons = join.querySelectorAll('button[type="submit"]');
+    joining = true;
+    buttons.forEach(button => { button.disabled = true; });
     try {
-      const creating = event.submitter?.value === "create";
-      const result = await api(creating ? "create" : "join", { code: get("join-code").value, alias: get("party-alias").value });
+      const result = await api(creating ? "create" : "join", {
+        code, alias: get("party-alias").value,
+        ...(playback && { playback }),
+      });
       room = { code: result.code, peer: result.self, cursor: 0, accepted: "", revision: 0 };
+      const active = room;
+      if (result.playback && result.playback.source.url === session?.entry.url) room.accepted = result.playback.source.url;
       dialog.close();
-      get("room-panel").hidden = false;
+      roomPanel.hidden = false;
+      playerBox.classList.add("room-active");
+      showDock(!room.accepted);
       syncNativeFullscreenControl(true);
-      get("room-code").textContent = result.code.slice(0, 6);
+      get("room-code").textContent = result.code.slice(0, 6).toUpperCase();
       get("room-chat").replaceChildren();
       updateRoom(result);
-      get("room-panel").scrollIntoView({ block: "nearest" });
-      window.setTimeout(poll, 800);
+      if (dock.hidden) partyButton.focus({ preventScroll: true });
+      else {
+        get("copy-code").focus({ preventScroll: true });
+        dock.scrollIntoView({ block: "nearest" });
+      }
+      if (creating && playback && !result.playback) {
+        try {
+          await send("playback", { action: "share", ...playback });
+          if (room === active && session === currentVideo) {
+            room.accepted = playback.source.url;
+            hideChat();
+          }
+        } catch (error) {
+          if (room === active) message(error.message, true);
+        }
+      } else if (creating && currentVideo && !playback) {
+        message("Sala criada. Abra um link HTTPS público de vídeo para compartilhar.");
+      }
+      if (room === active) window.setTimeout(poll, 800);
     } catch (error) { message(error.message, true); }
+    finally {
+      joining = false;
+      buttons.forEach(button => { button.disabled = false; });
+    }
   });
 
   function send(action, data = {}) {
@@ -333,7 +505,9 @@
     stopVoice();
     releaseControls();
     acceptVideo.hidden = true;
-    get("room-panel").hidden = true;
+    roomPanel.hidden = true;
+    playerBox.classList.remove("room-active");
+    showDock(false);
     syncNativeFullscreenControl(false);
     get("room-status").textContent = "";
   }
@@ -349,13 +523,13 @@
   get("leave-room").addEventListener("click", () => {
     void send("leave").catch(() => {});
     closeRoom();
-    get("open-party").focus();
+    if (session) partyButton.focus({ preventScroll: true });
   });
   window.addEventListener("pagehide", stopVoice);
 
   get("copy-code").addEventListener("click", async () => {
     if (!room) return;
-    const link = new URL("/brisa-play/", desktop ? desktopService : location.origin);
+    const link = new URL("/brisa-play/", desktop ? officialServer : location.origin);
     link.hash = "s=" + room.code;
     try {
       await navigator.clipboard.writeText(desktop ? room.code : link.href);
@@ -376,15 +550,29 @@
     } catch (error) { message(error.message, true); }
   });
 
+  function currentShare() {
+    const entry = session?.entry;
+    const url = entry && makeSource(entry.url);
+    if (!url || url.search || url.port || url.href.length > 2048 || url.origin === officialServer) return null;
+    const host = url.hostname.replace(/\.$/u, "");
+    if (!host.includes(".") || /^[\d.]+$/u.test(host) || /\.(?:invalid|test)$/iu.test(host)
+        || !(entry.mode === "live" ? /\.m3u8$/iu : /\.(?:m3u8|mp4|webm)$/iu).test(url.pathname)) return null;
+    return {
+      source: { url: url.href, mode: entry.mode, title: entry.title },
+      position: video.currentTime, paused: video.paused,
+    };
+  }
+
   get("share-video").addEventListener("click", async () => {
-    if (!room || !session) { message("Abra um vídeo ou canal antes de compartilhar.", true); return; }
-    const { entry } = session;
-    if (entry.local) { message("Escolha um link público de vídeo para compartilhar com a sala.", true); return; }
+    const active = room;
+    const playback = currentShare();
+    if (!active || !playback) { message("Abra um vídeo HTTPS público, sem parâmetros de acesso, para compartilhar.", true); return; }
     try {
-      await send("playback", { action: "share", source: entry });
-      if (room) room.accepted = entry.url;
+      await send("playback", { action: "share", ...playback });
+      if (room !== active) return;
+      if (session?.entry.url === playback.source.url) active.accepted = playback.source.url;
       message("Vídeo compartilhado.");
-    } catch (error) { message(error.message, true); }
+    } catch (error) { if (room === active) message(error.message, true); }
   });
 
   window.addEventListener("brisa-play-local-source", event => {
@@ -399,6 +587,7 @@
     room.accepted = current.source.url;
     applyPlayback();
     if (!current.paused) void video.play().catch(() => { unlockVideo.hidden = false; });
+    hideChat();
     get("screen").scrollIntoView({ block: "nearest" });
   });
 
