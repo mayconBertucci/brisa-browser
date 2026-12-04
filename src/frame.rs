@@ -38,7 +38,10 @@ impl MonitorFullscreen {
         // SAFETY: hwnd is the live browser window. Both output structures own their memory.
         unsafe {
             if GetWindowPlacement(hwnd, &mut placement) == 0
-                || GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut monitor) == 0
+                || GetMonitorInfoW(
+                    MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                    &mut monitor,
+                ) == 0
             {
                 return Err(io::Error::last_os_error());
             }
@@ -49,8 +52,15 @@ impl MonitorFullscreen {
             SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_OVERLAPPEDWINDOW as isize));
             let bounds = monitor.rcMonitor;
             let state = Self { style, placement };
-            if SetWindowPos(hwnd, HWND_TOP, bounds.left, bounds.top, bounds.right - bounds.left,
-                bounds.bottom - bounds.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE) == 0
+            if SetWindowPos(
+                hwnd,
+                HWND_TOP,
+                bounds.left,
+                bounds.top,
+                bounds.right - bounds.left,
+                bounds.bottom - bounds.top,
+                SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE,
+            ) == 0
             {
                 let error = io::Error::last_os_error();
                 state.restore(hwnd);
@@ -65,8 +75,15 @@ impl MonitorFullscreen {
         unsafe {
             SetWindowLongPtrW(hwnd, GWL_STYLE, self.style);
             SetWindowPlacement(hwnd, &self.placement);
-            SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0,
-                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
         }
     }
 }

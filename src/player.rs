@@ -30,13 +30,18 @@ pub fn catalog_page(uri: &str) -> Option<url::Url> {
 
 pub fn party_page(uri: &str) -> Option<url::Url> {
     let target = protection::web_url(uri)?;
-    if target.scheme() != "https" || protection::is_local_network(&target)
+    if target.scheme() != "https"
+        || protection::is_local_network(&target)
         || target.host_str()?.trim_end_matches('.') == "brisa.invalid"
-        || target.path() != "/brisa-play/" || target.query().is_some()
+        || target.path() != "/brisa-play/"
+        || target.query().is_some()
         || target.fragment().is_some_and(|fragment| {
-            !fragment.strip_prefix("pair=").is_some_and(|code| code.len() == 32 && code.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            !fragment.strip_prefix("pair=").is_some_and(|code| {
+                code.len() == 32 && code.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
         })
-        || !target.username().is_empty() || target.password().is_some()
+        || !target.username().is_empty()
+        || target.password().is_some()
     {
         return None;
     }
@@ -57,22 +62,25 @@ pub fn response(uri: &str, method: &str) -> Option<WebResourceResponse> {
             || host.ends_with(".internal")
             || !url.username().is_empty()
             || url.password().is_some()
-            || (method != "GET" && !(matches!(method, "POST" | "OPTIONS")
-                && url.path().starts_with("/api/desktop/") && url.query().is_none())))
+            || (method != "GET"
+                && !(matches!(method, "POST" | "OPTIONS")
+                    && url.path().starts_with("/api/desktop/")
+                    && url.query().is_none())))
         .then(denied);
     }
 
-    if method != "GET" { return Some(denied()); }
+    if method != "GET" {
+        return Some(denied());
+    }
     let (body, mime): (&[u8], &str) = match uri {
         URL => (include_bytes!("player.html"), "text/html; charset=utf-8"),
         "https://brisa.invalid/player.js" => (
             include_bytes!("player.js"),
             "text/javascript; charset=utf-8",
         ),
-        "https://brisa.invalid/party.js" => (
-            include_bytes!("party.js"),
-            "text/javascript; charset=utf-8",
-        ),
+        "https://brisa.invalid/party.js" => {
+            (include_bytes!("party.js"), "text/javascript; charset=utf-8")
+        }
         "https://brisa.invalid/play-icon.png" => (include_bytes!("play-icon.png"), "image/png"),
         "https://brisa.invalid/player.css" => {
             (include_bytes!("player.css"), "text/css; charset=utf-8")
@@ -95,7 +103,10 @@ pub fn response(uri: &str, method: &str) -> Option<WebResourceResponse> {
             .header("Cache-Control", "no-store")
             .header("Content-Security-Policy", CSP)
             .header("Referrer-Policy", "no-referrer")
-            .header("Permissions-Policy", "microphone=(self), camera=(), geolocation=()")
+            .header(
+                "Permissions-Policy",
+                "microphone=(self), camera=(), geolocation=()",
+            )
             .header("X-Content-Type-Options", "nosniff"),
     )
 }

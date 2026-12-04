@@ -376,7 +376,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       }
       const file = assets.get(path);
       if (file) {
-        res.writeHead(200, { ...headers, "Content-Type": file.mime === "image/png" ? file.mime : file.mime + "; charset=utf-8" });
+        res.writeHead(200, { ...headers, "Content-Type": file.mime.startsWith("image/") ? file.mime : file.mime + "; charset=utf-8" });
         res.end(file.data);
         return;
       }

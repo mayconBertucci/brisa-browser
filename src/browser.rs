@@ -356,6 +356,10 @@ enum Pending {
         tab: usize,
         message: CenterMessage,
     },
+    PlayerFullscreen {
+        tab: usize,
+        enabled: bool,
+    },
     PlayerMicrophone {
         tab: usize,
         args: PermissionRequestedArgs,
@@ -760,7 +764,9 @@ impl Browser {
 
     fn select(&mut self, index: usize) -> AppResult<()> {
         self.dismiss_suggestions();
-        if self.active != index { self.leave_media_fullscreen(true); }
+        if self.active != index {
+            self.leave_media_fullscreen(true);
+        }
         let Some(next) = self.tabs.get(index) else {
             return Ok(());
         };
@@ -897,7 +903,9 @@ impl Browser {
         if self.tabs.get(item).is_none() {
             return Ok(());
         }
-        if self.active == item { self.leave_media_fullscreen(false); }
+        if self.active == item {
+            self.leave_media_fullscreen(false);
+        }
         if self.tabs.len() == 1 {
             // Closing the final private controller ends the private session.
             let start = self.current()?.private.then_some(HOME_URL);
@@ -1191,25 +1199,48 @@ impl Browser {
 
     fn leave_media_fullscreen(&mut self, exit_document: bool) {
         if let Some((id, window)) = self.media_fullscreen.take() {
-            if exit_document && let Some(tab) = self.tabs.iter().find(|tab| tab.id == id) {
-                let _ = tab.web.execute_script(
-                    "if (document.fullscreenElement) void document.exitFullscreen()", |_| {},
-                );
+            if let Some(tab) = self.tabs.iter().find(|tab| tab.id == id) {
+                let script = if exit_document {
+                    "globalThis.brisaSetPlayerFullscreen?.(false); if (document.fullscreenElement) void document.exitFullscreen()"
+                } else {
+                    "globalThis.brisaSetPlayerFullscreen?.(false)"
+                };
+                let _ = tab.web.execute_script(script, |_| {});
             }
             window.restore(self.runtime.hwnd);
         }
     }
 
     fn media_fullscreen_changed(&mut self, id: usize) -> AppResult<()> {
-        let Ok(tab) = self.current() else { return Ok(()); };
+        let Ok(tab) = self.current() else {
+            return Ok(());
+        };
         if tab.id != id || tab.center != Some(CenterPage::Player) {
             return Ok(());
         }
         let fullscreen = tab.web.contains_fullscreen_element();
+        self.set_media_fullscreen(id, fullscreen, false)
+    }
+
+    fn set_media_fullscreen(&mut self, id: usize, fullscreen: bool, custom: bool) -> AppResult<()> {
+        if !self
+            .current()
+            .is_ok_and(|tab| tab.id == id && tab.center == Some(CenterPage::Player))
+        {
+            return Ok(());
+        }
         if fullscreen && self.media_fullscreen.is_none() {
             self.dismiss_suggestions();
-            self.media_fullscreen = Some((id, crate::frame::MonitorFullscreen::enter(self.runtime.hwnd)?));
-            if let Ok(tab) = self.current() { tab.show(true)?; }
+            self.media_fullscreen = Some((
+                id,
+                crate::frame::MonitorFullscreen::enter(self.runtime.hwnd)?,
+            ));
+            let tab = self.current()?;
+            tab.host.show(true)?;
+            if custom {
+                tab.web
+                    .execute_script("globalThis.brisaSetPlayerFullscreen?.(true)", |_| {})?;
+            }
         } else if !fullscreen {
             self.leave_media_fullscreen(false);
         }
@@ -1223,7 +1254,9 @@ impl Browser {
             return;
         }
         if self.media_fullscreen.is_some() {
-            if let Ok(tab) = self.current() { let _ = tab.resize(area); }
+            if let Ok(tab) = self.current() {
+                let _ = tab.resize(area);
+            }
             return;
         }
         let items = self.bar_items(0);
@@ -3275,16 +3308,28 @@ impl Browser {
                 );
             }
             Some(Pending::Center { tab, message }) => self.center_command(tab, message)?,
-            Some(Pending::PlayerMicrophone { tab, args, deferral }) => {
+            Some(Pending::PlayerFullscreen { tab, enabled }) => {
+                self.set_media_fullscreen(tab, enabled, true)?
+            }
+            Some(Pending::PlayerMicrophone {
+                tab,
+                args,
+                deferral,
+            }) => {
                 let current_player = |browser: &Self| {
                     browser.current().is_ok_and(|current| {
-                        current.id == tab && current.center == Some(CenterPage::Player)
+                        current.id == tab
+                            && current.center == Some(CenterPage::Player)
                             && current.web.source() == player::URL
                     })
                 };
                 if current_player(self)
-                    && dialog(self.runtime.hwnd, "Microfone do Brisa Play",
-                        "Permitir o microfone para conversar nesta sala?", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES
+                    && dialog(
+                        self.runtime.hwnd,
+                        "Microfone do Brisa Play",
+                        "Permitir o microfone para conversar nesta sala?",
+                        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
+                    ) == IDYES
                     && current_player(self)
                 {
                     args.set_state(PermissionState::Allow)?;
@@ -4037,7 +4082,7 @@ fn prepare_center(
     let settings = web.settings()?;
     settings.set_host_objects_allowed(false)?;
     let media = center == CenterPage::Player;
-    settings.set_web_message_enabled(!media)?;
+    settings.set_web_message_enabled(true)?;
     settings.set_password_autosave_enabled(false)?;
     settings.set_general_autofill_enabled(false)?;
     settings.set_dev_tools_enabled(false)?;
@@ -4045,7 +4090,11 @@ fn prepare_center(
     let state = Rc::new(RefCell::new(Page {
         address: center.address().into(),
         title: center.title().into(),
-        favicon: if media { Favicon::from_png(include_bytes!("play-icon.png").to_vec()).map(Rc::new) } else { None },
+        favicon: if media {
+            Favicon::from_png(include_bytes!("play-icon.png").to_vec()).map(Rc::new)
+        } else {
+            None
+        },
         ..Page::default()
     }));
     let mut events = vec![
@@ -4061,9 +4110,17 @@ fn prepare_center(
                 if media && args.is_user_initiated() {
                     let uri = args.uri();
                     if let Some(url) = player::catalog_page(&uri) {
-                        runtime.enqueue(Pending::PlayerSite { tab: id, url, external: false });
+                        runtime.enqueue(Pending::PlayerSite {
+                            tab: id,
+                            url,
+                            external: false,
+                        });
                     } else if let Some(url) = player::party_page(&uri) {
-                        runtime.enqueue(Pending::PlayerSite { tab: id, url, external: true });
+                        runtime.enqueue(Pending::PlayerSite {
+                            tab: id,
+                            url,
+                            external: true,
+                        });
                     }
                 }
             }
@@ -4071,15 +4128,22 @@ fn prepare_center(
         web.on_permission_requested({
             let runtime = Rc::clone(&runtime);
             move |args| {
-                if args.set_state(PermissionState::Deny).is_err() || !media
-                    || args.kind() != PermissionKind::Microphone || !args.is_user_initiated()
-                    || site_permissions::origin(&args.uri()) != site_permissions::origin(player::URL)
+                if args.set_state(PermissionState::Deny).is_err()
+                    || !media
+                    || args.kind() != PermissionKind::Microphone
+                    || !args.is_user_initiated()
+                    || site_permissions::origin(&args.uri())
+                        != site_permissions::origin(player::URL)
                     || args.set_saves_in_profile(false).is_err()
                 {
                     return;
                 }
                 if let Ok(deferral) = args.defer() {
-                    runtime.enqueue(Pending::PlayerMicrophone { tab: id, args, deferral });
+                    runtime.enqueue(Pending::PlayerMicrophone {
+                        tab: id,
+                        args,
+                        deferral,
+                    });
                 }
             }
         })?,
@@ -4096,6 +4160,17 @@ fn prepare_center(
         {
             let runtime = Rc::clone(&runtime);
             web.on_web_message_received(move |args| {
+                if media {
+                    if args.source() == player::URL {
+                        let enabled = match args.web_message_as_json().as_str() {
+                            "true" => true,
+                            "false" => false,
+                            _ => return,
+                        };
+                        runtime.enqueue(Pending::PlayerFullscreen { tab: id, enabled });
+                    }
+                    return;
+                }
                 if args.source() != center::URL {
                     return;
                 }
@@ -4105,17 +4180,17 @@ fn prepare_center(
             })?
         },
         controller.on_accelerator_key_pressed({
-          let runtime = Rc::clone(&runtime);
-          move |args| {
-            if matches!(
-                args.key_event_kind(),
-                KeyEventKind::KeyDown | KeyEventKind::SystemKeyDown
-            ) && let Some(command) = chrome::shortcut(args.virtual_key())
-                && post(runtime.hwnd, WM_COMMAND, command as usize)
-            {
-                let _ = args.set_handled(true);
+            let runtime = Rc::clone(&runtime);
+            move |args| {
+                if matches!(
+                    args.key_event_kind(),
+                    KeyEventKind::KeyDown | KeyEventKind::SystemKeyDown
+                ) && let Some(command) = chrome::shortcut(args.virtual_key())
+                    && post(runtime.hwnd, WM_COMMAND, command as usize)
+                {
+                    let _ = args.set_handled(true);
+                }
             }
-          }
         })?,
     ];
     if media {

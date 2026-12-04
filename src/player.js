@@ -760,6 +760,7 @@ function importEntries(entries, list) {
     }
     count++;
   }
+  list.loaded = true;
   playlists.set(list.key, list);
   updatePlaylistOptions();
   playlistFilter.value = list.key;
@@ -798,7 +799,10 @@ sourceForm.addEventListener("submit", event => {
     return;
   }
   const mode = contentType.value;
-  if (/\.m3u$/iu.test(url.pathname)) { void importRemote(url, mode); return; }
+  if (event.submitter?.value === "list" || /\.m3u$/iu.test(url.pathname)) {
+    void importRemote(url, mode);
+    return;
+  }
   ++loadTicket;
   activeImport?.abort();
   feedback("");
@@ -906,6 +910,11 @@ subtitlesFile.addEventListener("change", async () => {
 tabs.forEach(tab => tab.addEventListener("click", () => setMode(tab.dataset.mode)));
 libraryTabs.forEach(tab => tab.addEventListener("click", () => showLibrary(tab.dataset.library)));
 for (const field of [region, genre, playlistFilter]) field.addEventListener("change", () => { listPage = 0; renderList(); });
+playlistFilter.addEventListener("change", () => {
+  const list = playlists.get(playlistFilter.value);
+  const url = list?.loaded ? null : makeSource(list?.url);
+  if (url) void importRemote(url, list.mode, list);
+});
 get("prev-page").addEventListener("click", () => { listPage--; renderList(); });
 get("next-page").addEventListener("click", () => { listPage++; renderList(); });
 updatePlaylistOptions();
@@ -921,11 +930,23 @@ const playerBox = get("watch-layout");
 const fullscreenButton = get("fullscreen");
 const skipBack = get("skip-back");
 const skipForward = get("skip-forward");
+const desktopFullscreen = location.origin === "https://brisa.invalid" && globalThis.chrome?.webview;
+
 function fullscreenElement() {
+  if (playerBox.classList.contains("native-fullscreen")) return playerBox;
   return document.fullscreenElement ?? document.webkitFullscreenElement;
 }
+
+globalThis.brisaSetPlayerFullscreen = function (enabled) {
+  playerBox.classList.toggle("native-fullscreen", enabled === true && !get("screen").hidden);
+  refreshFullscreen();
+};
 async function toggleFullscreen() {
   if (!session) return;
+  if (desktopFullscreen) {
+    desktopFullscreen.postMessage(!fullscreenElement());
+    return;
+  }
   try {
     if (fullscreenElement()) {
       if (document.exitFullscreen) await document.exitFullscreen();
@@ -982,6 +1003,11 @@ for (const name of ["emptied", "loadedmetadata", "durationchange", "timeupdate",
 }
 refreshSeek();
 document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && playerBox.classList.contains("native-fullscreen") && !get("party-dialog").open) {
+    event.preventDefault();
+    desktopFullscreen.postMessage(false);
+    return;
+  }
   if (!session || event.altKey || event.ctrlKey || event.metaKey || get("party-dialog").open
       || event.target.closest("input,textarea,select,button,[contenteditable]")) return;
   if (!playerBox.contains(event.target) && !fullscreenElement()) return;

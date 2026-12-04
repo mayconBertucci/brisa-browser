@@ -24,7 +24,8 @@
   const peers = new Map();
   let room = null;
   let microphone = null;
-  let silence = null;
+  let voiceOutput = null;
+  let inputNode = null;
   let audioContext = null;
   let voiceEnabled = false;
   let user = null;
@@ -454,7 +455,8 @@
     microphone = null;
     mic.setAttribute("aria-pressed", "false");
     mic.textContent = "Ligar microfone";
-    for (const { sender } of peers.values()) void sender.replaceTrack(silence?.getAudioTracks()[0] ?? null).catch(() => {});
+    inputNode?.disconnect();
+    inputNode = null;
   }
 
   function removePeer(id, peer) {
@@ -466,8 +468,8 @@
     voiceEnabled = false;
     stopMicrophone();
     for (const [id, peer] of peers) removePeer(id, peer);
-    silence?.getTracks().forEach(track => track.stop());
-    silence = null;
+    voiceOutput?.stream.getTracks().forEach(track => track.stop());
+    voiceOutput = null;
     if (audioContext) void audioContext.close().catch(() => {});
     audioContext = null;
     voiceJoin.setAttribute("aria-pressed", "false");
@@ -487,7 +489,7 @@
     try {
       if (enable) {
         audioContext = new AudioContext();
-        silence = audioContext.createMediaStreamDestination().stream;
+        voiceOutput = audioContext.createMediaStreamDestination();
         await audioContext.resume();
       }
       if (room !== active) return;
@@ -517,7 +519,8 @@
       microphone = stream;
       const [track] = stream.getAudioTracks();
       track.addEventListener("ended", stopMicrophone, { once: true });
-      for (const { sender } of peers.values()) await sender.replaceTrack(track);
+      inputNode = audioContext.createMediaStreamSource(stream);
+      inputNode.connect(voiceOutput);
       mic.setAttribute("aria-pressed", "true");
       mic.textContent = "Desligar microfone";
     } catch {
@@ -528,21 +531,21 @@
 
   function makePeer(id, iceServers) {
     const connection = new RTCPeerConnection({ iceServers });
-    const stream = microphone ?? silence;
-    const { sender } = connection.addTransceiver(stream.getAudioTracks()[0], { direction: "sendrecv", streams: [stream] });
     const audio = document.createElement("audio");
     audio.autoplay = true;
     get("voice-audio").append(audio);
     connection.ontrack = event => {
-      audio.srcObject = event.streams[0] ?? new MediaStream([event.track]);
-      void audio.play().catch(() => { audio.controls = true; });
+      audio.srcObject = new MediaStream([event.track]);
+      const play = () => { void audio.play().catch(() => { audio.controls = true; }); };
+      event.track.addEventListener("unmute", play);
+      play();
     };
     connection.onconnectionstatechange = () => {
       if (connection.connectionState === "failed") {
         message("Uma conexão de voz falhou. Confira se o servidor tem um relay TURN.", true);
       }
     };
-    const peer = { connection, sender, audio };
+    const peer = { connection, audio };
     peers.set(id, peer);
     return peer;
   }
@@ -572,6 +575,8 @@
     for (const { peer: id } of active) {
       if (state.self > id || peers.has(id)) continue;
       const peer = makePeer(id, state.ice);
+      const stream = voiceOutput.stream;
+      peer.connection.addTrack(stream.getAudioTracks()[0], stream);
       void peer.connection.createOffer().then(description => signal(id, peer, description))
         .catch(() => message("Não foi possível iniciar uma conexão de voz.", true));
     }
@@ -582,6 +587,9 @@
         if (previous) removePeer(item.from, previous);
         const peer = makePeer(item.from, state.ice);
         await peer.connection.setRemoteDescription(item);
+        if (peers.get(item.from) !== peer || !voiceEnabled) continue;
+        const stream = voiceOutput.stream;
+        peer.connection.addTrack(stream.getAudioTracks()[0], stream);
         void peer.connection.createAnswer().then(answer => signal(item.from, peer, answer))
           .catch(() => message("Não foi possível responder à conexão de voz.", true));
       } else if (item.type === "answer" && state.self < item.from) {
