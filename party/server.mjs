@@ -27,6 +27,8 @@ const sessions = new Map();
 const rooms = new Map();
 const throttles = new Map();
 const challenges = new Map();
+const desktopPairs = new Map();
+const desktopOrigins = new Set(["https://brisa.invalid", "brisa-local://player", "null"]);
 const sessionDuration = 12 * 60 * 60_000;
 const memberTimeout = 2 * 60_000;
 const roomLimit = 200;
@@ -36,6 +38,7 @@ const assets = new Map([
   ["/brisa-play/", ["src/player.html", "text/html"]],
   ["/center.css", ["src/center.css", "text/css"]],
   ["/player.css", ["src/player.css", "text/css"]],
+  ["/play-icon.png", ["src/play-icon.png", "image/png"]],
   ["/player.js", ["src/player.js", "text/javascript"]],
   ["/party.js", ["src/party.js", "text/javascript"]],
   ["/hls.js", ["vendor/hls.js/hls.min.js", "text/javascript"]],
@@ -72,7 +75,7 @@ const headers = {
   "X-Frame-Options": "DENY",
   "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
   ...(googleId ? { "Cross-Origin-Opener-Policy": "same-origin-allow-popups" } : {}),
-  "Content-Security-Policy": `default-src 'none'; script-src 'self'${googleId ? " https://accounts.google.com/gsi/client" : ""}; style-src 'self'${googleId ? " https://accounts.google.com/gsi/style" : ""}; connect-src 'self' https:; media-src 'self' https: blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'${googleId ? "; frame-src https://accounts.google.com/gsi/" : ""}`,
+  "Content-Security-Policy": `default-src 'none'; script-src 'self'${googleId ? " https://accounts.google.com/gsi/client" : ""}; style-src 'self'${googleId ? " https://accounts.google.com/gsi/style" : ""}; connect-src 'self' https:; media-src 'self' https: blob:; img-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'${googleId ? "; frame-src https://accounts.google.com/gsi/" : ""}`,
 };
 function reply(res, status, value, extra = {}) {
   res.writeHead(status, { ...headers, "Content-Type": "application/json; charset=utf-8", ...extra });
@@ -90,8 +93,8 @@ function throttle(key, max, window = 60_000) {
   if (++bucket.count > max) fail(429, "Muitas tentativas. Aguarde um momento.");
 }
 
-async function body(req) {
-  if (req.headers.origin !== origin.origin) fail(403, "Origem inválida.");
+async function body(req, desktop) {
+  if (desktop ? !desktopOrigins.has(req.headers.origin) : req.headers.origin !== origin.origin) fail(403, "Origem inválida.");
   if (req.headers["content-type"]?.split(";")[0] !== "application/json") fail(415, "Envie JSON.");
   const parts = [];
   let length = 0;
@@ -108,13 +111,15 @@ async function body(req) {
   return result;
 }
 
-function readSession(req) {
-  const key = req.headers.cookie?.split(";").map(part => part.trim())
-    .find(part => part.startsWith(local ? "__brisa=" : "__Host-brisa="))?.split("=")[1];
+function readSession(req, desktop = false) {
+  const key = desktop ? req.headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/u)?.[1]
+    : req.headers.cookie?.split(";").map(part => part.trim())
+      .find(part => part.startsWith(local ? "__brisa=" : "__Host-brisa="))?.split("=")[1];
   if (!key || !/^[0-9a-f]{64}$/u.test(key)) return null;
   const digest = hashToken(key);
   const account = sessions.get(digest);
-  if (!account || account.expires < Date.now()) return null;
+  if (!account || account.expires < Date.now() || Boolean(account.parent) !== desktop
+      || desktop && !sessions.has(account.parent)) return null;
   return { digest, ...account };
 }
 
@@ -201,8 +206,12 @@ function prune(room, now) {
 }
 
 function revoke(account) {
-  sessions.delete(account.digest);
-  for (const room of rooms.values()) room.members.delete(account.digest);
+  const invalid = new Set([account.digest]);
+  for (const [digest, session] of sessions) if (session.parent === account.digest) invalid.add(digest);
+  for (const digest of invalid) {
+    sessions.delete(digest);
+    for (const room of rooms.values()) room.members.delete(digest);
+  }
 }
 
 function addMember(room, account, alias) {
@@ -294,9 +303,62 @@ function roomAction(code, action, account, data) {
   return { ok: true };
 }
 
+function desktopPair(req, route, data) {
+  if (route === "/api/pair") {
+    throttle(`desktop-pair:${networkKey(req)}`, 15);
+    if (desktopPairs.size >= 300) fail(429, "Muitos códigos pendentes. Tente novamente.");
+    const id = token(16);
+    const secret = token();
+    const code = id.slice(0, 6).toUpperCase();
+    desktopPairs.set(id, { proof: hashToken(secret), expires: Date.now() + 5 * 60_000 });
+    return { id, secret, code };
+  }
+  const id = typeof data.id === "string" && /^[0-9a-f]{32}$/u.test(data.id) ? data.id : "";
+  const pending = desktopPairs.get(id);
+  if (!pending || pending.expires < Date.now()) fail(404, "Código expirado. Gere um novo no Brisa Play.");
+  if (route === "/api/approve") {
+    const account = readSession(req);
+    if (!account) fail(401, "Entre na sua conta antes de autorizar o Brisa Play.");
+    throttle(`desktop-approve:${account.digest}`, 10);
+    if (pending.account && pending.account.digest !== account.digest) fail(409, "Este código já foi autorizado.");
+    pending.account = account;
+    return { ok: true };
+  }
+  if (typeof data.secret !== "string" || !/^[0-9a-f]{64}$/u.test(data.secret)
+      || !timingSafeEqual(Buffer.from(pending.proof, "hex"), Buffer.from(hashToken(data.secret), "hex"))) {
+    fail(403, "O código não pertence a esta sessão.");
+  }
+  throttle(`desktop-claim:${id}`, 50);
+  const account = pending.account;
+  if (!account) return { pending: true };
+  if (!sessions.has(account.digest) || account.expires < Date.now()) fail(401, "A conta saiu. Autorize novamente.");
+  if (sessions.size >= 3000) fail(429, "Serviço ocupado. Tente novamente.");
+  desktopPairs.delete(id);
+  const access = token();
+  sessions.set(hashToken(access), { id: account.id, username: account.username,
+    expires: account.expires, parent: account.digest });
+  return { access, username: account.username };
+}
+
 const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, async (req, res) => {
   try {
-    const path = req.url;
+    const desktop = req.url.startsWith("/api/desktop/");
+    const path = desktop ? "/api/" + req.url.slice("/api/desktop/".length) : req.url;
+    if (desktop) {
+      const caller = req.headers.origin;
+      if (!desktopOrigins.has(caller)) fail(403, "Origem inválida.");
+      res.setHeader("Access-Control-Allow-Origin", caller);
+      res.setHeader("Vary", "Origin");
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, { "Access-Control-Allow-Methods": "POST",
+          "Access-Control-Allow-Headers": "authorization, content-type", "Access-Control-Max-Age": "300" });
+        res.end();
+        return;
+      }
+      if (req.method !== "POST") fail(405, "Use POST.");
+      if (!["/api/pair", "/api/claim", "/api/session", "/api/logout", "/api/create", "/api/join"].includes(path)
+          && !path.startsWith("/api/r/")) fail(404, "Recurso indisponível.");
+    }
     if (req.method === "GET" || req.method === "HEAD") {
       if (path === "/health") { reply(res, 200, { ok: true }); return; }
       if (path === "/" && req.method === "GET") {
@@ -314,7 +376,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       }
       const file = assets.get(path);
       if (file) {
-        res.writeHead(200, { ...headers, "Content-Type": file.mime + "; charset=utf-8" });
+        res.writeHead(200, { ...headers, "Content-Type": file.mime === "image/png" ? file.mime : file.mime + "; charset=utf-8" });
         res.end(file.data);
         return;
       }
@@ -324,7 +386,16 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       }
     }
     if (req.method !== "POST" || !path.startsWith("/api/")) fail(404, "Página não encontrada.");
-    const data = await body(req);
+    const data = await body(req, desktop);
+    if ((desktop && ["/api/pair", "/api/claim"].includes(path)) || (!desktop && path === "/api/approve")) {
+      reply(res, 200, desktopPair(req, path, data));
+      return;
+    }
+    if (desktop && path === "/api/session") {
+      const account = readSession(req, true);
+      reply(res, 200, { username: account?.username ?? null });
+      return;
+    }
     if (firebaseEnabled && ["/api/register", "/api/login", "/api/reset", "/api/google"].includes(path)) {
       await hostedAuth(req, res, path, data);
       return;
@@ -333,11 +404,11 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       await authenticate(req, res, data, path === "/api/register");
       return;
     }
-    const account = readSession(req);
+    const account = readSession(req, desktop);
     if (!account) fail(401, "Entre na sua conta para continuar.");
     if (path === "/api/logout") {
       revoke(account);
-      reply(res, 200, { ok: true }, { "Set-Cookie": jar("") + "; Max-Age=0" });
+      reply(res, 200, { ok: true }, desktop ? {} : { "Set-Cookie": jar("") + "; Max-Age=0" });
       return;
     }
     if (path === "/api/create" || path === "/api/join") {
@@ -368,6 +439,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
 setInterval(() => {
   const now = Date.now();
   for (const [key, account] of sessions) if (account.expires < now) sessions.delete(key);
+  for (const [key, pair] of desktopPairs) if (pair.expires < now) desktopPairs.delete(key);
   for (const [key, expires] of challenges) if (expires < now) challenges.delete(key);
   for (const [key, limit] of throttles) if (limit.until < now) throttles.delete(key);
   for (const [key, room] of rooms) {

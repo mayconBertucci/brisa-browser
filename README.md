@@ -75,11 +75,16 @@ O visualizador de Markdown processa arquivos localmente. A prévia inclui tabela
 
 ### Brisa Play
 
-Em **Ferramentas › Brisa Play**, explore canais oficiais do Brasil e da Espanha e atalhos para serviços de streaming. Busque pelo nome ou filtre por país, tipo e categoria. Os serviços com conta, DRM ou regras regionais abrem na página do provedor.
+Em **Ferramentas › Brisa Play**, explore vídeos e sinais públicos do Brasil e da Espanha. Busque pelo nome ou filtre por país, tipo e categoria. **Sites oficiais** reúne os atalhos dos serviços com conta, DRM ou regras regionais.
 
-Abra links HTTPS de HLS, MP4 e WebM, importe listas M3U ou selecione arquivos locais. Escolha a qualidade, o idioma do áudio e as legendas entre as opções da fonte. O modo automático ajusta a qualidade quando as opções HLS permitem. Após uma falha temporária de rede, o player tenta reconectar até três vezes. **Continuar assistindo** guarda a posição de vídeos sob demanda compatíveis no perfil. Para arquivos locais, escolha o mesmo arquivo novamente.
+Abra links HTTPS de HLS, MP4 e WebM, instale listas M3U em **Minhas listas** ou selecione arquivos locais. Uma lista pode ter até 16 MiB. A biblioteca suporta 20.000 fontes e navegação paginada. Para vídeos sob demanda e canais com janela de gravação, use **−10 s** e **+10 s**. **Tela cheia** ocupa o monitor e mantém os controles acessíveis. Escolha a qualidade, o idioma do áudio e as legendas entre as opções da fonte. O modo automático ajusta a qualidade quando as opções HLS permitem. Após uma falha temporária de rede, o player tenta reconectar até três vezes. **Continuar assistindo** guarda a posição de vídeos sob demanda compatíveis no perfil. Para arquivos locais, escolha o mesmo arquivo novamente.
 
-**Salas** permitem reproduzir uma fonte pública em grupo, com controles compartilhados e chat de texto ou voz. A ferramenta abre o endereço do servidor no navegador padrão. Veja [instalação do serviço e autenticação gratuita](party/README.md).
+**Sala**, ao lado do vídeo, permite ver uma fonte pública em grupo com controles compartilhados e chat por texto ou voz. Para conectar, autorize a conta no navegador padrão com o código mostrado no Brisa Play. A reprodução e o chat ficam na aba do player. [Configuração do servidor gratuito](party/README.md)
+
+O catálogo embutido referencia as transmissões dos emissores e os arquivos originais, sem alterações nas obras. [Canal Gov da EBC](https://canalgov.ebc.com.br/) · [Canal Parlamento](https://www.congreso.es/es/actualidad/canal-parlamento) · [Filmes da Blender Foundation](https://studio.blender.org/films/)
+
+- **Pesquisa e desenvolvimento no Brasil e no mundo**, Daniel Dieb e Giulia Ebohon, CEPID NeuroMat. [Obra](https://commons.wikimedia.org/wiki/File:PDBrasilMundo.webm) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- **Dolmen de Soto**, María Valero García. [Obra](https://commons.wikimedia.org/wiki/File:Dolmen_de_Soto.webm) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
 
 ## Segurança e compatibilidade
 

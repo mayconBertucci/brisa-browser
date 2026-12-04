@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Brisa Play</title>
+  <link rel="icon" href="/play-icon.png" type="image/png">
   <link rel="stylesheet" href="/center.css">
   <link rel="stylesheet" href="/player.css">
   <script defer src="/hls.js"></script>
@@ -35,7 +36,7 @@
           <select id="source-mode"><option value="live">Ao vivo</option><option value="vod">Sob demanda</option></select>
         </label>
         <button type="submit" class="primary" id="open-url">Abrir link</button>
-        <small id="supported">Links HTTPS de HLS, MP4 ou WebM. Uma lista M3U pode ter vários canais.</small>
+        <small id="supported">Reproduza links HTTPS de HLS, MP4 e WebM. Importe listas M3U de até 16 MiB.</small>
       </form>
     </details>
     <p id="input-status" role="status" hidden></p>
@@ -43,14 +44,21 @@
     <div class="watch-layout" id="watch-layout">
       <section id="screen" class="screen" aria-label="Reprodutor" hidden>
         <div class="picture">
-          <video id="video" controls playsinline preload="none" crossorigin="anonymous" controlslist="nodownload" aria-label="Vídeo" hidden></video>
+          <video id="video" controls playsinline preload="none" crossorigin="anonymous" controlslist="nodownload nofullscreen" aria-label="Vídeo" hidden></video>
         </div>
         <div class="playback">
           <div class="playback-text">
             <h2 id="playing-title">Pronto para reproduzir</h2>
             <p id="playback-status" role="status"></p>
+            <small id="playing-credit" class="subtle" hidden></small>
           </div>
           <div class="playback-actions">
+            <div class="media-actions" role="group" aria-label="Controles do player">
+              <button type="button" id="skip-back" aria-label="Voltar 10 segundos" title="Voltar 10 segundos">−10 s</button>
+              <button type="button" id="skip-forward" aria-label="Avançar 10 segundos" title="Avançar 10 segundos">+10 s</button>
+              <button type="button" id="fullscreen">Tela cheia</button>
+              <button type="button" id="watch-party">Sala</button>
+            </div>
             <label for="quality" id="quality-label" hidden>Qualidade <select id="quality"></select></label>
             <span id="current-resolution" hidden></span>
             <div class="room-controls" id="shared-controls" hidden>
@@ -88,70 +96,22 @@
         </form>
         <div id="voice-audio"></div>
       </section>
-    </div>
-
-    <section class="library" aria-label="Catálogo e minha lista">
-      <div class="library-bar">
-        <div class="library-views" aria-label="Escolher biblioteca">
-          <button type="button" data-library="catalog" aria-pressed="true">Explorar</button>
-          <button type="button" data-library="mine" aria-pressed="false">Minha lista</button>
-        </div>
-        <label class="library-search">
-          <span class="visually-hidden">Buscar no catálogo ou na minha lista</span>
-          <input type="search" id="search" placeholder="Buscar canais, filmes e serviços" maxlength="120">
-        </label>
-      </div>
-
-      <section class="featured" id="featured" aria-label="Em destaque" hidden>
-        <div class="featured-copy">
-          <span class="featured-type">Ao vivo no Brasil</span>
-          <h2>TV Brasil</h2>
-          <p>Jornalismo, cultura e programação da emissora pública brasileira.</p>
-          <div class="featured-actions">
-            <a id="feature-link" class="primary" target="_blank" rel="noopener noreferrer">Abrir canal <span aria-hidden="true">↗</span></a>
-            <button type="button" id="feature-live">Ver canais ao vivo</button>
-          </div>
-        </div>
-      </section>
-
-      <div class="filter-bar">
-        <div class="library-filters" aria-label="Filtrar por tipo">
-          <button type="button" data-mode="all" aria-pressed="true">Todos</button>
-          <button type="button" data-mode="live" aria-pressed="false">Ao vivo</button>
-          <button type="button" data-mode="vod" aria-pressed="false">Sob demanda</button>
-        </div>
-        <label class="library-country">
-          <span class="visually-hidden">Filtrar por região</span>
-          <select id="region">
-            <option value="">Todas as regiões</option><option>Brasil</option><option>Espanha</option>
-            <option>Internacional</option><option>Amostras</option>
-          </select>
-        </label>
-        <label class="library-genre">
-          <span class="visually-hidden">Filtrar por categoria</span>
-          <select id="genre">
-            <option value="">Todas as categorias</option>
-            <option>TV</option><option>Esportes</option><option>Filmes e séries</option><option>Programação pública</option>
-          </select>
-        </label>
-      </div>
-      <p class="visually-hidden" id="catalog-results" role="status"></p>
-      <div id="resume-shelf" hidden></div>
-      <div id="items"></div>
-      <p id="empty-list">Carregando catálogo…</p>
-    </section>
-  </main>
-
   <dialog id="party-dialog" aria-labelledby="party-title">
     <header><h2 id="party-title">Salas do Brisa Play</h2>
       <form method="dialog"><button type="submit" aria-label="Fechar">×</button></form>
     </header>
     <form id="party-server" hidden>
-      <p>Abra o servidor Brisa Play no navegador padrão para entrar em uma sala.</p>
+      <p>Conecte um servidor de salas do Brisa Play. A autorização da conta abre no navegador padrão, e a sala fica aqui, junto do vídeo.</p>
       <label for="party-url">Servidor Brisa Play <input id="party-url" type="url" required placeholder="https://…" maxlength="2048"></label>
-      <button type="submit" class="primary">Preparar acesso</button>
-      <a id="open-party-server" target="_blank" rel="noopener noreferrer" hidden>Abrir servidor ↗</a>
+      <button type="submit" class="primary">Conectar servidor</button>
+      <a id="open-party-server" target="_blank" rel="noopener noreferrer" hidden>Autorizar conta ↗</a>
+      <small id="pairing-code" hidden></small>
     </form>
+    <div id="party-approval" hidden>
+      <p>Confira se o Brisa Play mostra o mesmo código antes de permitir o acesso.</p>
+      <p>Código <strong id="approve-code"></strong></p>
+      <button type="button" class="primary" id="approve-player">Autorizar Brisa Play</button>
+    </div>
     <form id="party-auth" hidden>
       <label for="party-user"><span id="party-user-label">Nome de usuário</span> <input id="party-user" required minlength="3" maxlength="24" autocomplete="username" pattern="[A-Za-z0-9_]{3,24}"></label>
       <label for="party-password">Senha <input id="party-password" type="password" required minlength="12" maxlength="128" autocomplete="current-password"></label>
@@ -171,5 +131,74 @@
     </form>
     <p id="party-status" role="status"></p>
   </dialog>
+    </div>
+
+    <section class="library" aria-label="Catálogo e minha lista">
+      <div class="library-bar">
+        <div class="library-views" aria-label="Escolher biblioteca">
+          <button type="button" data-library="catalog" aria-pressed="true">Explorar</button>
+          <button type="button" data-library="mine" aria-pressed="false">Minhas listas</button>
+          <button type="button" data-library="services" aria-pressed="false">Sites oficiais</button>
+        </div>
+        <label class="library-search">
+          <span class="visually-hidden">Buscar no catálogo ou na minha lista</span>
+          <input type="search" id="search" placeholder="Buscar canais, filmes ou grupos" maxlength="120">
+        </label>
+      </div>
+
+      <section class="featured" id="featured" aria-label="Em destaque" hidden>
+        <div class="featured-copy">
+          <span class="featured-type" id="feature-type"></span>
+          <h2 id="feature-title"></h2>
+          <p id="feature-note"></p>
+          <div class="featured-actions">
+            <button type="button" id="feature-play" class="primary">Assistir agora</button>
+            <button type="button" id="feature-live">Ver canais ao vivo</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="filter-bar">
+        <div class="library-filters" aria-label="Filtrar por tipo">
+          <button type="button" data-mode="all" aria-pressed="true">Todos</button>
+          <button type="button" data-mode="live" aria-pressed="false">Ao vivo</button>
+          <button type="button" data-mode="vod" aria-pressed="false">Sob demanda</button>
+        </div>
+        <label class="library-country">
+          <span class="visually-hidden">Filtrar por região</span>
+          <select id="region">
+            <option value="">Todas as regiões</option><option>Brasil</option><option>Espanha</option>
+            <option>Internacional</option><option>Amostras</option>
+          </select>
+        </label>
+        <label class="library-source" hidden>
+          <span class="visually-hidden">Escolher lista</span>
+          <select id="playlist-filter"><option value="">Todas as listas</option></select>
+        </label>
+        <label class="library-genre">
+          <span class="visually-hidden">Filtrar por categoria</span>
+          <select id="genre">
+            <option value="">Todas as categorias</option>
+            <option>TV</option><option>Esportes</option><option>Filmes e séries</option><option>Documentários</option><option>Programação pública</option>
+          </select>
+        </label>
+      </div>
+      <p class="visually-hidden" id="catalog-results" role="status"></p>
+      <div id="resume-shelf" hidden></div>
+      <div class="source-tools" id="source-tools" hidden>
+        <button type="button" id="refresh-list">Carregar ou atualizar lista</button>
+        <button type="button" id="remove-list">Remover lista</button>
+      </div>
+      <div id="items"></div>
+      <nav class="list-pages" id="list-pages" aria-label="Páginas da biblioteca" hidden>
+        <button type="button" id="prev-page">Página anterior</button>
+        <span id="page-label"></span>
+        <button type="button" id="next-page">Próxima página</button>
+      </nav>
+      <p id="empty-list">Carregando catálogo…</p>
+    </section>
+  </main>
+
+
 </body>
 </html>

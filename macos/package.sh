@@ -21,7 +21,7 @@ done
 cargo run --release --locked --features macos-rules --bin brisa-mac-rules -- \
     "$resources/webkit-rules.json" "$work/easylist.txt" "$work/easyprivacy.txt"
 
-cp src/player.html src/player.css src/player.js src/party.js src/player-catalog.json src/center.css src/translate-document.js "$resources/"
+cp src/player.html src/play-icon.png src/player.css src/player.js src/party.js src/player-catalog.json src/center.css src/translate-document.js "$resources/"
 cp vendor/hls.js/hls.min.js "$resources/hls.js"
 sed 's/Ctrl/⌘/g' src/home.html > "$resources/home.html"
 cp src/translate.mjs src/translation-worker.mjs src/translation-models.json "$resources/translation/"

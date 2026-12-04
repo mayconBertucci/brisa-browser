@@ -2,36 +2,19 @@
 
 (() => {
   const dialog = get("party-dialog");
+  const service = document.querySelector('meta[name="brisa-party"]');
+  const desktop = !service;
   const remoteAccess = get("party-server");
   const serverLink = get("open-party-server");
-
-  if (!document.querySelector('meta[name="brisa-party"]')) {
-    get("open-party").addEventListener("click", () => {
-      remoteAccess.hidden = false;
-      dialog.showModal();
-    });
-    remoteAccess.addEventListener("submit", event => {
-      event.preventDefault();
-      const url = makeSource(get("party-url").value.trim());
-      serverLink.hidden = true;
-      if (!url || url.search) {
-        get("party-status").textContent = "Informe o endereço HTTPS do servidor de salas.";
-        return;
-      }
-      serverLink.href = new URL("/brisa-play/", url).href;
-      serverLink.hidden = false;
-      get("party-status").textContent = "";
-      serverLink.focus();
-    });
-    get("party-url").addEventListener("input", () => { serverLink.hidden = true; });
-  }
-})();
-
-
-(() => {
-  if (!document.querySelector('meta[name="brisa-party"]')) return;
-
-  const dialog = get("party-dialog");
+  const codeLabel = get("pairing-code");
+  const approval = get("party-approval");
+  const linkParams = new URLSearchParams(location.hash.slice(1));
+  let pairId = !desktop && /^[0-9a-f]{32}$/u.test(linkParams.get("pair") ?? "") ? linkParams.get("pair") : "";
+  let desktopService = "";
+  let desktopToken = "";
+  let pairing = null;
+  let attempt = 0;
+  try { get("party-url").value = localStorage.getItem("brisa-play-party-service") ?? ""; } catch {}
   const auth = get("party-auth");
   const join = get("party-join");
   const acceptVideo = get("accept-video");
@@ -45,10 +28,11 @@
   let audioContext = null;
   let voiceEnabled = false;
   let user = null;
-  const firebase = document.querySelector('meta[name="brisa-party"]').content === "firebase";
+  const firebase = service?.content === "firebase";
   const userInput = get("party-user");
   const googleButton = get("google-signin");
   let googleScript;
+  if (desktop) get("copy-code").textContent = "Copiar código";
   if (firebase) {
     userInput.type = "email";
     userInput.maxLength = 254;
@@ -99,10 +83,15 @@
   }
 
   async function api(route, data) {
-    const response = await fetch("/api/" + route, {
-      method: data ? "POST" : "GET",
-      ...(data ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {}),
-      credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(6000),
+    if (desktop && !desktopService) throw new Error("Conecte o servidor de salas.");
+    const post = desktop || data;
+    const url = desktop ? desktopService + "/api/desktop/" + route : "/api/" + route;
+    const headers = { "Content-Type": "application/json" };
+    if (desktop && desktopToken) headers.Authorization = "Bearer " + desktopToken;
+    const response = await fetch(url, {
+      method: post ? "POST" : "GET",
+      ...(post ? { headers, body: JSON.stringify(data ?? {}) } : {}),
+      credentials: desktop ? "omit" : "same-origin", redirect: "error", signal: AbortSignal.timeout(8000),
     });
     const result = await response.json();
     if (!response.ok) {
@@ -115,27 +104,118 @@
 
   function account(name) {
     user = name;
-    auth.hidden = !!name;
-    join.hidden = !name;
+    remoteAccess.hidden = !desktop || !!name;
+    auth.hidden = desktop || !!name;
+    join.hidden = !name || !!pairId;
+    approval.hidden = !name || !pairId;
+    if (pairId) get("approve-code").textContent = pairId.slice(0, 6).toUpperCase();
     get("party-name").textContent = name ?? "";
   }
 
-  const invited = new URLSearchParams(location.hash.slice(1)).get("s");
+  const invited = !desktop && linkParams.get("s");
   if (invited && /^[0-9a-f]{24}$/u.test(invited)) {
     get("join-code").value = invited;
+    history.replaceState(null, "", "/brisa-play/");
+    void openDialog();
+  } else if (pairId) {
     history.replaceState(null, "", "/brisa-play/");
     void openDialog();
   }
 
   async function openDialog() {
     if (!dialog.open) dialog.showModal();
+    if (desktop && !desktopToken) { account(null); return; }
     try {
       account((await api("session")).username);
-      if (!user) showGoogle();
-    }
-    catch { message("O servidor está indisponível. Tente novamente.", true); }
+      if (!user) {
+        desktopToken = "";
+        showGoogle();
+      }
+    } catch { message("O servidor está indisponível. Tente novamente.", true); }
   }
-  get("open-party").addEventListener("click", openDialog);
+  get("open-party").addEventListener("click", () => {
+    if (room) { get("room-panel").scrollIntoView({ block: "nearest" }); return; }
+    void openDialog();
+  });
+
+  function resetPair() {
+    ++attempt;
+    pairing = null;
+    serverLink.hidden = true;
+    codeLabel.hidden = true;
+  }
+  get("party-url").addEventListener("input", resetPair);
+  remoteAccess.addEventListener("submit", async event => {
+    event.preventDefault();
+    resetPair();
+    const current = attempt;
+    const url = makeSource(get("party-url").value.trim());
+    if (!url || url.search) { message("Informe o endereço HTTPS do servidor de salas.", true); return; }
+    desktopService = url.origin;
+    try {
+      message("Conectando ao servidor…");
+      const data = await api("pair", {});
+      if (current !== attempt) return;
+      if (!/^[0-9a-f]{32}$/u.test(data.id) || !/^[0-9a-f]{64}$/u.test(data.secret)) throw new Error("Servidor de salas incompatível.");
+      pairing = { id: data.id, secret: data.secret, end: Date.now() + 5 * 60_000 };
+      const external = new URL("/brisa-play/", desktopService);
+      external.hash = "pair=" + pairing.id;
+      serverLink.href = external.href;
+      serverLink.hidden = false;
+      codeLabel.hidden = false;
+      codeLabel.textContent = "Código " + data.id.slice(0, 6).toUpperCase();
+      message("Abra a autorização e confirme o código no navegador padrão.");
+      serverLink.focus();
+      try { localStorage.setItem("brisa-play-party-service", desktopService); } catch {}
+    } catch (error) {
+      if (current === attempt) message(error instanceof TypeError ? "Não foi possível conectar ao servidor HTTPS de salas." : error.message, true);
+    }
+  });
+
+  serverLink.addEventListener("click", () => {
+    const challenge = pairing;
+    if (!challenge || challenge.started) return;
+    challenge.started = true;
+    window.setTimeout(() => claimLink(challenge), 1000);
+  });
+
+  async function claimLink(challenge) {
+    if (pairing !== challenge) return;
+    try {
+      if (Date.now() > challenge.end) throw new Error("O código expirou. Conecte novamente para gerar outro.");
+      const result = await api("claim", { id: challenge.id, secret: challenge.secret });
+      if (pairing !== challenge) return;
+      if (result.pending) { window.setTimeout(() => claimLink(challenge), 1800); return; }
+      if (!/^[0-9a-f]{64}$/u.test(result.access) || typeof result.username !== "string") {
+        throw new Error("O servidor não confirmou a conta.");
+      }
+      desktopToken = result.access;
+      resetPair();
+      account(result.username);
+      message("Conta conectada. Crie uma sala ou entre com um código.");
+    } catch (error) {
+      if (challenge !== pairing) return;
+      if (error instanceof TypeError || error.name === "TimeoutError") {
+        window.setTimeout(() => claimLink(challenge), 2800);
+        return;
+      }
+      resetPair();
+      message(error.message, true);
+    }
+  }
+
+  get("approve-player").addEventListener("click", async event => {
+    if (!pairId || desktop) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await api("approve", { id: pairId });
+      message("Autorização concluída. Volte para a aba Brisa Play.");
+    } catch (error) {
+      button.disabled = false;
+      message(error.message, true);
+    }
+  });
 
   auth.addEventListener("submit", async event => {
     event.preventDefault();
@@ -154,6 +234,7 @@
   get("party-logout").addEventListener("click", async () => {
     try {
       await api("logout", {});
+      desktopToken = "";
       account(null);
       showGoogle();
       message("");
@@ -242,6 +323,8 @@
   function releaseControls() {
     video.controls = true;
     get("shared-controls").hidden = true;
+    skipBack.hidden = false;
+    skipForward.hidden = false;
     stopButton.hidden = !session;
   }
 
@@ -254,11 +337,11 @@
 
   get("copy-code").addEventListener("click", async () => {
     if (!room) return;
-    const link = new URL("/brisa-play/", location.origin);
+    const link = new URL("/brisa-play/", desktop ? desktopService : location.origin);
     link.hash = "s=" + room.code;
     try {
-      await navigator.clipboard.writeText(link.href);
-      message("Convite copiado.");
+      await navigator.clipboard.writeText(desktop ? room.code : link.href);
+      message(desktop ? "Código da sala copiado." : "Convite copiado.");
     } catch {
       message("Código da sala " + room.code);
     }
@@ -284,6 +367,12 @@
       if (room) room.accepted = entry.url;
       message("Vídeo compartilhado.");
     } catch (error) { message(error.message, true); }
+  });
+
+  window.addEventListener("brisa-play-local-source", event => {
+    if (!room?.accepted || event.detail === room.accepted) return;
+    room.accepted = "";
+    releaseControls();
   });
 
   acceptVideo.addEventListener("click", () => {
@@ -316,6 +405,8 @@
     video.controls = false;
     stopButton.hidden = true;
     get("shared-controls").hidden = false;
+    skipBack.hidden = true;
+    skipForward.hidden = true;
     get("room-back").hidden = source.mode === "live";
     get("room-forward").hidden = source.mode === "live";
     if (video.readyState < 1) return;

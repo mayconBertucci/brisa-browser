@@ -20,6 +20,57 @@ pub const STYLE: u32 =
 
 const FRAME_SUBCLASS: usize = 1;
 
+pub struct MonitorFullscreen {
+    style: isize,
+    placement: WINDOWPLACEMENT,
+}
+
+impl MonitorFullscreen {
+    pub fn enter(hwnd: HWND) -> io::Result<Self> {
+        let mut placement = WINDOWPLACEMENT {
+            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+            ..WINDOWPLACEMENT::default()
+        };
+        let mut monitor = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..MONITORINFO::default()
+        };
+        // SAFETY: hwnd is the live browser window. Both output structures own their memory.
+        unsafe {
+            if GetWindowPlacement(hwnd, &mut placement) == 0
+                || GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut monitor) == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            if IsZoomed(hwnd) != 0 {
+                ShowWindow(hwnd, SW_RESTORE);
+            }
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_OVERLAPPEDWINDOW as isize));
+            let bounds = monitor.rcMonitor;
+            let state = Self { style, placement };
+            if SetWindowPos(hwnd, HWND_TOP, bounds.left, bounds.top, bounds.right - bounds.left,
+                bounds.bottom - bounds.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE) == 0
+            {
+                let error = io::Error::last_os_error();
+                state.restore(hwnd);
+                return Err(error);
+            }
+            Ok(state)
+        }
+    }
+
+    pub fn restore(self, hwnd: HWND) {
+        // SAFETY: The saved styles and placement belong to this live window on this thread.
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, self.style);
+            SetWindowPlacement(hwnd, &self.placement);
+            SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+}
+
 pub fn app_icon() -> HICON {
     // SAFETY: The executable supplies icon resource 1. LoadIconW returns a shared handle.
     unsafe {
@@ -261,7 +312,9 @@ fn hit_test(hwnd: HWND, coordinates: LPARAM) -> LRESULT {
     let mut area = RECT::default();
     // SAFETY: The frame handler receives a live root window and owns the output rectangle.
     let (dpi, maximized) = unsafe {
-        if GetWindowRect(hwnd, &mut area) == 0 {
+        if GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_THICKFRAME as isize == 0
+            || GetWindowRect(hwnd, &mut area) == 0
+        {
             return HTCLIENT as LRESULT;
         }
         (GetDpiForWindow(hwnd).max(96) as i32, IsZoomed(hwnd) != 0)

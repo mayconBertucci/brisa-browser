@@ -6,6 +6,7 @@ on:
     paths:
       - 'macos/**'
       - 'src/player*'
+      - 'src/play-icon.png'
       - 'src/party.js'
       - 'src/home.html'
       - 'src/translate*'

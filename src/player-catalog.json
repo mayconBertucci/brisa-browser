@@ -1,4 +1,7 @@
 [
+  {"title":"Canal Gov","mode":"live","region":"Brasil","kind":"video","note":"Sinal oficial da EBC em português do Brasil","url":"https://canalgov-stream.ebc.com.br/index.m3u8","genre":"Programação pública","mark":"Canal Gov"},
+  {"title":"Pesquisa e desenvolvimento no Brasil e no mundo","mode":"vod","region":"Brasil","kind":"video","note":"Daniel Dieb e Giulia Ebohon · CEPID NeuroMat · CC BY-SA 4.0","url":"https://upload.wikimedia.org/wikipedia/commons/e/eb/PDBrasilMundo.webm","genre":"Documentários","mark":"NeuroMat"},
+  {"title":"Dolmen de Soto","mode":"vod","region":"Espanha","kind":"video","note":"Reconstrução histórica de María Valero García · CC BY-SA 3.0","url":"https://upload.wikimedia.org/wikipedia/commons/d/de/Dolmen_de_Soto.webm","genre":"Documentários","mark":"Patrimônio"},
   {"title":"TV Brasil","mode":"live","region":"Brasil","kind":"site","note":"Programação da EBC","url":"https://tvbrasil.ebc.com.br/webtv","genre":"TV","mark":"TV Brasil"},
   {"title":"CazéTV","mode":"live","region":"Brasil","kind":"site","note":"Esportes no YouTube","url":"https://www.youtube.com/@CazeTV/streams","genre":"Esportes","mark":"CazéTV"},
   {"title":"TV Senado","mode":"live","region":"Brasil","kind":"site","note":"Sessões e programação","url":"https://www12.senado.leg.br/tv/programas/ao-vivo","genre":"Programação pública","mark":"Senado"},
@@ -6,7 +9,7 @@
   {"title":"Pluto TV Brasil","mode":"live","region":"Brasil","kind":"site","note":"Guia de canais","url":"https://pluto.tv/br/live-tv","genre":"TV","mark":"Pluto TV"},
   {"title":"RTVE Play","mode":"live","region":"Espanha","kind":"site","note":"La 1, La 2, Teledeporte e 24 Horas","url":"https://www.rtve.es/play/videos/directo/","genre":"TV","mark":"RTVE"},
   {"title":"Canal Sur","mode":"live","region":"Espanha","kind":"site","note":"Televisão da Andaluzia","url":"https://www.canalsur.es/television/directo-television/","genre":"TV","mark":"Canal Sur"},
-  {"title":"Canal Parlamento","mode":"live","region":"Espanha","kind":"site","note":"Congresso dos Deputados","url":"https://www.congreso.es/es/actualidad/canal-parlamento","genre":"Programação pública","mark":"Congreso"},
+  {"title":"Canal Parlamento","mode":"live","region":"Espanha","kind":"video","note":"Congresso dos Deputados · transmissão em castelhano quando disponível","url":"https://congresodirecto.akamaized.net/hls/live/2037973/canalparlamento/master.m3u8","genre":"Programação pública","mark":"Congreso"},
   {"title":"Pluto TV Espanha","mode":"live","region":"Espanha","kind":"site","note":"Guia de canais","url":"https://pluto.tv/es/live-tv","genre":"TV","mark":"Pluto TV"},
   {"title":"Movistar Plus+","mode":"live","region":"Espanha","kind":"site","note":"Programação de esportes e TV","url":"https://www.movistarplus.es/","genre":"Esportes","mark":"Movistar+"},
   {"title":"RTVE Somos Cine ao vivo","mode":"live","region":"Espanha","kind":"site","note":"Canal de cinema espanhol","url":"https://www.rtve.es/play/videos/directo/cine-espanol-somos-cine/","genre":"Filmes e séries","mark":"Somos Cine"},
@@ -19,6 +22,6 @@
   {"title":"Prime Video","mode":"vod","region":"Internacional","kind":"site","note":"Filmes e séries","url":"https://www.primevideo.com/","genre":"Filmes e séries","mark":"Prime Video"},
   {"title":"Disney+","mode":"vod","region":"Internacional","kind":"site","note":"Filmes, séries e esportes conforme o país","url":"https://www.disneyplus.com/","genre":"Filmes e séries","mark":"Disney+"},
   {"title":"HBO Max","mode":"vod","region":"Internacional","kind":"site","note":"Filmes e séries","url":"https://www.hbomax.com/","genre":"Filmes e séries","mark":"HBO Max"},
-  {"title":"Big Buck Bunny","mode":"vod","region":"Amostras","kind":"video","note":"Animação da Blender Foundation · amostra da Mux","url":"https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8","genre":"Filmes e séries","mark":"Blender"},
+  {"title":"Big Buck Bunny","mode":"vod","region":"Amostras","kind":"video","note":"Animação da Blender Foundation · amostra da Mux","url":"https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8","genre":"Filmes e séries","mark":"Blender","featured":true},
   {"title":"Tears of Steel","mode":"vod","region":"Amostras","kind":"video","note":"Curta da Blender Foundation · amostra da Unified Streaming","url":"https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8","genre":"Filmes e séries","mark":"Blender"}
 ]

@@ -30,6 +30,7 @@ private func localHost(_ url: URL) -> Bool {
 final class InternalPages: NSObject, WKURLSchemeHandler {
     private let files: [String: (name: String, mime: String)] = [
         "/player": ("player.html", "text/html"),
+        "/play-icon.png": ("play-icon.png", "image/png"),
         "/party.js": ("party.js", "text/javascript"),
         "/player.js": ("player.js", "text/javascript"),
         "/player.css": ("player.css", "text/css"),
@@ -58,10 +59,10 @@ final class InternalPages: NSObject, WKURLSchemeHandler {
             task.didFailWithError(URLError(.fileDoesNotExist)); return
         }
         let policy = isHome ? "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
-            : "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https:; media-src https: blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-        let headers = ["Content-Type": "\(entry.mime); charset=utf-8", "Content-Security-Policy": policy,
+            : "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https:; media-src https: blob:; img-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        let headers = ["Content-Type": entry.mime, "Content-Security-Policy": policy,
                        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
-                       "Access-Control-Allow-Origin": "*"]
+                       "Access-Control-Allow-Origin": "*", "Permissions-Policy": "microphone=(self), camera=()"]
         guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) else {
             task.didFailWithError(URLError(.badServerResponse)); return
         }
@@ -192,6 +193,7 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.setURLSchemeHandler(internalPages, forURLScheme: "brisa-local")
         if player {
+            config.preferences.isElementFullscreenEnabled = true
             config.mediaTypesRequiringUserActionForPlayback = []
         } else if let rules = filterRules, UserDefaults.standard.object(forKey: "macTrackingProtection") as? Bool != false {
             config.userContentController.add(rules)
@@ -204,7 +206,7 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
         tab.pendingAddress = url
         let item = NSTabViewItem(identifier: tab)
         item.view = web
-        item.label = player ? "Brisa Play" : "Nova aba"
+        item.label = player ? "▶ Brisa Play" : "Nova aba"
         tabView.addTabViewItem(item)
         tabView.selectTabViewItem(item)
         web.load(URLRequest(url: url))
@@ -293,7 +295,8 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
               let url = webURL(raw), url.scheme == "https" else { return nil }
         if web.url == playerURL && !catalogSites.contains(url) {
             guard url.scheme == "https", url.path == "/brisa-play/", url.query == nil,
-                  url.fragment == nil, !localHost(url) else { return nil }
+                  url.fragment == nil || url.fragment?.range(of: "^pair=[0-9a-f]{32}$", options: .regularExpression) != nil,
+                  !localHost(url) else { return nil }
             NSWorkspace.shared.open(url)
             return nil
         }
@@ -304,6 +307,10 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        if frame.isMainFrame, webView.url == playerURL, origin.host == "player", type == .microphone {
+            decisionHandler(.prompt)
+            return
+        }
         guard frame.isMainFrame, let url = webView.url, url.scheme == "https",
               origin.protocol == "https", origin.host == url.host else {
             decisionHandler(.deny)
@@ -327,7 +334,7 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
     func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
         let item = tabView.tabViewItems.first { ($0.identifier as? BrowserTab)?.web === web }
         let title = web.title.flatMap { $0.isEmpty ? nil : $0 } ?? web.url?.host ?? "Nova aba"
-        item?.label = String(title.prefix(28))
+        item?.label = web.url == playerURL ? "▶ Brisa Play" : String(title.prefix(28))
         if web === selectedWeb { refreshAddress() }
         if !privateMode, let url = web.url, webURL(url.absoluteString) != nil, url != previousAddress {
             previousAddress = url

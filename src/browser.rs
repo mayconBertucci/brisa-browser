@@ -53,6 +53,7 @@ use crate::{
 const REFRESH_LAYOUT: u32 = WM_APP + 3;
 const NAVIGATION_STATE: u32 = WM_APP + 14;
 const NAVIGATION_HISTORY_CHANGED: u32 = WM_APP + 18;
+const MEDIA_FULLSCREEN_CHANGED: u32 = WM_APP + 19;
 const POLL_TIMER: usize = 1;
 const SAME_DOCUMENT_INDICATOR_DURATION: Duration = Duration::from_millis(350);
 const UPDATE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -355,6 +356,11 @@ enum Pending {
         tab: usize,
         message: CenterMessage,
     },
+    PlayerMicrophone {
+        tab: usize,
+        args: PermissionRequestedArgs,
+        deferral: Deferral,
+    },
     PlayerSite {
         tab: usize,
         url: url::Url,
@@ -442,6 +448,7 @@ struct Browser {
     profile_window: ProfileWindow,
     tabs: Vec<Tab>,
     active: usize,
+    media_fullscreen: Option<(usize, crate::frame::MonitorFullscreen)>,
     next_tab: usize,
     closed: VecDeque<String>,
     downloads: VecDeque<(bool, DownloadOperation)>,
@@ -753,6 +760,7 @@ impl Browser {
 
     fn select(&mut self, index: usize) -> AppResult<()> {
         self.dismiss_suggestions();
+        if self.active != index { self.leave_media_fullscreen(true); }
         let Some(next) = self.tabs.get(index) else {
             return Ok(());
         };
@@ -889,6 +897,7 @@ impl Browser {
         if self.tabs.get(item).is_none() {
             return Ok(());
         }
+        if self.active == item { self.leave_media_fullscreen(false); }
         if self.tabs.len() == 1 {
             // Closing the final private controller ends the private session.
             let start = self.current()?.private.then_some(HOME_URL);
@@ -1180,9 +1189,41 @@ impl Browser {
         area
     }
 
+    fn leave_media_fullscreen(&mut self, exit_document: bool) {
+        if let Some((id, window)) = self.media_fullscreen.take() {
+            if exit_document && let Some(tab) = self.tabs.iter().find(|tab| tab.id == id) {
+                let _ = tab.web.execute_script(
+                    "if (document.fullscreenElement) void document.exitFullscreen()", |_| {},
+                );
+            }
+            window.restore(self.runtime.hwnd);
+        }
+    }
+
+    fn media_fullscreen_changed(&mut self, id: usize) -> AppResult<()> {
+        let Ok(tab) = self.current() else { return Ok(()); };
+        if tab.id != id || tab.center != Some(CenterPage::Player) {
+            return Ok(());
+        }
+        let fullscreen = tab.web.contains_fullscreen_element();
+        if fullscreen && self.media_fullscreen.is_none() {
+            self.dismiss_suggestions();
+            self.media_fullscreen = Some((id, crate::frame::MonitorFullscreen::enter(self.runtime.hwnd)?));
+            if let Ok(tab) = self.current() { tab.show(true)?; }
+        } else if !fullscreen {
+            self.leave_media_fullscreen(false);
+        }
+        self.layout();
+        Ok(())
+    }
+
     fn layout(&self) {
         let area = self.client_area();
         if area.right <= 0 || area.bottom <= 0 {
+            return;
+        }
+        if self.media_fullscreen.is_some() {
+            if let Ok(tab) = self.current() { let _ = tab.resize(area); }
             return;
         }
         let items = self.bar_items(0);
@@ -3234,6 +3275,22 @@ impl Browser {
                 );
             }
             Some(Pending::Center { tab, message }) => self.center_command(tab, message)?,
+            Some(Pending::PlayerMicrophone { tab, args, deferral }) => {
+                let current_player = |browser: &Self| {
+                    browser.current().is_ok_and(|current| {
+                        current.id == tab && current.center == Some(CenterPage::Player)
+                            && current.web.source() == player::URL
+                    })
+                };
+                if current_player(self)
+                    && dialog(self.runtime.hwnd, "Microfone do Brisa Play",
+                        "Permitir o microfone para conversar nesta sala?", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES
+                    && current_player(self)
+                {
+                    args.set_state(PermissionState::Allow)?;
+                }
+                deferral.complete()?;
+            }
             Some(Pending::PlayerSite { tab, url, external }) => {
                 if let Some(source) = self
                     .tabs
@@ -3988,9 +4045,10 @@ fn prepare_center(
     let state = Rc::new(RefCell::new(Page {
         address: center.address().into(),
         title: center.title().into(),
+        favicon: if media { Favicon::from_png(include_bytes!("play-icon.png").to_vec()).map(Rc::new) } else { None },
         ..Page::default()
     }));
-    let events = vec![
+    let mut events = vec![
         web.on_navigation_starting(move |args| {
             if args.uri() != center.document_url() {
                 let _ = args.set_cancel(true);
@@ -4010,8 +4068,20 @@ fn prepare_center(
                 }
             }
         })?,
-        web.on_permission_requested(|args| {
-            let _ = args.set_state(PermissionState::Deny);
+        web.on_permission_requested({
+            let runtime = Rc::clone(&runtime);
+            move |args| {
+                if args.set_state(PermissionState::Deny).is_err() || !media
+                    || args.kind() != PermissionKind::Microphone || !args.is_user_initiated()
+                    || site_permissions::origin(&args.uri()) != site_permissions::origin(player::URL)
+                    || args.set_saves_in_profile(false).is_err()
+                {
+                    return;
+                }
+                if let Ok(deferral) = args.defer() {
+                    runtime.enqueue(Pending::PlayerMicrophone { tab: id, args, deferral });
+                }
+            }
         })?,
         web.on_download_starting(|args| {
             let _ = args.set_cancel(true);
@@ -4034,7 +4104,9 @@ fn prepare_center(
                 }
             })?
         },
-        controller.on_accelerator_key_pressed(move |args| {
+        controller.on_accelerator_key_pressed({
+          let runtime = Rc::clone(&runtime);
+          move |args| {
             if matches!(
                 args.key_event_kind(),
                 KeyEventKind::KeyDown | KeyEventKind::SystemKeyDown
@@ -4043,8 +4115,14 @@ fn prepare_center(
             {
                 let _ = args.set_handled(true);
             }
+          }
         })?,
     ];
+    if media {
+        events.push(web.on_contains_fullscreen_element_changed(move |_| {
+            post(runtime.hwnd, MEDIA_FULLSCREEN_CHANGED, id);
+        })?);
+    }
     Ok(Tab {
         id,
         private,
@@ -4249,6 +4327,7 @@ pub fn run() -> AppResult<()> {
                     }
                     Ok(())
                 }
+                MEDIA_FULLSCREEN_CHANGED => browser.media_fullscreen_changed(wparam),
                 NAVIGATION_HISTORY_CHANGED => {
                     browser.refresh_navigation_history();
                     Ok(())
@@ -4331,6 +4410,7 @@ pub fn run() -> AppResult<()> {
         profile_window,
         tabs: Vec::new(),
         active: 0,
+        media_fullscreen: None,
         next_tab: 1,
         closed: VecDeque::new(),
         downloads: VecDeque::new(),
