@@ -198,6 +198,17 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 .room-controls { display: flex; flex-wrap: wrap; gap: .3rem }
 
 #google-signin { margin-top: .9rem }
+.party-login-page { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; padding: 1rem }
+#party-login-window {
+  width: min(100%, 29rem); margin: 0 auto; padding: 1.4rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: .9rem;
+}
+#party-login-window h1 { margin: 0 0 1.1rem; font-size: 1.35rem }
+#party-login-window label { display: grid; gap: .35rem; margin: .85rem 0 }
+#party-login-window input { min-width: 0; width: 100% }
+#party-login-window small { display: block; color: var(--muted); margin-top: .7rem }
+#party-login-window #google-signin:not([hidden]) { margin: 0 0 1rem }
+#party-login-window #party-status:empty { display: none }
 
 .media-actions,.source-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem }
 .media-actions button { padding: .35rem .58rem }

@@ -1,6 +1,8 @@
 "use strict";
 
 (() => {
+  const get = id => document.getElementById(id);
+  const standalone = Boolean(get("party-login-window"));
   const dialog = get("party-dialog");
   const dock = get("party-dock");
   const partyButton = get("watch-party");
@@ -65,7 +67,7 @@
       document.head.append(library);
     });
     await googleScript;
-    if (!dialog.open || auth.hidden) return;
+    if ((!standalone && !dialog.open) || auth.hidden) return;
     googleButton.hidden = false;
     googleButton.replaceChildren();
     google.accounts.id.initialize({
@@ -116,14 +118,71 @@
 
   function account(name) {
     user = name;
-    loginPanel.hidden = !desktop || !!name;
     auth.hidden = desktop || !!name;
-    join.hidden = !name || !!pairId;
     approval.hidden = !name || !pairId;
     if (pairId) get("approve-code").textContent = pairId.slice(0, 6).toUpperCase();
     get("party-title").textContent = pairId ? (name ? "Autorizar este dispositivo" : "Entrar no Brisa Play") : "Assistir em grupo";
+    if (standalone) {
+      if (name) googleButton.hidden = true;
+      return;
+    }
+    loginPanel.hidden = !desktop || !!name;
+    join.hidden = !name || !!pairId;
     get("party-name").textContent = name ?? "";
     join.querySelector('[value="create"]').textContent = currentShare() ? "Criar sala com este vídeo" : "Criar sala";
+  }
+
+  async function loadWebAccount() {
+    try {
+      account((await api("session")).username);
+      if (!user) showGoogle();
+    } catch { message("O servidor está indisponível. Tente novamente.", true); }
+  }
+
+  get("approve-player").addEventListener("click", async event => {
+    if (!pairId || desktop) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await api("approve", { id: pairId });
+      if (standalone) {
+        history.replaceState(null, "", "/brisa-play/login/");
+        approval.hidden = true;
+        get("party-title").textContent = "Dispositivo autorizado";
+      }
+      message("Autorização concluída. Volte para o Brisa Play.");
+      if (systemLogin) location.href = "brisa-auth://complete";
+    } catch (error) {
+      button.disabled = false;
+      message(error.message, true);
+    }
+  });
+
+  auth.addEventListener("submit", async event => {
+    event.preventDefault();
+    const password = get("party-password");
+    const result = api(event.submitter?.value === "register" ? "register" : "login", {
+      [firebase ? "email" : "username"]: userInput.value, password: password.value,
+    });
+    password.value = "";
+    try {
+      const signIn = await result;
+      if (signIn.notice) { message(signIn.notice); return; }
+      account(signIn.username);
+      message("");
+    } catch (error) { message(error.message, true); }
+  });
+
+  get("reset-password").addEventListener("click", async () => {
+    if (!firebase || !userInput.reportValidity()) return;
+    try { message((await api("reset", { email: userInput.value })).notice); }
+    catch (error) { message(error.message, true); }
+  });
+
+  if (standalone) {
+    if (pairId) void loadWebAccount();
+    else message("Abra o vídeo no Brisa Play e clique em Sala para iniciar o login.");
+    return;
   }
 
   function showDock(visible) {
@@ -163,10 +222,7 @@
       await connectAccount(launchLogin);
       return;
     }
-    try {
-      account((await api("session")).username);
-      if (!user) showGoogle();
-    } catch { message("O servidor está indisponível. Tente novamente.", true); }
+    await loadWebAccount();
   }
   partyButton.addEventListener("click", () => {
     if (room) {
@@ -333,34 +389,6 @@
     }
   }
 
-  get("approve-player").addEventListener("click", async event => {
-    if (!pairId || desktop) return;
-    const button = event.currentTarget;
-    button.disabled = true;
-    try {
-      await api("approve", { id: pairId });
-      message("Autorização concluída. Volte para a aba Brisa Play.");
-      if (systemLogin) location.href = "brisa-auth://complete";
-    } catch (error) {
-      button.disabled = false;
-      message(error.message, true);
-    }
-  });
-
-  auth.addEventListener("submit", async event => {
-    event.preventDefault();
-    const password = get("party-password");
-    const result = api(event.submitter?.value === "register" ? "register" : "login", {
-      [firebase ? "email" : "username"]: userInput.value, password: password.value,
-    });
-    password.value = "";
-    try {
-      const signIn = await result;
-      if (signIn.notice) { message(signIn.notice); return; }
-      account(signIn.username);
-      message("");
-    } catch (error) { message(error.message, true); }
-  });
   async function logout() {
     if (desktop) {
       void api("logout", {}).catch(() => {});
@@ -392,11 +420,6 @@
     } else if (!room) {
       try { credential = sessionCredential(JSON.parse(event.newValue)); } catch {}
     }
-  });
-  get("reset-password").addEventListener("click", async () => {
-    if (!firebase || !userInput.reportValidity()) return;
-    try { message((await api("reset", { email: userInput.value })).notice); }
-    catch (error) { message(error.message, true); }
   });
   join.addEventListener("submit", async event => {
     event.preventDefault();

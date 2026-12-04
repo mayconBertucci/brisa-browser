@@ -36,6 +36,8 @@ let authInFlight = 0;
 
 const assets = new Map([
   ["/brisa-play/", ["src/player.html", "text/html"]],
+  ["/brisa-play/login/", ["party/login.html", "text/html"]],
+  ["/party-entry.js", ["party/entry.js", "text/javascript"]],
   ["/center.css", ["src/center.css", "text/css"]],
   ["/player.css", ["src/player.css", "text/css"]],
   ["/play-icon.png", ["src/play-icon.png", "image/png"]],
@@ -47,7 +49,8 @@ const assets = new Map([
   let data = readFileSync(new URL("../" + file, import.meta.url));
   if (mime === "text/html") {
     const mode = firebaseEnabled ? 'firebase' : 'local';
-    data = Buffer.from(data.toString().replace('<head>', `<head>\n  <meta name="brisa-party" content="${mode}">`));
+    const entry = path === "/brisa-play/" ? '\n  <script src="/party-entry.js"></script>' : "";
+    data = Buffer.from(data.toString().replace('<head>', `<head>\n  <meta name="brisa-party" content="${mode}">${entry}`));
   }
   return [path, { data, mime }];
 }));
@@ -391,7 +394,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
         const contentType = file.mime.startsWith("image/") ? file.mime : file.mime + "; charset=utf-8";
         const assetHeaders = { ...headers, "Content-Type": contentType };
         let data = file.data;
-        if (path === "/brisa-play/" && googleId) {
+        if (file.mime === "text/html" && googleId) {
           // GIS applies the loader's nonce to the style element it creates.
           const nonce = token(16);
           data = data.toString().replace('<meta name="brisa-party" content="firebase">', `<meta name="brisa-party" content="firebase" nonce="${nonce}">`);

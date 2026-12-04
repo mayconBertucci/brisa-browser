@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entrar no Brisa Play</title>
+  <link rel="icon" href="/play-icon.png" type="image/png">
+  <link rel="stylesheet" href="/center.css">
+  <link rel="stylesheet" href="/player.css">
+  <script defer src="/party.js"></script>
+</head>
+<body class="party-login-page">
+  <main id="party-login-window">
+    <h1 id="party-title">Entrar no Brisa Play</h1>
+    <div id="google-signin" hidden></div>
+    <form id="party-auth" hidden>
+      <label for="party-user"><span id="party-user-label">Nome de usuário</span> <input id="party-user" required minlength="3" maxlength="24" autocomplete="username" pattern="[A-Za-z0-9_]{3,24}"></label>
+      <label for="party-password">Senha <input id="party-password" type="password" required minlength="12" maxlength="128" autocomplete="current-password"></label>
+      <div class="room-actions">
+        <button type="submit" value="login" class="primary">Entrar</button>
+        <button type="submit" value="register">Criar conta</button>
+        <button type="button" id="reset-password" hidden>Redefinir senha</button>
+      </div>
+      <small id="party-password-help">Use 3 a 24 letras sem acento, números ou “_” e uma senha de pelo menos 12 caracteres.</small>
+    </form>
+    <section id="party-approval" hidden>
+      <p>Confira se o Brisa Play mostra o mesmo código antes de permitir o acesso.</p>
+      <p>Código <strong id="approve-code"></strong></p>
+      <button type="button" class="primary" id="approve-player">Autorizar Brisa Play</button>
+    </section>
+    <p id="party-status" role="status"></p>
+  </main>
+</body>
+</html>
