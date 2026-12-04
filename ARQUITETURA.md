@@ -1,0 +1,71 @@
+# Arquitetura do Brisa
+
+Este documento descreve o código da versão 1.0.11. O navegador roda no computador, as salas usam um serviço HTTPS e o site de downloads é estático.
+
+```mermaid
+flowchart LR
+    win["Windows · Rust, Win32 e WebView2"]
+    mac["macOS · Swift, AppKit e WebKit"]
+    play["Brisa Play · HTML, CSS e JavaScript"]
+    media["Emissores de vídeo e listas M3U"]
+    authWeb["Navegador padrão · autorização da conta"]
+    party["Render Free · API de salas em Node.js"]
+    firebase["Firebase Spark · Authentication"]
+    google["Google Identity Services"]
+    second["Outro participante"]
+    pages["GitHub Pages · site de downloads"]
+    releases["GitHub Releases · EXE, DMG e SHA-256"]
+
+    win --> play
+    mac --> play
+    play -->|"Mídia e listas por HTTPS"| media
+    play -->|"Abre a autorização"| authWeb
+    authWeb -->|"Login e aprovação do código"| party
+    authWeb -->|"Conta Google"| google
+    party -->|"Verifica identidade"| firebase
+    play <-->|"Estado, chat e sinalização"| party
+    second <-->|"Estado, chat e sinalização"| party
+    play <-->|"Voz WebRTC"| second
+    pages --> releases
+```
+
+## Navegador no computador
+
+| Componente | Onde está | Responsabilidade |
+| --- | --- | --- |
+| Windows | [src/main.rs](src/main.rs), [src/browser.rs](src/browser.rs) e [vendor/windows-webview](vendor/windows-webview) | Janela e abas em Win32. O WebView2 renderiza páginas e administra os dados web do perfil. O navegador trata a navegação, os downloads e a integração com as páginas internas. |
+| macOS | [macos/main.swift](macos/main.swift) e [macos/Browser.swift](macos/Browser.swift) | Janela e menus em AppKit, abas em WKWebView e armazenamento temporário nas janelas privadas. O empacotamento usa os mesmos arquivos do Brisa Play que a versão Windows. |
+| Proteção | [src/protection.rs](src/protection.rs), [src/site_permissions.rs](src/site_permissions.rs) e [macos/filter-rules.rs](macos/filter-rules.rs) | EasyList e EasyPrivacy alimentam o filtro Rust no Windows e a lista de regras de conteúdo no WebKit. O Windows também verifica navegação, pop-ups, HTTPS e destinos de rede local. Veja a [revisão de segurança](SEGURANCA.md) e o [inventário de paridade](PARIDADE.md) para a cobertura de cada versão. |
+| Perfil Windows | [src/profile.rs](src/profile.rs) e [src/instance.rs](src/instance.rs) | Preferências, favoritos e histórico ficam no perfil local. O bloqueio do perfil coordena a abertura concorrente. Cookies e outros dados web ficam no armazenamento do WebView2. |
+| Tradução | [src/translate-document.js](src/translate-document.js), [src/translation.rs](src/translation.rs) e [macos/Translation.swift](macos/Translation.swift) | A página fornece trechos de texto ao tradutor local em Node.js com Bergamot. O host devolve o texto traduzido para a mesma aba e o indicador informa o andamento. Os modelos são baixados sob demanda e verificados pelo hash. |
+
+O Windows serve os arquivos empacotados do player em `https://brisa.invalid`. O macOS usa o esquema interno `brisa-local://player`. O controle de tela cheia pode acionar a janela nativa, mantendo os controles e a sala junto do vídeo.
+
+## Brisa Play
+
+[player.html](src/player.html), [player.css](src/player.css) e [player.js](src/player.js) implementam o catálogo, a biblioteca e os controles de vídeo. [player.rs](src/player.rs) expõe os arquivos internos no Windows e [Browser.swift](macos/Browser.swift) os serve no macOS.
+
+- [player-catalog.json](src/player-catalog.json) descreve canais oficiais, obras com licença aberta e atalhos dos serviços com conta, DRM ou regras regionais. Os títulos reproduzíveis usam a fonte original.
+- O player carrega mídia diretamente do emissor ou abre arquivos escolhidos no computador. HLS usa o suporte nativo quando disponível ou a cópia empacotada de [hls.js](vendor/hls.js). A fonte determina as resoluções, faixas de áudio e legendas disponíveis.
+- A importação busca listas M3U por HTTPS sem enviar credenciais do player. A biblioteca filtra as entradas elegíveis, limita a importação a 16 MiB por lista e suporta até 20.000 fontes. Listas e histórico de reprodução ficam no armazenamento local do player. A retomada vale para conteúdo sob demanda.
+
+## Salas e login
+
+1. [src/party.js](src/party.js) inicia o pareamento com a API de salas e abre a autorização no navegador padrão. A pessoa confere o código nas duas janelas. A autorização expira em cinco minutos e o player resgata o acesso temporário com uma prova de uso único.
+2. [party/firebase.mjs](party/firebase.mjs) usa o Firebase Authentication para cadastro por e-mail, confirmação e recuperação de senha. No login Google, o serviço verifica o destinatário e o nonce do login e envia o token ao Firebase para verificação. O serviço de salas só emite uma sessão para uma conta com e-mail verificado.
+3. [party/server.mjs](party/server.mjs) mantém a sessão web em cookie restrito e o acesso do aplicativo em token temporário. A API separa as origens web e desktop, limita as requisições e verifica a participação antes de aceitar ações da sala.
+4. Cada sala aceita até seis pessoas. O servidor guarda o estado de reprodução e até 60 mensagens em memória. Os players consultam esse estado, sincronizam reprodução, pausa e saltos compatíveis e baixam o vídeo diretamente do emissor.
+5. A API encaminha a sinalização de voz. O áudio segue por WebRTC entre os participantes que ativarem a escuta. O microfone depende da ação explícita de cada pessoa. O STUN auxilia a conexão direta. Algumas redes exigem um relay TURN para a voz funcionar.
+
+As contas ficam no Firebase Spark. O [manifesto do Render](render.yaml) define o serviço Free e carrega os identificadores públicos do Firebase e do Google pelo painel. O aplicativo usa [brisa-play.onrender.com](https://brisa-play.onrender.com/brisa-play/) por padrão e mantém a opção de conectar a outro servidor. A suspensão ou reinicialização da instância encerra sessões e salas temporárias. Dados locais de reprodução ficam no dispositivo. O modo de desenvolvimento usa SQLite para testar contas e salas em loopback. Veja as [instruções de configuração e teste](party/README.md).
+
+## Compilação e distribuição
+
+| Etapa | Onde está | Resultado |
+| --- | --- | --- |
+| Windows | [build.ps1](build.ps1), [package.ps1](package.ps1) e [workflow Windows](.github/workflows/windows-installer.yml) | Compilação Rust e instalador x64 em Inno Setup. |
+| macOS | [macos/package.sh](macos/package.sh) e [workflow macOS](.github/workflows/macos-installer.yml) | Aplicativo universal para Intel e Apple Silicon, verificação de abertura e imagem DMG. |
+| Releases | [GitHub Releases](https://github.com/mayconBertucci/brisa-browser/releases) | Instaladores versionados, nomes fixos `Brisa-Windows-x64.exe` e `Brisa-macOS.dmg` e arquivo `SHA256SUMS.txt`. |
+| Site | [docs/index.html](docs/index.html), [docs/en.html](docs/en.html) e [docs/es.html](docs/es.html) | GitHub Pages apresenta a escolha de sistema e aponta para os anexos da release. |
+
+O serviço de salas tem deploy separado do site e dos instaladores. O teste de uma publicação inclui abrir `/health`, autenticar por e-mail e Google, parear o player e usar duas contas para conferir convite, reprodução, chat e voz. Os instaladores devem corresponder à tag publicada, com o SHA-256 dos arquivos conferido antes de atualizar os links públicos.

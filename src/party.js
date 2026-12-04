@@ -5,6 +5,8 @@
   const service = document.querySelector('meta[name="brisa-party"]');
   const desktop = !service;
   const remoteAccess = get("party-server");
+  const serverInput = get("party-url");
+  const officialServer = "https://brisa-play.onrender.com";
   const serverLink = get("open-party-server");
   const codeLabel = get("pairing-code");
   const approval = get("party-approval");
@@ -14,7 +16,10 @@
   let desktopToken = "";
   let pairing = null;
   let attempt = 0;
-  try { get("party-url").value = localStorage.getItem("brisa-play-party-service") ?? ""; } catch {}
+  if (desktop) {
+    serverInput.value = officialServer;
+    try { serverInput.value = localStorage.getItem("brisa-play-party-service") ?? officialServer; } catch {}
+  }
   const auth = get("party-auth");
   const join = get("party-join");
   const acceptVideo = get("accept-video");
@@ -89,10 +94,11 @@
     const url = desktop ? desktopService + "/api/desktop/" + route : "/api/" + route;
     const headers = { "Content-Type": "application/json" };
     if (desktop && desktopToken) headers.Authorization = "Bearer " + desktopToken;
+    const timeout = desktop && route === "pair" && desktopService === officialServer ? 65_000 : 8_000;
     const response = await fetch(url, {
       method: post ? "POST" : "GET",
       ...(post ? { headers, body: JSON.stringify(data ?? {}) } : {}),
-      credentials: desktop ? "omit" : "same-origin", redirect: "error", signal: AbortSignal.timeout(8000),
+      credentials: desktop ? "omit" : "same-origin", redirect: "error", signal: AbortSignal.timeout(timeout),
     });
     const result = await response.json();
     if (!response.ok) {
@@ -145,16 +151,21 @@
     serverLink.hidden = true;
     codeLabel.hidden = true;
   }
-  get("party-url").addEventListener("input", resetPair);
+  serverInput.addEventListener("input", () => {
+    resetPair();
+    message("");
+  });
   remoteAccess.addEventListener("submit", async event => {
     event.preventDefault();
     resetPair();
     const current = attempt;
-    const url = makeSource(get("party-url").value.trim());
+    const url = makeSource(serverInput.value.trim());
     if (!url || url.search) { message("Informe o endereço HTTPS do servidor de salas.", true); return; }
     desktopService = url.origin;
     try {
-      message("Conectando ao servidor…");
+      message(desktopService === officialServer
+        ? "Conectando ao servidor… A primeira conexão pode demorar enquanto o serviço inicia."
+        : "Conectando ao servidor…");
       const data = await api("pair", {});
       if (current !== attempt) return;
       if (!/^[0-9a-f]{32}$/u.test(data.id) || !/^[0-9a-f]{64}$/u.test(data.secret)) throw new Error("Servidor de salas incompatível.");
@@ -169,7 +180,10 @@
       serverLink.focus();
       try { localStorage.setItem("brisa-play-party-service", desktopService); } catch {}
     } catch (error) {
-      if (current === attempt) message(error instanceof TypeError ? "Não foi possível conectar ao servidor HTTPS de salas." : error.message, true);
+      if (current !== attempt) return;
+      if (error.name === "TimeoutError") message("O servidor demorou para responder. Tente conectar novamente.", true);
+      else if (error instanceof TypeError) message("Não foi possível conectar ao servidor HTTPS de salas.", true);
+      else message(error.message, true);
     }
   });
 

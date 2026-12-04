@@ -16,6 +16,8 @@ Abra `http://localhost:8787/brisa-play/` em dois perfis de navegador e cadastre 
 
 ## Hospedagem gratuita
 
+O endereço oficial é [brisa-play.onrender.com](https://brisa-play.onrender.com/brisa-play/). O aplicativo preenche esse servidor ao abrir **Sala** pela primeira vez e permite trocar o endereço para uma instalação própria.
+
 A configuração [render.yaml](../render.yaml) define um serviço **Free** no Render. As contas ficam no **Firebase Authentication**, no plano **Spark**. O Brisa recebe a sessão após a autenticação e guarda o identificador do perfil, o apelido escolhido para a sala e o cookie de sessão. O Firebase cuida da senha, da verificação e da recuperação por e-mail. As salas são temporárias. Se a instância gratuita do Render suspender ou reiniciar, os participantes criam outra sala e entram novamente. [Render Free](https://render.com/docs/free) · [Firebase Spark](https://firebase.google.com/pricing)
 
 1. Crie um projeto no [Firebase Console](https://console.firebase.google.com/) no plano Spark. Em **Authentication**, habilite **E-mail/senha** e **Google**. Registre um app Web para obter a chave Web do Firebase e confira o ID do cliente OAuth Web na configuração do provedor Google.

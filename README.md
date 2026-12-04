@@ -2,6 +2,8 @@
 
 O Brisa é um navegador gratuito para Windows e macOS. A versão Windows usa Rust e Microsoft Edge WebView2. A versão Mac usa Swift, AppKit e WebKit.
 
+[Arquitetura do navegador, do Brisa Play e do deploy](ARQUITETURA.md)
+
 ## Baixar e instalar
 
 1. Baixe o [instalador mais recente do Brisa para Windows](https://github.com/mayconBertucci/brisa-browser/releases/latest/download/Brisa-Windows-x64.exe).
