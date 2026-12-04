@@ -35,7 +35,7 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 #supported { grid-column: 1 / -1; color: var(--muted) }
 #input-status,#room-status,#party-status { color: var(--muted); margin: .55rem 0 }
 #input-status[data-error=true],#playback-status[data-error=true],#room-status[data-error=true],#party-status[data-error=true] { color: var(--danger) }
-.watch-layout:has(> :is(.screen,.room-panel):not([hidden])) { display: grid; gap: 1rem; align-items: start; margin-top: 1.25rem }
+.watch-layout:where(:has(> :is(.screen,.room-panel):not([hidden]))) { display: grid; gap: 1rem; align-items: start; margin-top: 1.25rem }
 .watch-layout:has(.screen:not([hidden])):has(.room-panel:not([hidden])) { grid-template-columns: minmax(0,1fr) minmax(16rem,23rem) }
 .screen,.room-panel { background: var(--surface); border: 1px solid var(--border); border-radius: .9rem; min-width: 0 }
 .screen { overflow: hidden }
@@ -154,10 +154,10 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 .list-pages { margin-block: .9rem 1.1rem; color: var(--muted) }
 .list-pages span { min-width: 6rem; text-align: center }
 .watch-layout:is(:fullscreen,.native-fullscreen) {
-  width: 100%; height: 100%; margin: 0; gap: 0; background: #080d0e; align-items: stretch;
+  display: grid; width: 100%; height: 100%; margin: 0; gap: 0; background: #080d0e; align-items: stretch;
   grid-template-rows: minmax(0,1fr);
 }
-.watch-layout:is(:fullscreen,.native-fullscreen) .screen { display: grid; grid-template-rows: minmax(0,1fr) auto; border: 0; border-radius: 0 }
+.watch-layout:is(:fullscreen,.native-fullscreen) .screen { display: grid; grid-template-rows: minmax(0,1fr) auto; align-self: stretch; min-height: 0; border: 0; border-radius: 0 }
 .watch-layout:is(:fullscreen,.native-fullscreen) .picture { aspect-ratio: auto; max-height: none; min-height: 0 }
 .watch-layout:is(:fullscreen,.native-fullscreen) .playback { padding: .5rem .85rem; background: #131f20 }
 .watch-layout:is(:fullscreen,.native-fullscreen) .room-panel { display: flex; flex-direction: column; border-radius: 0; overflow: auto }
