@@ -45,22 +45,9 @@
     <div class="watch-layout" id="watch-layout">
       <section id="screen" class="screen" aria-label="Reprodutor" hidden>
         <div class="picture">
-          <video id="video" controls playsinline preload="none" crossorigin="anonymous" controlslist="nodownload nofullscreen" aria-label="Vídeo" hidden></video>
-          <button type="button" class="fullscreen-toggle" id="fullscreen" aria-label="Tela cheia" title="Tela cheia" aria-pressed="false">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-              <path class="fullscreen-enter" d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>
-              <path class="fullscreen-exit" d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/>
-            </svg>
-          </button>
-        </div>
-        <div class="playback">
-          <div class="playback-text">
-            <h2 id="playing-title">Pronto para reproduzir</h2>
-            <p id="playback-status" role="status"></p>
-            <small id="playing-credit" class="subtle" hidden></small>
-          </div>
-          <div class="playback-actions">
-            <div class="media-actions" role="group" aria-label="Controles do player">
+          <video id="video" controls playsinline preload="none" crossorigin="anonymous" controlslist="nodownload" aria-label="Vídeo" tabindex="0" hidden></video>
+          <div class="playback-actions" id="video-actions" role="group" aria-label="Controles do Brisa Play">
+            <div class="media-actions">
               <button type="button" id="skip-back" aria-label="Voltar 10 segundos" title="Voltar 10 segundos">−10 s</button>
               <button type="button" id="skip-forward" aria-label="Avançar 10 segundos" title="Avançar 10 segundos">+10 s</button>
               <button type="button" id="watch-party">Sala</button>
@@ -80,6 +67,19 @@
             <button type="button" id="open-subtitles" hidden>Abrir legenda</button>
             <button type="button" id="retry" hidden>Tentar novamente</button>
             <button type="button" id="stop" hidden>Parar</button>
+            <button type="button" class="fullscreen-toggle" id="fullscreen" aria-label="Tela cheia" title="Tela cheia" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path class="fullscreen-enter" d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>
+                <path class="fullscreen-exit" d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="playback">
+          <div class="playback-text">
+            <h2 id="playing-title">Pronto para reproduzir</h2>
+            <p id="playback-status" role="status"></p>
+            <small id="playing-credit" class="subtle" hidden></small>
           </div>
         </div>
       </section>
@@ -188,6 +188,7 @@
             <option>TV</option><option>Esportes</option><option>Filmes e séries</option><option>Documentários</option><option>Programação pública</option>
           </select>
         </label>
+        <button type="button" id="group-by-theme" aria-pressed="false">Por temas</button>
       </div>
       <p class="visually-hidden" id="catalog-results" role="status"></p>
       <div id="resume-shelf" hidden></div>
@@ -196,11 +197,7 @@
         <button type="button" id="remove-list">Remover lista</button>
       </div>
       <div id="items"></div>
-      <nav class="list-pages" id="list-pages" aria-label="Páginas da biblioteca" hidden>
-        <button type="button" id="prev-page">Página anterior</button>
-        <span id="page-label"></span>
-        <button type="button" id="next-page">Próxima página</button>
-      </nav>
+      <button type="button" id="more-items" hidden>Carregar mais</button>
       <p id="empty-list">Carregando catálogo…</p>
     </section>
   </main>

@@ -39,19 +39,40 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 .watch-layout:has(.screen:not([hidden])):has(.room-panel:not([hidden])) { grid-template-columns: minmax(0,1fr) minmax(16rem,23rem) }
 .screen,.room-panel { background: var(--surface); border: 1px solid var(--border); border-radius: .9rem; min-width: 0 }
 .screen { overflow: hidden }
-.picture { position: relative; aspect-ratio: 16 / 9; max-height: 65vh; background: #000 }
+.picture { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 65vh; background: #000 }
 .picture video { position: absolute; inset: 0; width: 100%; height: 100% }
-.picture video::-webkit-media-controls-fullscreen-button { display: none }
+.watch-layout:has(.room-panel:not([hidden])) video::-webkit-media-controls-fullscreen-button,
+.watch-layout:is(.wrapper-fullscreen-only,.native-fullscreen) video::-webkit-media-controls-fullscreen-button { display: none }
 .fullscreen-toggle {
-  position: absolute; inset-block-start: .75rem; inset-inline-end: .75rem;
-  display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0;
+  display: none; place-items: center; width: 2.5rem; height: 2.5rem; margin-inline-start: auto; padding: 0;
   background: #132623; border-color: #7ba491; color: var(--text);
 }
+.watch-layout:is(:fullscreen,.native-fullscreen) .fullscreen-toggle,
+.watch-layout:has(.room-panel:not([hidden])) .fullscreen-toggle,
+.watch-layout.wrapper-fullscreen-only .fullscreen-toggle { display: grid }
 .fullscreen-toggle:hover { background: #28443a }
 .fullscreen-toggle svg { width: 1.2rem; height: 1.2rem }
 .fullscreen-toggle[aria-pressed="false"] .fullscreen-exit,
 .fullscreen-toggle[aria-pressed="true"] .fullscreen-enter { display: none }
-.playback { display: flex; justify-content: space-between; align-items: center; gap: .65rem; flex-wrap: wrap; padding: .85rem 1rem }
+.playback { padding: .85rem 1rem }
+.picture .playback-actions {
+  position: absolute; inset: auto .65rem .65rem; margin: 0; width: auto; max-width: none;
+  justify-content: flex-start; padding: .45rem .6rem; z-index: 1;
+  background: #131f20f2; color: var(--text); border: 1px solid var(--border); border-radius: .65rem;
+}
+.picture:has(video[controls]) .playback-actions { inset-block-end: 4.75rem }
+@media (hover: hover) {
+  .picture:not([data-controls-visible]) .playback-actions:not(:has(:focus-visible)) { opacity: 0; pointer-events: none }
+  .watch-layout:is(:fullscreen,.native-fullscreen) .picture:not([data-controls-visible]) video:not(:focus-visible)::-webkit-media-controls-panel { opacity: 0 !important }
+}
+.picture:is([data-controls-visible],:has(.playback-actions :focus-visible)) video::-webkit-media-text-track-container {
+  transform: translateY(calc(0px - var(--video-actions-height, 3.5rem) - .4rem));
+}
+@media (hover: none) {
+  .picture video::-webkit-media-text-track-container {
+    transform: translateY(calc(0px - var(--video-actions-height, 3.5rem) - .4rem));
+  }
+}
 .playback-text { min-width: 0 }
 .playback h2 { margin: 0; overflow-wrap: anywhere }
 #playback-status { margin: .25rem 0 0; color: var(--muted); font-size: .92rem }
@@ -77,7 +98,7 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 .library-views,.library-filters { display: flex; gap: .22rem; flex-wrap: wrap; padding: .2rem; background: var(--field); border-radius: .7rem }
 .library-filters button,.library-views button { border-color: transparent; background: transparent; white-space: nowrap; padding: .46rem .7rem }
 .library-filters button:hover,.library-views button:hover { background: var(--over) }
-.library-filters button[aria-pressed=true],.library-views button[aria-pressed=true] {
+.library-filters button[aria-pressed=true],.library-views button[aria-pressed=true],#group-by-theme[aria-pressed=true] {
   background: var(--selected); color: var(--mint); font-weight: 650;
 }
 .library-search { flex: 0 1 24rem; max-width: 100% }
@@ -104,17 +125,22 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 .featured-actions button:where(:not(.primary)):hover { background: #213d33 }
 .filter-bar { margin: 1rem 0 }
 .filter-bar select { max-width: 100%; font-size: .92rem; padding-block: .48rem }
+.filter-bar > button { font-size: .92rem; padding-block: .48rem }
 .shelf { margin: 1.5rem 0 1rem; min-width: 0 }
 .shelf header { margin-bottom: .55rem }
 .shelf h2 { margin: 0; font-size: 1.22rem }
 .shelf-controls { display: flex; gap: .35rem }
 .shelf-controls button { min-width: 2.35rem; padding: .25rem .5rem; color: var(--muted) }
+.shelf-track,.shelf-grid {
+  display: grid; list-style: none; gap: .75rem; margin: 0; padding: .32rem .2rem .75rem;
+}
+.shelf-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,12.5rem),1fr)) }
 .shelf-track {
-  list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: clamp(12.5rem,20vw,17rem);
-  gap: .75rem; margin: 0; padding: .32rem .2rem .75rem; overflow-x: auto;
+  grid-auto-flow: column; grid-auto-columns: clamp(12.5rem,20vw,17rem); overflow-x: auto;
   scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #4a665e var(--field);
 }
-.shelf-track li { scroll-snap-align: start; min-width: 0; position: relative }
+.shelf-track li,.shelf-grid li { min-width: 0; position: relative }
+.shelf-track li { scroll-snap-align: start }
 .catalog-entry {
   display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0;
   overflow: hidden; text-align: left; padding: 0; border: 1px solid var(--border);
@@ -141,7 +167,7 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 .card-copy strong { overflow-wrap: anywhere }
 .card-copy small { color: var(--muted); line-height: 1.32 }
 .card-action { font-size: .77rem; color: var(--mint); margin-top: .19rem }
-.shelf-track [data-remove] { position: absolute; top: .5rem; right: .5rem; z-index: 1; padding: .08rem .43rem; background: #13201f }
+:is(.shelf-track,.shelf-grid) [data-remove] { position: absolute; top: .5rem; right: .5rem; z-index: 1; padding: .08rem .43rem; background: #13201f }
 #empty-list { padding: .8rem 0; color: var(--muted) }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 @media (max-width: 850px) {
@@ -159,18 +185,21 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 
 #google-signin { margin-top: .9rem }
 
-.media-actions,.source-tools,.list-pages { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem }
+.media-actions,.source-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem }
 .media-actions button { padding: .35rem .58rem }
 #watch-party { white-space: nowrap }
-.list-pages { margin-block: .9rem 1.1rem; color: var(--muted) }
-.list-pages span { min-width: 6rem; text-align: center }
+#more-items:not([hidden]) { display: block; margin: .9rem auto 1.1rem }
 .watch-layout:is(:fullscreen,.native-fullscreen) {
   display: grid; width: 100%; height: 100%; margin: 0; gap: 0; background: #080d0e; align-items: stretch;
   grid-template-rows: minmax(0,1fr);
 }
-.watch-layout:is(:fullscreen,.native-fullscreen) .screen { display: grid; grid-template-rows: minmax(0,1fr) auto; align-self: stretch; min-height: 0; border: 0; border-radius: 0 }
+.watch-layout:is(:fullscreen,.native-fullscreen) .screen { position: relative; display: grid; grid-template-rows: minmax(0,1fr); align-self: stretch; min-height: 0; border: 0; border-radius: 0 }
 .watch-layout:is(:fullscreen,.native-fullscreen) .picture { aspect-ratio: auto; max-height: none; min-height: 0 }
-.watch-layout:is(:fullscreen,.native-fullscreen) .playback { padding: .5rem .85rem; background: #131f20 }
+.watch-layout:is(:fullscreen,.native-fullscreen) .playback:not(:has([data-error="true"])) { display: none }
+.watch-layout:is(:fullscreen,.native-fullscreen) .playback {
+  position: absolute; inset: .65rem auto auto .65rem; max-width: 75%; padding: .5rem .85rem;
+  background: #131f20; border-radius: .5rem; pointer-events: none;
+}
 .watch-layout:is(:fullscreen,.native-fullscreen) .room-panel { display: flex; flex-direction: column; border-radius: 0; overflow: auto }
 .watch-layout:is(:fullscreen,.native-fullscreen) .room-chat { flex: 1 1 9rem; min-height: 6rem }
 @media (max-width: 850px) {

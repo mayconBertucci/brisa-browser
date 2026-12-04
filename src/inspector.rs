@@ -326,6 +326,7 @@ impl Panel {
             window.attach(self.host.hwnd())?;
         }
         self.detached = None;
+        self.area.set(None);
         self.dock = true;
         Ok(())
     }
@@ -362,11 +363,14 @@ impl Panel {
         }
         if let Some((left, top, width, height)) = bounds {
             self.host.position(left, top, width, height)?;
+            // The async resize must reach Chromium with a visible parent.
+            self.host.show(true)?;
             if let Some(window) = &self.target {
                 resize_content(window.hwnd, width, height)?;
             }
+        } else {
+            self.host.show(false)?;
         }
-        self.host.show(bounds.is_some())?;
         self.area.set(bounds);
         Ok(())
     }

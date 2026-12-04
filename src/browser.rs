@@ -1218,11 +1218,15 @@ impl Browser {
         if tab.id != id || tab.center != Some(CenterPage::Player) {
             return Ok(());
         }
-        let fullscreen = tab.web.contains_fullscreen_element();
-        self.set_media_fullscreen(id, fullscreen, false)
+        if tab.web.contains_fullscreen_element() {
+            // The native video button initiates fullscreen. Keep the whole
+            // player interactive by transferring fullscreen to the Brisa window.
+            self.set_media_fullscreen(id, true)?;
+        }
+        Ok(())
     }
 
-    fn set_media_fullscreen(&mut self, id: usize, fullscreen: bool, custom: bool) -> AppResult<()> {
+    fn set_media_fullscreen(&mut self, id: usize, fullscreen: bool) -> AppResult<()> {
         if !self
             .current()
             .is_ok_and(|tab| tab.id == id && tab.center == Some(CenterPage::Player))
@@ -1237,10 +1241,10 @@ impl Browser {
             ));
             let tab = self.current()?;
             tab.host.show(true)?;
-            if custom {
-                tab.web
-                    .execute_script("globalThis.brisaSetPlayerFullscreen?.(true)", |_| {})?;
-            }
+            tab.web.execute_script(
+                "globalThis.brisaSetPlayerFullscreen?.(true); if (document.fullscreenElement) void document.exitFullscreen()",
+                |_| {},
+            )?;
         } else if !fullscreen {
             self.leave_media_fullscreen(false);
         }
@@ -3309,7 +3313,7 @@ impl Browser {
             }
             Some(Pending::Center { tab, message }) => self.center_command(tab, message)?,
             Some(Pending::PlayerFullscreen { tab, enabled }) => {
-                self.set_media_fullscreen(tab, enabled, true)?
+                self.set_media_fullscreen(tab, enabled)?
             }
             Some(Pending::PlayerMicrophone {
                 tab,

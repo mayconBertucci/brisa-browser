@@ -270,6 +270,7 @@
       room = { code: result.code, peer: result.self, cursor: 0, accepted: "", revision: 0 };
       dialog.close();
       get("room-panel").hidden = false;
+      syncNativeFullscreenControl(true);
       get("room-code").textContent = result.code.slice(0, 6);
       get("room-chat").replaceChildren();
       updateRoom(result);
@@ -333,6 +334,7 @@
     releaseControls();
     acceptVideo.hidden = true;
     get("room-panel").hidden = true;
+    syncNativeFullscreenControl(false);
     get("room-status").textContent = "";
   }
 

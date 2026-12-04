@@ -24,16 +24,19 @@ const libraryTabs = [...document.querySelectorAll(".library-views [data-library]
 const region = get("region");
 const genre = get("genre");
 const playlistFilter = get("playlist-filter");
+const themeToggle = get("group-by-theme");
+const moreItems = get("more-items");
 const playlists = new Map();
 const PLAYLISTS_KEY = "brisa-play-playlists-v1";
-let listPage = 0;
 let activeImport = null;
 let featured = null;
 let catalogLoaded = false;
 
 const LIST_BYTES = 16 * 1024 * 1024;
 const SOURCE_LIMIT = 20_000;
-const PAGE_SIZE = 84;
+const LIST_BATCH_SIZE = 84;
+let listLimit = LIST_BATCH_SIZE;
+let listFeed = null;
 const PLAYLIST_LIMIT = 24;
 const RETRY_DELAY = [1500, 3500, 7000];
 const sources = new Map();
@@ -230,18 +233,18 @@ function status(message, error = false) {
 }
 
 function setMode(mode) {
-  listPage = 0;
   filterMode = mode;
   if (mode !== "all") contentType.value = mode;
   tabs.forEach(tab => tab.setAttribute("aria-pressed", String(tab.dataset.mode === mode)));
-  renderList();
+  renderList(true);
 }
 
 function showLibrary(view) {
-  if (libraryView !== view) { search.value = ""; listPage = 0; }
+  const changed = libraryView !== view;
+  if (changed) search.value = "";
   libraryView = view;
   libraryTabs.forEach(tab => tab.setAttribute("aria-pressed", String(tab.dataset.library === view)));
-  renderList();
+  renderList(changed);
 }
 
 function addEntries(entries) {
@@ -262,17 +265,6 @@ function makeButton(label) {
   return button;
 }
 
-const shelves = new Map([
-  ["live:Brasil", "Ao vivo no Brasil"],
-  ["live:Espanha", "Ao vivo na Espanha"],
-  ["vod:Brasil", "Sob demanda no Brasil"],
-  ["vod:Espanha", "Sob demanda na Espanha"],
-  ["live:Internacional", "Ao vivo de outras regiões"],
-  ["vod:Internacional", "Filmes, séries e documentários"],
-  ["vod:Amostras", "Amostras para assistir aqui"],
-  ["live:", "Canais ao vivo"],
-  ["vod:", "Vídeos sob demanda"],
-]);
 const tones = new Map([
   ["Brasil:TV", "green"], ["Espanha:TV", "red"], ["Esportes", "gold"],
   ["Programação pública", "blue"], ["Filmes e séries", "lilac"], ["Documentários", "gold"],
@@ -341,7 +333,7 @@ function makeCard(entry, builtIn, selectEntry, removeEntry) {
   return tile;
 }
 
-function makeShelf(label, entries, builtIn, selectEntry, removeEntry) {
+function makeShelf(label, entries, builtIn, selectEntry, removeEntry, horizontal = false) {
   const section = document.createElement("section");
   section.className = "shelf";
   section.setAttribute("aria-label", label);
@@ -349,10 +341,10 @@ function makeShelf(label, entries, builtIn, selectEntry, removeEntry) {
   const heading = document.createElement("h2");
   heading.textContent = label;
   const track = document.createElement("ul");
-  track.className = "shelf-track";
+  track.className = horizontal ? "shelf-track" : "shelf-grid";
   track.append(...entries.map(entry => makeCard(entry, builtIn, selectEntry, removeEntry)));
   header.append(heading);
-  if (entries.length > 1) {
+  if (horizontal && entries.length > 1) {
     const controls = document.createElement("div");
     controls.className = "shelf-controls";
     const previous = makeButton("←");
@@ -379,13 +371,40 @@ function makeShelf(label, entries, builtIn, selectEntry, removeEntry) {
 
 const shelfObserver = new ResizeObserver(changes => changes.forEach(change => change.target.updateControls?.()));
 
-function renderList() {
+function appendListBatch(limit = LIST_BATCH_SIZE) {
+  if (!listFeed) return;
+  const { grid, available, builtIn } = listFeed;
+  const start = grid.childElementCount;
+  const cards = [];
+  for (const entry of available.slice(start, start + limit)) {
+    cards.push(makeCard(entry, builtIn));
+  }
+  const batch = document.createDocumentFragment();
+  for (const card of cards) batch.append(card);
+  grid.append(batch);
+  listLimit = Math.max(LIST_BATCH_SIZE, grid.childElementCount);
+  const hasMore = grid.childElementCount < available.length;
+  if (document.activeElement === moreItems) cards[0]?.querySelector(".catalog-entry")?.focus();
+  moreItems.hidden = !hasMore;
+}
+
+if ("IntersectionObserver" in window) {
+  new IntersectionObserver(changes => {
+    if (!moreItems.hidden && changes.at(-1)?.isIntersecting) appendListBatch();
+  }, { rootMargin: "0px 0px 240px" }).observe(moreItems);
+}
+moreItems.addEventListener("click", () => appendListBatch());
+
+function renderList(reset = false) {
+  if (reset) listLimit = LIST_BATCH_SIZE;
   const builtIn = libraryView !== "mine";
   const serviceView = libraryView === "services";
+  const byTheme = libraryView === "catalog" && themeToggle.getAttribute("aria-pressed") === "true";
   const chosen = playlists.get(playlistFilter.value);
   const term = searchKey(search.value.trim());
   region.closest("label").hidden = !builtIn;
   genre.closest("label").hidden = !builtIn;
+  themeToggle.hidden = libraryView !== "catalog";
   playlistFilter.closest("label").hidden = builtIn || !playlists.size;
   get("source-tools").hidden = builtIn || !chosen;
   get("refresh-list").hidden = !chosen?.url;
@@ -409,23 +428,29 @@ function renderList() {
     : chosen?.url ? "Carregue esta lista para ver os canais disponíveis."
     : "Importe uma lista M3U, abra um vídeo local ou adicione um link.";
   get("catalog-results").textContent = available.length === 1 ? "1 resultado" : `${available.length} resultados`;
-  const totalPages = Math.max(1, Math.ceil(available.length / PAGE_SIZE));
-  listPage = Math.min(listPage, totalPages - 1);
-  get("list-pages").hidden = totalPages === 1;
-  get("page-label").textContent = `${listPage + 1} de ${totalPages}`;
-  get("prev-page").disabled = listPage === 0;
-  get("next-page").disabled = listPage + 1 >= totalPages;
-
-  const groups = new Map();
-  for (const entry of available.slice(listPage * PAGE_SIZE, (listPage + 1) * PAGE_SIZE)) {
-    const key = `${entry.mode}:${entry.region ?? ""}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(entry);
-  }
   shelfObserver.disconnect();
   renderResume();
-  items.replaceChildren(...[...shelves].flatMap(([key, label]) =>
-    groups.has(key) ? [makeShelf(label, groups.get(key), builtIn)] : []));
+  listFeed = null;
+  moreItems.hidden = true;
+  items.replaceChildren();
+  if (!available.length) return;
+  if (byTheme) {
+    const groups = new Map();
+    for (const entry of available) {
+      const label = entry.genre || "Outros";
+      if (!groups.has(label)) groups.set(label, []);
+      groups.get(label).push(entry);
+    }
+    for (const [label, entries] of groups) {
+      items.append(makeShelf(label, entries, true, undefined, undefined, true));
+    }
+    return;
+  }
+  const grid = document.createElement("ul");
+  grid.className = "shelf-grid";
+  items.append(grid);
+  listFeed = { grid, available, builtIn };
+  appendListBatch(listLimit);
 }
 
 function detach() {
@@ -645,6 +670,10 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false) 
   on("error", () => {
     const code = video.error?.code;
     if (!code || code === MediaError.MEDIA_ERR_ABORTED) return;
+    if (entry.local && code === MediaError.MEDIA_ERR_DECODE) {
+      fail(state, "O Brisa não conseguiu decodificar este arquivo de vídeo.", false);
+      return;
+    }
     const compatible = code !== MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && code !== MediaError.MEDIA_ERR_DECODE;
     fail(state, compatible ? "O vídeo perdeu a conexão." : "Não foi possível reproduzir este vídeo. Confira o formato e o acesso ao link.",
       compatible && !entry.local);
@@ -851,8 +880,7 @@ get("remove-list").addEventListener("click", () => {
   removePlaylistEntries(key);
   playlists.delete(key);
   updatePlaylistOptions();
-  listPage = 0;
-  renderList();
+  renderList(true);
   feedback("Lista removida.");
 });
 
@@ -909,14 +937,16 @@ subtitlesFile.addEventListener("change", async () => {
 
 tabs.forEach(tab => tab.addEventListener("click", () => setMode(tab.dataset.mode)));
 libraryTabs.forEach(tab => tab.addEventListener("click", () => showLibrary(tab.dataset.library)));
-for (const field of [region, genre, playlistFilter]) field.addEventListener("change", () => { listPage = 0; renderList(); });
+for (const field of [region, genre, playlistFilter]) field.addEventListener("change", () => renderList(true));
 playlistFilter.addEventListener("change", () => {
   const list = playlists.get(playlistFilter.value);
   const url = list?.loaded ? null : makeSource(list?.url);
   if (url) void importRemote(url, list.mode, list);
 });
-get("prev-page").addEventListener("click", () => { listPage--; renderList(); });
-get("next-page").addEventListener("click", () => { listPage++; renderList(); });
+themeToggle.addEventListener("click", () => {
+  themeToggle.setAttribute("aria-pressed", String(themeToggle.getAttribute("aria-pressed") !== "true"));
+  renderList(true);
+});
 updatePlaylistOptions();
 get("feature-live").addEventListener("click", () => {
   setMode("live");
@@ -926,22 +956,39 @@ get("feature-play").addEventListener("click", () => {
   if (!featured) return;
   start(featured);
   get("screen").scrollIntoView({ block: "nearest" });
-  get("fullscreen").focus({ preventScroll: true });
+  video.focus({ preventScroll: true });
 });
 
 const playerBox = get("watch-layout");
+const picture = video.parentElement;
+const playbackActions = get("video-actions");
 const fullscreenButton = get("fullscreen");
 const skipBack = get("skip-back");
 const skipForward = get("skip-forward");
 const desktopFullscreen = location.origin === "https://brisa.invalid" && globalThis.chrome?.webview;
+playerBox.classList.toggle("wrapper-fullscreen-only", !desktopFullscreen);
+new ResizeObserver(() => {
+  picture.style.setProperty("--video-actions-height", `${playbackActions.offsetHeight}px`);
+}).observe(playbackActions);
+
+function syncNativeFullscreenControl(inRoom) {
+  video.controlsList?.toggle("nofullscreen", inRoom || !desktopFullscreen
+    || playerBox.classList.contains("native-fullscreen"));
+}
+syncNativeFullscreenControl(false);
+
+function documentFullscreenElement() {
+  return document.fullscreenElement ?? document.webkitFullscreenElement;
+}
 
 function fullscreenElement() {
   if (playerBox.classList.contains("native-fullscreen")) return playerBox;
-  return document.fullscreenElement ?? document.webkitFullscreenElement;
+  return documentFullscreenElement();
 }
 
 globalThis.brisaSetPlayerFullscreen = function (enabled) {
   playerBox.classList.toggle("native-fullscreen", enabled === true && !get("screen").hidden);
+  syncNativeFullscreenControl(!get("room-panel").hidden);
   refreshFullscreen();
 };
 async function toggleFullscreen() {
@@ -954,14 +1001,17 @@ async function toggleFullscreen() {
     if (fullscreenElement()) {
       if (document.exitFullscreen) await document.exitFullscreen();
       else document.webkitExitFullscreen?.();
-    } else if (playerBox.requestFullscreen) await playerBox.requestFullscreen();
-    else if (playerBox.webkitRequestFullscreen) playerBox.webkitRequestFullscreen();
-    else status("A tela cheia não está disponível nesta janela.", true);
+    } else {
+      if (playerBox.requestFullscreen) await playerBox.requestFullscreen();
+      else if (playerBox.webkitRequestFullscreen) playerBox.webkitRequestFullscreen();
+      else status("A tela cheia não está disponível nesta janela.", true);
+    }
   } catch {
     status("Não foi possível alternar para tela cheia.", true);
   }
 }
 function refreshFullscreen() {
+  picture.removeAttribute("data-controls-visible");
   const full = !!fullscreenElement();
   const label = full ? "Sair da tela cheia" : "Tela cheia";
   fullscreenButton.setAttribute("aria-label", label);
@@ -1000,6 +1050,13 @@ function skipBy(delta) {
 skipBack.addEventListener("click", () => skipBy(-10));
 skipForward.addEventListener("click", () => skipBy(10));
 fullscreenButton.addEventListener("click", toggleFullscreen);
+picture.addEventListener("pointermove", event => {
+  const bottom = picture.getBoundingClientRect().bottom;
+  const controlsTop = playbackActions.getBoundingClientRect().top;
+  picture.toggleAttribute("data-controls-visible", event.clientY >= Math.min(controlsTop, bottom - 56));
+});
+picture.addEventListener("pointerleave", () => picture.removeAttribute("data-controls-visible"));
+picture.addEventListener("keydown", () => picture.setAttribute("data-controls-visible", ""));
 get("watch-party").addEventListener("click", () => get("open-party").click());
 document.addEventListener("fullscreenchange", refreshFullscreen);
 document.addEventListener("webkitfullscreenchange", refreshFullscreen);
@@ -1024,7 +1081,7 @@ document.addEventListener("keydown", event => {
     void toggleFullscreen();
   }
 });
-search.addEventListener("input", () => { listPage = 0; renderList(); });
+search.addEventListener("input", () => renderList(true));
 retryButton.addEventListener("click", () => {
   if (session) start(session.entry, session.position, 0, true, session.fromRoom);
 });

@@ -41,6 +41,8 @@ flowchart LR
 
 O Windows serve os arquivos empacotados do player em `https://brisa.invalid`. O macOS usa o esquema interno `brisa-local://player`. O controle de tela cheia pode acionar a janela nativa, mantendo os controles e a sala junto do vídeo.
 
+No Windows, [inspector.rs](src/inspector.rs) gerencia o encaixe do DevTools do WebView2 para as abas de navegação. O Brisa posiciona o painel e mantém a mesma sessão de inspeção ao mover as ferramentas para uma janela separada ou de volta para a aba.
+
 ## Brisa Play
 
 [player.html](src/player.html), [player.css](src/player.css) e [player.js](src/player.js) implementam o catálogo, a biblioteca e os controles de vídeo. [player.rs](src/player.rs) expõe os arquivos internos no Windows e [Browser.swift](macos/Browser.swift) os serve no macOS.
@@ -48,6 +50,7 @@ O Windows serve os arquivos empacotados do player em `https://brisa.invalid`. O 
 - [player-catalog.json](src/player-catalog.json) descreve canais oficiais, obras com licença aberta e atalhos dos serviços com conta, DRM ou regras regionais. Os títulos reproduzíveis usam a fonte original.
 - O player carrega mídia diretamente do emissor ou abre arquivos escolhidos no computador. HLS usa o suporte nativo quando disponível ou a cópia empacotada de [hls.js](vendor/hls.js). A fonte determina as resoluções, faixas de áudio e legendas disponíveis.
 - A importação busca listas M3U por HTTPS sem enviar credenciais do player. A biblioteca filtra as entradas elegíveis, limita a importação a 16 MiB por lista e suporta até 20.000 fontes. Listas e histórico de reprodução ficam no armazenamento local do player. A retomada vale para conteúdo sob demanda.
+- O catálogo e as listas montam os cartões em lotes à medida que a pessoa rola a grade. As faixas horizontais do catálogo aparecem na visualização **Por temas**, usando a categoria de cada título.
 
 ## Salas e login
 
