@@ -64,6 +64,7 @@ final class InternalPages: NSObject, WKURLSchemeHandler {
             transport.respond(url, task: task)
             return
         }
+        if url == playerURL { transport?.reset() }
         let isHome = url == homeURL
         let entry = isHome ? (name: "home.html", mime: "text/html")
             : url.host == "player" ? files[url.path] : nil

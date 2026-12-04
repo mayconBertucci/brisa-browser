@@ -119,7 +119,7 @@ impl Playback {
         let (sender, receiver) = sync_channel(3);
         self.active = Some((id, receiver));
         let Some(source) = source else {
-            let _ = sender.send(Packet::Finished(403));
+            let _ = sender.send(Packet::Finished(422));
             return;
         };
         let Some(slot) = Slot::acquire() else {

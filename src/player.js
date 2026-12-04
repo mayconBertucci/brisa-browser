@@ -870,7 +870,8 @@ async function startNativeTransport(state, autoplay) {
     state.transport = player;
     player.on(mpegts.Events.ERROR, (type, _detail, info) => {
       const code = info?.code;
-      const unavailable = HLS_ACCESS_ERRORS.get(code);
+      const unavailable = code === 422 ? "A fonte HTTP precisa apontar para um endereço IPv4 público."
+        : HLS_ACCESS_ERRORS.get(code);
       const unsupported = code === 415 || type === mpegts.ErrorTypes.MEDIA_ERROR;
       const message = unavailable ?? (unsupported ? "A fonte HTTP não entregou vídeo MPEG-TS compatível."
         : "A conexão com o sinal HTTP caiu.");

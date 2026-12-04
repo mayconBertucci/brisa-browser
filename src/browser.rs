@@ -4119,9 +4119,14 @@ fn prepare_center(
     let media_transport =
         media.then(|| Rc::new(RefCell::new(crate::player_transport::Playback::default())));
     let mut events = vec![
-        web.on_navigation_starting(move |args| {
-            if args.uri() != center.document_url() {
-                let _ = args.set_cancel(true);
+        web.on_navigation_starting({
+            let transport = media_transport.clone();
+            move |args| {
+                if args.uri() != center.document_url() {
+                    let _ = args.set_cancel(true);
+                } else if let Some(transport) = &transport {
+                    *transport.borrow_mut() = crate::player_transport::Playback::default();
+                }
             }
         })?,
         web.on_new_window_requested({

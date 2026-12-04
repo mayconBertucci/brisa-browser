@@ -118,9 +118,14 @@ private final class TransportReader: @unchecked Sendable {
 }
 
 final class PlayerTransport: NSObject, WKScriptMessageHandler {
-    private var active: (id: UInt32, reader: TransportReader)?
+    private var active: (id: UInt32, reader: TransportReader?)?
 
-    deinit { active?.reader.stop() }
+    deinit { active?.reader?.stop() }
+
+    func reset() {
+        active?.reader?.stop()
+        active = nil
+    }
 
     func userContentController(_ content: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url == playerURL,
@@ -129,25 +134,24 @@ final class PlayerTransport: NSObject, WKScriptMessageHandler {
         else { return }
         switch command {
         case "open":
-            active?.reader.stop()
-            active = nil
-            guard let raw = data["url"] as? String, let url = Self.publicTransportURL(raw) else { return }
+            reset()
+            guard let raw = data["url"] as? String, let url = Self.publicTransportURL(raw) else {
+                active = (id, nil)
+                return
+            }
             let reader = TransportReader()
             active = (id, reader)
             DispatchQueue.global(qos: .userInitiated).async { reader.run(url) }
         case "close":
-            if active?.id == id {
-                active?.reader.stop()
-                active = nil
-            }
+            if active?.id == id { reset() }
         default: break
         }
     }
 
     func respond(_ url: URL, task: WKURLSchemeTask) {
         let id = url.query.flatMap { $0.hasPrefix("id=") ? UInt32($0.dropFirst(3)) : nil }
-        let result = id != nil && active?.id == id ? active?.reader.take() : nil
-        let (body, status) = result ?? (Data(), 204)
+        let matches = id != nil && active?.id == id
+        let (body, status) = matches ? active?.reader?.take() ?? (Data(), 422) : (Data(), 204)
         guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
                 headerFields: ["Content-Type": "application/octet-stream", "Cache-Control": "no-store",
                                "X-Content-Type-Options": "nosniff"])
