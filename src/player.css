@@ -211,6 +211,12 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 #party-login-window #party-status:empty { display: none }
 
 .media-actions,.source-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem }
+#addon-catalog { max-width: min(22rem, 75vw) }
+.addon-dialog-heading,#addon-episodes,#addon-stream-choices { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem }
+.addon-dialog-heading { justify-content: space-between }
+.addon-dialog-heading h2 { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere }
+#addon-episodes select { min-width: 0; max-width: 100% }
+#addon-stream-choices:not(:empty) { margin-top: .75rem }
 .media-actions button { padding: .35rem .58rem }
 #more-items:not([hidden]) { display: block; margin: .9rem auto 1.1rem }
 .watch-layout:is(:fullscreen,.native-fullscreen):has(.screen:not([hidden])) {

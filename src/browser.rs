@@ -4116,6 +4116,8 @@ fn prepare_center(
         },
         ..Page::default()
     }));
+    let media_transport =
+        media.then(|| Rc::new(RefCell::new(crate::player_transport::Playback::default())));
     let mut events = vec![
         web.on_navigation_starting(move |args| {
             if args.uri() != center.document_url() {
@@ -4169,11 +4171,19 @@ fn prepare_center(
         web.on_download_starting(|args| {
             let _ = args.set_cancel(true);
         })?,
-        web.on_web_resource_requested("*", move |request| {
-            if media {
-                player::response(&request.uri(), &request.method())
-            } else {
-                Some(center::response(&request.uri(), &request.method()))
+        web.on_web_resource_requested("*", {
+            let transport = media_transport.clone();
+            move |request| {
+                let uri = request.uri();
+                let method = request.method();
+                if let Some(transport) = &transport {
+                    transport
+                        .borrow()
+                        .response(&uri, &method)
+                        .or_else(|| player::response(&uri, &method))
+                } else {
+                    Some(center::response(&uri, &method))
+                }
             }
         })?,
         {
@@ -4182,6 +4192,11 @@ fn prepare_center(
                 if media {
                     if args.source() == player::URL {
                         let data = args.web_message_as_json();
+                        if let Some(transport) = &media_transport
+                            && transport.borrow_mut().handle(&data)
+                        {
+                            return;
+                        }
                         match data.as_str() {
                             "true" | "false" => runtime.enqueue(Pending::PlayerFullscreen {
                                 tab: id,

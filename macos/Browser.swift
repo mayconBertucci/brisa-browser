@@ -29,6 +29,13 @@ private func localHost(_ url: URL) -> Bool {
 }
 
 final class InternalPages: NSObject, WKURLSchemeHandler {
+    private let transport: PlayerTransport?
+
+    init(transport: PlayerTransport? = nil) {
+        self.transport = transport
+        super.init()
+    }
+
     private let files: [String: (name: String, mime: String)] = [
         "/player": ("player.html", "text/html"),
         "/play-icon.png": ("play-icon.png", "image/png"),
@@ -37,6 +44,7 @@ final class InternalPages: NSObject, WKURLSchemeHandler {
         "/player.css": ("player.css", "text/css"),
         "/center.css": ("center.css", "text/css"),
         "/hls.js": ("hls.js", "text/javascript"),
+        "/mpegts.js": ("mpegts.js", "text/javascript"),
         "/player-catalog.json": ("player-catalog.json", "application/json")
     ]
 
@@ -51,6 +59,10 @@ final class InternalPages: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url, task.request.httpMethod == "GET" else {
             task.didFailWithError(URLError(.unsupportedURL)); return
+        }
+        if url.host == "player", url.path == "/player-transport", let transport {
+            transport.respond(url, task: task)
+            return
         }
         let isHome = url == homeURL
         let entry = isHome ? (name: "home.html", mime: "text/html")
@@ -231,13 +243,18 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
         let config = WKWebViewConfiguration()
         config.websiteDataStore = dataStore
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
-        config.setURLSchemeHandler(internalPages, forURLScheme: "brisa-local")
         if player {
+            let transport = PlayerTransport()
+            config.setURLSchemeHandler(InternalPages(transport: transport), forURLScheme: "brisa-local")
+            config.userContentController.add(transport, name: "brisaTransport")
             config.preferences.isElementFullscreenEnabled = true
             config.mediaTypesRequiringUserActionForPlayback = []
             config.userContentController.add(PlayerLogin(), name: "brisaPartyLogin")
-        } else if let rules = filterRules, UserDefaults.standard.object(forKey: "macTrackingProtection") as? Bool != false {
-            config.userContentController.add(rules)
+        } else {
+            config.setURLSchemeHandler(internalPages, forURLScheme: "brisa-local")
+            if let rules = filterRules, UserDefaults.standard.object(forKey: "macTrackingProtection") as? Bool != false {
+                config.userContentController.add(rules)
+            }
         }
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self

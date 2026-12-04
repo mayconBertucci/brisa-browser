@@ -85,13 +85,13 @@ enum Reply {
     Redirect(String),
 }
 
-fn request(
-    host: &str,
-    path: &str,
-    accept: &str,
-    max_response: usize,
-    allow_redirect: bool,
-) -> io::Result<Reply> {
+struct Connection {
+    request: Handle,
+    _connection: Handle,
+    _session: Handle,
+}
+
+fn open(host: &str, path: &str, accept: &str, port: u16, secure: bool) -> io::Result<Connection> {
     let host = crate::chrome::wide(host);
     let path = crate::chrome::wide(path);
     let accept = crate::chrome::wide(&format!("Accept: {accept}\r\n"));
@@ -101,13 +101,24 @@ fn request(
         let agent = crate::chrome::wide(concat!("Brisa/", env!("CARGO_PKG_VERSION")));
         let session = Handle::open(WinHttpOpen(
             agent.as_ptr(),
-            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            if secure {
+                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+            } else {
+                WINHTTP_ACCESS_TYPE_NO_PROXY
+            },
             null(),
             null(),
             0,
         ))?;
-        succeeded(WinHttpSetTimeouts(session.0, 3000, 4000, 4000, 4000))?;
-        let connection = Handle::open(WinHttpConnect(session.0, host.as_ptr(), 443, 0))?;
+        let receive_timeout = if secure { 4000 } else { 10_000 };
+        succeeded(WinHttpSetTimeouts(
+            session.0,
+            3000,
+            4000,
+            4000,
+            receive_timeout,
+        ))?;
+        let connection = Handle::open(WinHttpConnect(session.0, host.as_ptr(), port, 0))?;
         let request = Handle::open(WinHttpOpenRequest(
             connection.0,
             w!("GET"),
@@ -115,7 +126,7 @@ fn request(
             null(),
             null(),
             null(),
-            WINHTTP_FLAG_SECURE,
+            if secure { WINHTTP_FLAG_SECURE } else { 0 },
         ))?;
         let disabled =
             WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
@@ -135,21 +146,68 @@ fn request(
             0,
         ))?;
         succeeded(WinHttpReceiveResponse(request.0, null_mut()))?;
+        Ok(Connection {
+            request,
+            _connection: connection,
+            _session: session,
+        })
+    }
+}
+
+impl Connection {
+    fn status(&self) -> io::Result<u32> {
         let mut status = 0u32;
         let mut length = size_of::<u32>() as u32;
-        succeeded(WinHttpQueryHeaders(
-            request.0,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            null(),
-            (&raw mut status).cast(),
-            &mut length,
-            null_mut(),
-        ))?;
+        // SAFETY: The request handle is live and the numeric header has a u32 buffer.
+        unsafe {
+            succeeded(WinHttpQueryHeaders(
+                self.request.0,
+                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                null(),
+                (&raw mut status).cast(),
+                &mut length,
+                null_mut(),
+            ))?;
+        }
+        Ok(status)
+    }
+
+    fn read(&self, buffer: &mut [u8]) -> io::Result<usize> {
+        let mut read = 0;
+        let capacity = u32::try_from(buffer.len()).map_err(io::Error::other)?;
+        // SAFETY: WinHTTP can write up to capacity bytes into this borrowed slice.
+        unsafe {
+            succeeded(WinHttpReadData(
+                self.request.0,
+                buffer.as_mut_ptr().cast(),
+                capacity,
+                &mut read,
+            ))?;
+        }
+        let read = read as usize;
+        if read > buffer.len() {
+            return Err(io::Error::other("Tamanho de resposta inválido."));
+        }
+        Ok(read)
+    }
+}
+
+fn request(
+    host: &str,
+    path: &str,
+    accept: &str,
+    max_response: usize,
+    allow_redirect: bool,
+) -> io::Result<Reply> {
+    let response = open(host, path, accept, 443, true)?;
+    let status = response.status()?;
+    // SAFETY: The HTTPS response owns the request and location has the stated capacity.
+    unsafe {
         if allow_redirect && matches!(status, 301 | 302 | 303 | 307 | 308) {
             let mut location = [0u16; 8192];
             let mut length = size_of::<[u16; 8192]>() as u32;
             succeeded(WinHttpQueryHeaders(
-                request.0,
+                response.request.0,
                 WINHTTP_QUERY_LOCATION,
                 null(),
                 location.as_mut_ptr().cast(),
@@ -164,39 +222,78 @@ fn request(
                 .map(Reply::Redirect)
                 .map_err(io::Error::other);
         }
-        if status != 200 {
-            return Err(io::Error::other(format!(
-                "Servidor respondeu HTTP {status}."
-            )));
+    }
+    if status != 200 {
+        return Err(io::Error::other(format!(
+            "Servidor respondeu HTTP {status}."
+        )));
+    }
+    let deadline = Instant::now() + Duration::from_secs(if allow_redirect { 120 } else { 10 });
+    let mut body = Vec::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Resposta HTTPS demorou demais.",
+            ));
         }
-        let deadline = Instant::now() + Duration::from_secs(if allow_redirect { 120 } else { 10 });
-        let mut body = Vec::new();
-        let mut buffer = [0u8; 8192];
-        loop {
-            if Instant::now() >= deadline {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "Resposta HTTPS demorou demais.",
-                ));
-            }
-            let mut read = 0;
-            succeeded(WinHttpReadData(
-                request.0,
-                buffer.as_mut_ptr().cast(),
-                buffer.len() as u32,
-                &mut read,
-            ))?;
-            if read == 0 {
-                return Ok(Reply::Body(body));
-            }
-            let read = read as usize;
-            if read > buffer.len() || body.len() + read > max_response {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "Resposta HTTPS excede o limite.",
-                ));
-            }
-            body.extend_from_slice(&buffer[..read]);
+        let read = response.read(&mut buffer)?;
+        if read == 0 {
+            return Ok(Reply::Body(body));
+        }
+        if read > max_response.saturating_sub(body.len()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Resposta HTTPS excede o limite.",
+            ));
+        }
+        body.extend_from_slice(&buffer[..read]);
+    }
+}
+
+pub fn read_live_transport(
+    source: &crate::player_transport::Source,
+    mut send: impl FnMut(&[u8]) -> bool,
+) -> io::Result<u16> {
+    let url = source.url();
+    let host = url
+        .host_str()
+        .ok_or_else(|| io::Error::other("Endereço do sinal inválido."))?;
+    let port = url.port().unwrap_or(80);
+    let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
+    let response = open(host, path, "video/mp2t", port, false)?;
+    let status = u16::try_from(response.status()?).map_err(io::Error::other)?;
+    if status != 200 {
+        return Ok(status);
+    }
+    let mut format = [0u16; 128];
+    let mut length = size_of::<[u16; 128]>() as u32;
+    // SAFETY: The response owns the request and the buffer has length bytes.
+    unsafe {
+        succeeded(WinHttpQueryHeaders(
+            response.request.0,
+            WINHTTP_QUERY_CONTENT_TYPE,
+            null(),
+            format.as_mut_ptr().cast(),
+            &mut length,
+            null_mut(),
+        ))?;
+    }
+    let end = format
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(format.len());
+    let content_type = String::from_utf16_lossy(&format[..end]);
+    let mime = content_type.split(';').next().unwrap_or("").trim();
+    if !mime.eq_ignore_ascii_case("video/mp2t") {
+        return Ok(415);
+    }
+    let mut chunk = vec![0; 64 * 1024];
+    loop {
+        let read = response.read(&mut chunk)?;
+        if read == 0 || !send(&chunk[..read]) {
+            return Ok(410);
         }
     }
 }

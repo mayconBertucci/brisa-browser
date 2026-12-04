@@ -23,6 +23,7 @@ cargo run --release --locked --features macos-rules --bin brisa-mac-rules -- \
 
 cp src/player.html src/play-icon.png src/player.css src/player.js src/party.js src/player-catalog.json src/center.css src/translate-document.js "$resources/"
 cp vendor/hls.js/hls.min.js "$resources/hls.js"
+cp vendor/mpegts.js/mpegts.js "$resources/mpegts.js"
 sed 's/Ctrl/⌘/g' src/home.html > "$resources/home.html"
 cp src/translate.mjs src/translation-worker.mjs src/translation-models.json "$resources/translation/"
 cp src/translation-package-lock.json "$resources/translation/package-lock.json"
@@ -41,11 +42,12 @@ iconutil -c icns "$work/Brisa.iconset" -o "$resources/Brisa.icns"
 mkdir -p "$resources/Licencas"
 cp installer/TERCEIROS.md installer/LICENCAS-TRADUCAO-MARKDOWN.txt "$resources/Licencas/"
 cp vendor/hls.js/LICENSE "$resources/Licencas/hls.js-LICENSE.txt"
+cp vendor/mpegts.js/LICENSE "$resources/Licencas/mpegts.js-LICENSE.txt"
 cp vendor/windows-webview/license-apache-2.0 "$resources/Licencas/Apache-2.0.txt"
 
 for arch in arm64 x86_64; do
     xcrun swiftc -swift-version 5 -parse-as-library -O -target "$arch-apple-macos13.0" -framework AppKit -framework WebKit -framework AuthenticationServices \
-      -framework NaturalLanguage -o "$work/Brisa-$arch" macos/main.swift macos/Browser.swift macos/Translation.swift
+      -framework NaturalLanguage -o "$work/Brisa-$arch" macos/main.swift macos/Browser.swift macos/Translation.swift macos/PlayerTransport.swift
 done
 xcrun lipo -create "$work/Brisa-arm64" "$work/Brisa-x86_64" -output "$app/Contents/MacOS/Brisa"
 xcrun lipo "$app/Contents/MacOS/Brisa" -verify_arch arm64 x86_64

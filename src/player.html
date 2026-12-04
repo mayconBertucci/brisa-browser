@@ -28,7 +28,7 @@
       <summary>Adicionar link de vídeo ou lista</summary>
       <form class="source-form" id="source-form">
         <label class="source-address" for="source-url">
-          Link da transmissão ou do vídeo
+          Link do vídeo, da lista ou do complemento
           <input id="source-url" type="url" placeholder="https://…" maxlength="8192" required autocomplete="off" spellcheck="false" aria-describedby="supported">
         </label>
         <label for="source-mode">Tipo de conteúdo
@@ -36,7 +36,7 @@
         </label>
         <button type="submit" class="primary" id="open-url">Abrir vídeo</button>
         <button type="submit" id="install-list" value="list">Instalar lista</button>
-        <small id="supported">Reproduza links HTTPS de HLS, MP4 e WebM. Importe listas M3U de até 16 MiB.</small>
+        <small id="supported">Links HTTPS de vídeo, listas M3U de até 16 MiB e complementos Stremio com manifest.json.</small>
       </form>
     </details>
     <p id="input-status" role="status" hidden></p>
@@ -200,6 +200,10 @@
       <p class="visually-hidden" id="catalog-results" role="status"></p>
       <div id="resume-shelf" hidden></div>
       <div class="source-tools" id="source-tools" hidden>
+        <label id="addon-catalog-label" hidden>
+          <span class="visually-hidden">Escolher catálogo do complemento</span>
+          <select id="addon-catalog"></select>
+        </label>
         <button type="button" id="refresh-list">Carregar ou atualizar lista</button>
         <button type="button" id="remove-list">Remover lista</button>
       </div>
@@ -209,6 +213,14 @@
     </section>
   </main>
 
-
+  <dialog id="addon-stream-dialog" aria-labelledby="addon-stream-title">
+    <div class="addon-dialog-heading">
+      <h2 id="addon-stream-title"></h2>
+      <form method="dialog"><button type="submit" aria-label="Fechar fontes">×</button></form>
+    </div>
+    <p id="addon-stream-status" role="status"></p>
+    <div id="addon-episodes"></div>
+    <div id="addon-stream-choices"></div>
+  </dialog>
 </body>
 </html>

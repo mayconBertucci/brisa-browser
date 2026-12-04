@@ -57,6 +57,7 @@ try {
     New-Item -ItemType Directory -Path $notices -Force | Out-Null
     Copy-Item -LiteralPath 'installer/TERCEIROS.md','installer/LICENCAS-TRADUCAO-MARKDOWN.txt' -Destination $notices -Force
     Copy-Item -LiteralPath 'vendor/hls.js/LICENSE' -Destination (Join-Path $notices 'hls.js-LICENSE.txt') -Force
+    Copy-Item -LiteralPath 'vendor/mpegts.js/LICENSE' -Destination (Join-Path $notices 'mpegts.js-LICENSE.txt') -Force
     Copy-Item -LiteralPath 'vendor/windows-webview/license-mit','vendor/windows-webview/license-apache-2.0' -Destination $notices -Force
     $sdk = Get-ChildItem -LiteralPath '.toolchain/webview2' -Filter '*1.0.4370.26.nupkg' -File | Select-Object -First 1
     if (!$sdk) {

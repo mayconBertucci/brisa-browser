@@ -47,6 +47,10 @@ No Windows, [inspector.rs](src/inspector.rs) gerencia o encaixe do DevTools do W
 
 [player.html](src/player.html), [player.css](src/player.css) e [player.js](src/player.js) implementam o catálogo, a biblioteca e os controles de vídeo. [player.rs](src/player.rs) expõe os arquivos internos no Windows e [Browser.swift](macos/Browser.swift) os serve no macOS.
 
+O player aceita listas M3U e manifestos HTTPS de complementos Stremio. Ele lê os catálogos, busca e pagina quando o complemento oferece esses recursos e consulta os episódios e as fontes sob demanda. O manifesto é tratado como dados. O player consulta a origem diretamente, sem cookies nem execução de código do complemento.
+
+Quando o usuário escolhe uma fonte HTTP ao vivo, o player desktop lê MPEG-TS por uma ponte interna, restrita ao IPv4 público informado pelo complemento. A ponte ignora redirecionamentos e mantém uma fila limitada por sessão. O Windows usa WinHTTP e o macOS usa o curl do sistema com argumentos fixos. A biblioteca mpegts.js entrega o vídeo ao WebView. A página e as regras de navegação continuam com proteção HTTPS.
+
 - [player-catalog.json](src/player-catalog.json) descreve canais oficiais, obras com licença aberta e atalhos dos serviços com conta, DRM ou regras regionais. Os títulos reproduzíveis usam a fonte original.
 - O player carrega mídia diretamente do emissor ou abre arquivos escolhidos no computador. HLS usa o suporte nativo quando disponível ou a cópia empacotada de [hls.js](vendor/hls.js). A fonte determina as resoluções, faixas de áudio e legendas disponíveis.
 - A importação busca listas M3U por HTTPS sem enviar credenciais do player. A biblioteca filtra as entradas elegíveis, limita a importação a 16 MiB por lista e suporta até 20.000 fontes. Listas e histórico de reprodução ficam no armazenamento local do player. A retomada vale para conteúdo sob demanda.

@@ -31,6 +31,8 @@ mod omnibox;
 #[cfg(windows)]
 mod player;
 #[cfg(windows)]
+mod player_transport;
+#[cfg(windows)]
 mod profile;
 #[cfg(windows)]
 mod site_permissions;

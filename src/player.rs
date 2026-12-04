@@ -140,6 +140,10 @@ pub fn response(uri: &str, method: &str) -> Option<WebResourceResponse> {
             include_bytes!("../vendor/hls.js/hls.min.js"),
             "text/javascript; charset=utf-8",
         ),
+        "https://brisa.invalid/mpegts.js" => (
+            include_bytes!("../vendor/mpegts.js/mpegts.js"),
+            "text/javascript; charset=utf-8",
+        ),
         _ => return Some(denied()),
     };
     Some(
