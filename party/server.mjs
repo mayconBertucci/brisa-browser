@@ -376,8 +376,18 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       }
       const file = assets.get(path);
       if (file) {
-        res.writeHead(200, { ...headers, "Content-Type": file.mime.startsWith("image/") ? file.mime : file.mime + "; charset=utf-8" });
-        res.end(file.data);
+        const contentType = file.mime.startsWith("image/") ? file.mime : file.mime + "; charset=utf-8";
+        const assetHeaders = { ...headers, "Content-Type": contentType };
+        let data = file.data;
+        if (path === "/brisa-play/" && googleId) {
+          // GIS applies the loader's nonce to the style element it creates.
+          const nonce = token(16);
+          data = data.toString().replace('<meta name="brisa-party" content="firebase">', `<meta name="brisa-party" content="firebase" nonce="${nonce}">`);
+          assetHeaders["Content-Security-Policy"] = headers["Content-Security-Policy"]
+            .replace("style-src 'self'", `style-src 'self' 'nonce-${nonce}'`);
+        }
+        res.writeHead(200, assetHeaders);
+        res.end(data);
         return;
       }
       if (path === "/api/session") {

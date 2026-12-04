@@ -54,7 +54,8 @@
     const { clientId, nonce } = await api("google");
     googleScript ??= new Promise((resolve, reject) => {
       const library = document.createElement("script");
-      library.src = "https://accounts.google.com/gsi/client";
+      library.src = "https://accounts.google.com/gsi/client?hl=pt-BR";
+      library.nonce = service.nonce;
       library.onload = resolve;
       library.onerror = () => { library.remove(); googleScript = null; reject(Error("Login do Google indisponível.")); };
       document.head.append(library);
