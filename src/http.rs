@@ -92,9 +92,25 @@ struct Connection {
 }
 
 fn open(host: &str, path: &str, accept: &str, port: u16, secure: bool) -> io::Result<Connection> {
+    open_with_range(host, path, accept, port, secure, None, None)
+}
+
+fn open_with_range(
+    host: &str,
+    path: &str,
+    accept: &str,
+    port: u16,
+    secure: bool,
+    range: Option<(u64, u64)>,
+    budget: Option<Duration>,
+) -> io::Result<Connection> {
     let host = crate::chrome::wide(host);
     let path = crate::chrome::wide(path);
-    let accept = crate::chrome::wide(&format!("Accept: {accept}\r\n"));
+    let mut headers = format!("Accept: {accept}\r\n");
+    if let Some((start, end)) = range {
+        headers.push_str(&format!("Range: bytes={start}-{end}\r\n"));
+    }
+    let headers = crate::chrome::wide(&headers);
     // SAFETY: All request strings are nul-terminated. Each WinHTTP handle is
     // owned for the duration of the calls that use it and closed in reverse order.
     unsafe {
@@ -110,13 +126,16 @@ fn open(host: &str, path: &str, accept: &str, port: u16, secure: bool) -> io::Re
             null(),
             0,
         ))?;
-        let receive_timeout = if secure { 4000 } else { 10_000 };
+        let milliseconds = budget.map_or(i32::MAX, |budget| {
+            i32::try_from(budget.as_millis()).unwrap_or(i32::MAX).max(1)
+        });
+        let receive_timeout: i32 = if secure { 4000 } else { 10_000 };
         succeeded(WinHttpSetTimeouts(
             session.0,
-            3000,
-            4000,
-            4000,
-            receive_timeout,
+            3000.min(milliseconds),
+            4000.min(milliseconds),
+            4000.min(milliseconds),
+            receive_timeout.min(milliseconds),
         ))?;
         let connection = Handle::open(WinHttpConnect(session.0, host.as_ptr(), port, 0))?;
         let request = Handle::open(WinHttpOpenRequest(
@@ -138,7 +157,7 @@ fn open(host: &str, path: &str, accept: &str, port: u16, secure: bool) -> io::Re
         ))?;
         succeeded(WinHttpSendRequest(
             request.0,
-            accept.as_ptr(),
+            headers.as_ptr(),
             u32::MAX,
             null(),
             0,
@@ -172,6 +191,27 @@ impl Connection {
         Ok(status)
     }
 
+    fn location(&self) -> io::Result<String> {
+        let mut location = [0u16; 8193];
+        let mut length = size_of::<[u16; 8193]>() as u32;
+        // SAFETY: The response owns the request and location has the stated capacity.
+        unsafe {
+            succeeded(WinHttpQueryHeaders(
+                self.request.0,
+                WINHTTP_QUERY_LOCATION,
+                null(),
+                location.as_mut_ptr().cast(),
+                &mut length,
+                null_mut(),
+            ))?;
+        }
+        let end = location
+            .iter()
+            .position(|&unit| unit == 0)
+            .unwrap_or(location.len());
+        String::from_utf16(&location[..end]).map_err(io::Error::other)
+    }
+
     fn read(&self, buffer: &mut [u8]) -> io::Result<usize> {
         let mut read = 0;
         let capacity = u32::try_from(buffer.len()).map_err(io::Error::other)?;
@@ -201,27 +241,8 @@ fn request(
 ) -> io::Result<Reply> {
     let response = open(host, path, accept, 443, true)?;
     let status = response.status()?;
-    // SAFETY: The HTTPS response owns the request and location has the stated capacity.
-    unsafe {
-        if allow_redirect && matches!(status, 301 | 302 | 303 | 307 | 308) {
-            let mut location = [0u16; 8192];
-            let mut length = size_of::<[u16; 8192]>() as u32;
-            succeeded(WinHttpQueryHeaders(
-                response.request.0,
-                WINHTTP_QUERY_LOCATION,
-                null(),
-                location.as_mut_ptr().cast(),
-                (&raw mut length).cast(),
-                null_mut(),
-            ))?;
-            let end = location
-                .iter()
-                .position(|&unit| unit == 0)
-                .unwrap_or(location.len());
-            return String::from_utf16(&location[..end])
-                .map(Reply::Redirect)
-                .map_err(io::Error::other);
-        }
+    if allow_redirect && matches!(status, 301 | 302 | 303 | 307 | 308) {
+        return response.location().map(Reply::Redirect);
     }
     if status != 200 {
         return Err(io::Error::other(format!(
@@ -249,6 +270,83 @@ fn request(
             ));
         }
         body.extend_from_slice(&buffer[..read]);
+    }
+}
+
+pub fn read_hls_resource(
+    source: &crate::player_transport::Source,
+    range: Option<(u64, u64)>,
+    mut send: impl FnMut(&[u8]) -> bool,
+) -> Result<Option<crate::player_transport::Source>, u16> {
+    const MAX_SIZE: usize = 12 * 1024 * 1024;
+    const MAX_REDIRECTS: usize = 4;
+    let deadline = Instant::now() + Duration::from_secs(22);
+    let remaining = || {
+        deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(504u16)
+    };
+    let mut redirect = None;
+    let mut redirects = 0;
+    let response = loop {
+        let current = redirect.as_ref().unwrap_or(source);
+        let url = current.url();
+        let host = url.host_str().ok_or(520u16)?;
+        let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
+        let response = open_with_range(
+            host,
+            path,
+            "*/*",
+            url.port().unwrap_or(80),
+            false,
+            range,
+            Some(remaining()?),
+        )
+        .map_err(hls_io_status)?;
+        let status = response.status().map_err(hls_io_status)?;
+        match status {
+            206 => break response,
+            200 if range.is_none() => break response,
+            200 => return Err(416),
+            301 | 302 | 303 | 307 | 308 if redirects < MAX_REDIRECTS => {
+                let location = response.location().map_err(|_| 424u16)?;
+                redirect = Some(source.hls_redirect(current, &location).ok_or(424u16)?);
+                redirects += 1;
+            }
+            300..=399 => return Err(424),
+            400..=599 => return Err(u16::try_from(status).map_err(|_| 520u16)?),
+            _ => return Err(520),
+        }
+    };
+    let mut chunk = vec![0; 128 * 1024];
+    let mut received = 0usize;
+    loop {
+        remaining()?;
+        let size = response.read(&mut chunk).map_err(hls_io_status)?;
+        remaining()?;
+        if size == 0 {
+            return Ok(redirect);
+        }
+        if size > MAX_SIZE - received {
+            return Err(413);
+        }
+        received += size;
+        if !send(&chunk[..size]) {
+            return Err(410);
+        }
+    }
+}
+
+fn hls_io_status(error: io::Error) -> u16 {
+    if error.kind() == io::ErrorKind::TimedOut
+        || error
+            .raw_os_error()
+            .and_then(|code| u32::try_from(code).ok())
+            == Some(ERROR_WINHTTP_TIMEOUT)
+    {
+        504
+    } else {
+        520
     }
 }
 

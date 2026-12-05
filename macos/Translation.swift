@@ -54,26 +54,32 @@ final class MacTranslation {
                 if more { continue }
                 break
             }
-            let snippets: [[String: Any]] = entries.map { entry in
-                let text = entry["text"] ?? ""
-                let source = sourceLanguage(text, hint: entry["language"] ?? "")
-                let selected: Any = source.flatMap { $0 == target ? nil : $0 }.map { $0 as Any } ?? NSNull()
-                return ["source": selected, "text": text]
-            }
-            let foreign = snippets.filter { $0["source"] is String }.count
             let original = entries.map { $0["text"] ?? "" }
-            var texts = original
-            if foreign > 0 {
-                let request = try JSONSerialization.data(withJSONObject: ["target": target, "text": snippets])
-                texts = try await Task.detached { try Self.translate(request) }.value
-            }
-            guard web.url == url, texts.count == entries.count else { throw TranslationFailure.interrupted }
+            let hints = entries.map { $0["language"] ?? "" }
+            let texts = try await translate(original, hints: hints, target: target)
+            guard web.url == url else { throw TranslationFailure.interrupted }
             _ = try await web.runScript("return globalThis.brisaPageTranslation?.apply(texts, selection)",
                 arguments: ["texts": texts, "selection": selection], world: Self.world)
             translated += zip(original, texts).filter { $0.0 != $0.1 }.count
             if selection || !more { break }
         }
         return translated
+    }
+
+    func translateMetadata(_ texts: [String]) async throws -> [String] {
+        try await translate(texts, hints: Array(repeating: "", count: texts.count), target: "pt")
+    }
+
+    private func translate(_ texts: [String], hints: [String], target: String) async throws -> [String] {
+        let snippets: [[String: Any]] = zip(texts, hints).map { text, hint in
+            let source = sourceLanguage(text, hint: hint).flatMap { $0 == target ? nil : $0 }
+            return ["source": source.map { $0 as Any } ?? NSNull(), "text": text]
+        }
+        guard snippets.contains(where: { $0["source"] is String }) else { return texts }
+        let request = try JSONSerialization.data(withJSONObject: ["target": target, "text": snippets])
+        let translations = try await Task.detached { try Self.translate(request) }.value
+        guard translations.count == texts.count else { throw TranslationFailure.worker }
+        return translations
     }
 
     private func sourceLanguage(_ text: String, hint: String) -> String? {

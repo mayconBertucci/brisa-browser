@@ -8,18 +8,45 @@
   <link rel="stylesheet" href="/center.css">
   <link rel="stylesheet" href="/player.css">
   <script defer src="/hls.js"></script>
+  <script defer src="/player-logos.js"></script>
   <script defer src="/player.js"></script>
   <script defer src="/party.js"></script>
 </head>
 <body>
+  <svg class="icon-sprite" aria-hidden="true" width="0" height="0"><defs>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="M8 5v14l12-7Z"/></symbol>
+    <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M9 5H6v14h3zM18 5h-3v14h3z"/></symbol>
+    <symbol id="icon-back" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.4 7M3 5v6h6"/></symbol>
+    <symbol id="icon-forward" viewBox="0 0 24 24"><path d="M21 11a9 9 0 1 0-2.4 7M21 5v6h-6"/></symbol>
+    <symbol id="icon-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4Z M8 10h8"/></symbol>
+    <symbol id="icon-headphones" viewBox="0 0 24 24"><path d="M4 14v-3a8 8 0 0 1 16 0v3M4 12h4v7H4zM16 12h4v7h-4z"/></symbol>
+    <symbol id="icon-mic" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0m-7 7v4"/></symbol>
+    <symbol id="icon-micoff" viewBox="0 0 24 24"><path d="M3 3l18 18M9 9v2a3 3 0 0 0 5 2m1-3V5a3 3 0 0 0-5.8-1M5 11a7 7 0 0 0 11.6 5.3M19 11a7 7 0 0 1-.2 1.7M12 18v4"/></symbol>
+    <symbol id="icon-volume" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/></symbol>
+    <symbol id="icon-mute" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 9l5 6m0-6-5 6"/></symbol>
+    <symbol id="icon-cc" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM10 10H7v4h3m7-4h-3v4h3"/></symbol>
+    <symbol id="icon-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+    <symbol id="icon-reload" viewBox="0 0 24 24"><path d="M20 6v5h-5m5 0A8 8 0 1 0 20 15"/></symbol>
+    <symbol id="icon-copy" viewBox="0 0 24 24"><path d="M8 8h12v12H8zM16 4H4v12"/></symbol>
+    <symbol id="icon-share" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M5 15v5h14v-5"/></symbol>
+    <symbol id="icon-exit" viewBox="0 0 24 24"><path d="M11 5H5v14h6m2-7h8m-4-4 4 4-4 4"/></symbol>
+    <symbol id="icon-user" viewBox="0 0 24 24"><path d="M8 8a4 4 0 1 0 8 0 4 4 0 0 0-8 0Zm-3 13v-2a7 7 0 0 1 14 0v2"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="icon-send" viewBox="0 0 24 24"><path d="m3 4 18 8-18 8 3-8Zm3 8h15"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16m-11-3v6m6-16v6"/></symbol>
+    <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></symbol>
+    <symbol id="icon-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h1m-1 6h1m-1 6h1"/></symbol>
+    <symbol id="icon-pip" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM13 11h6v6h-6z"/></symbol>
+  </defs></svg>
   <main>
     <header class="player-header">
       <h1><span class="brand-play" aria-hidden="true"></span>Brisa Play</h1>
       <div class="open-file">
-        <button type="button" id="open-playlist">Importar lista M3U</button>
-        <button type="button" id="open-video">Abrir vídeo local</button>
-        <input type="file" id="playlist-file" accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl" hidden>
-        <input type="file" id="video-file" accept="video/*,.mp4,.webm" hidden>
+        <button type="button" class="icon-button" id="open-playlist" aria-label="Importar lista de mídia" title="Importar lista de mídia"><svg aria-hidden="true" focusable="false"><use href="#icon-list"/></svg></button>
+        <button type="button" class="icon-button" id="open-video" aria-label="Abrir mídia local" title="Abrir mídia local"><svg aria-hidden="true" focusable="false"><use href="#icon-folder"/></svg></button>
+        <button type="button" class="icon-button" id="open-profile" aria-label="Minha conta" title="Minha conta"><svg aria-hidden="true" focusable="false"><use href="#icon-user"/></svg></button>
+        <input type="file" id="playlist-file" accept=".m3u,.m3u8,.pls,.xspf,audio/x-mpegurl,application/vnd.apple.mpegurl" hidden>
+        <input type="file" id="video-file" accept="video/*,audio/*,.mkv,.mp4,.webm,.mp3,.aac,.m4a,.flac,.ogg,.wav" hidden>
         <input type="file" id="subtitles-file" accept=".vtt,text/vtt" hidden>
       </div>
     </header>
@@ -29,43 +56,61 @@
       <form class="source-form" id="source-form">
         <label class="source-address" for="source-url">
           Link do vídeo, da lista ou do complemento
-          <input id="source-url" type="url" placeholder="https://…" maxlength="8192" required autocomplete="off" spellcheck="false" aria-describedby="supported">
+          <input id="source-url" type="url" placeholder="https://… ou stremio://…" maxlength="8192" required autocomplete="off" spellcheck="false" aria-describedby="supported">
         </label>
         <label for="source-mode">Tipo de conteúdo
           <select id="source-mode"><option value="live">Ao vivo</option><option value="vod">Sob demanda</option></select>
         </label>
         <button type="submit" class="primary" id="open-url">Abrir vídeo</button>
         <button type="submit" id="install-list" value="list">Instalar lista</button>
-        <small id="supported">Links HTTPS de vídeo, listas M3U de até 16 MiB e complementos Stremio com manifest.json.</small>
+        <small id="supported">Cole um link de mídia, de uma lista M3U, PLS ou XSPF ou de um complemento Stremio ou Nuvio.</small>
       </form>
+      <p class="source-notice"><strong>Fontes de terceiros.</strong> O Brisa Play não hospeda nem distribui a mídia das listas e dos complementos importados. A disponibilidade depende do fornecedor. Quem importa ou reproduz conteúdo é responsável por verificar se tem autorização.</p>
     </details>
     <p id="input-status" role="status" hidden></p>
 
     <section class="watch-layout" id="watch-layout" aria-label="Reprodutor">
       <div id="screen" class="screen" hidden>
         <div class="picture">
-          <video id="video" controls playsinline preload="none" crossorigin="anonymous" controlslist="nodownload" aria-label="Vídeo" tabindex="0" hidden></video>
+          <video id="video" playsinline preload="none" aria-label="Mídia" tabindex="0" hidden></video>
+          <div class="media-preview" id="media-preview" aria-hidden="true" hidden>
+            <img id="media-preview-art" alt="" hidden>
+          </div>
+          <div class="audio-cover" id="audio-cover" hidden><img alt="" hidden><span aria-hidden="true"><svg aria-hidden="true" focusable="false"><use href="#icon-headphones"/></svg></span></div>
           <div class="playback-actions" id="video-actions" role="group" aria-label="Controles do Brisa Play">
-            <div class="media-actions">
-              <button type="button" id="skip-back" aria-label="Voltar 10 segundos" title="Voltar 10 segundos">−10 s</button>
-              <button type="button" id="skip-forward" aria-label="Avançar 10 segundos" title="Avançar 10 segundos">+10 s</button>
-              <button type="button" id="watch-party" aria-controls="party-dock" aria-expanded="false">Sala</button>
+            <div class="timeline" id="timeline" hidden>
+              <span id="current-time">0:00</span>
+              <input type="range" id="seek-position" min="0" max="0" step="any" value="0" aria-label="Posição da mídia">
+              <span id="total-time">0:00</span>
             </div>
-            <label for="quality" id="quality-label" hidden>Qualidade <select id="quality"></select></label>
+            <div class="media-actions">
+              <button type="button" class="icon-button" id="play-toggle" aria-label="Reproduzir" title="Reproduzir"><svg aria-hidden="true" focusable="false"><use href="#icon-play"/></svg></button>
+              <button type="button" class="icon-button" id="skip-back" aria-label="Voltar 10 segundos" title="Voltar 10 segundos"><svg aria-hidden="true" focusable="false"><use href="#icon-back"/></svg></button>
+              <button type="button" class="icon-button" id="skip-forward" aria-label="Avançar 10 segundos" title="Avançar 10 segundos"><svg aria-hidden="true" focusable="false"><use href="#icon-forward"/></svg></button>
+              <button type="button" class="icon-button" id="media-mute" aria-label="Silenciar" title="Silenciar" aria-pressed="false"><svg aria-hidden="true" focusable="false"><use href="#icon-volume"/></svg></button>
+              <input type="range" id="media-volume" min="0" max="1" step=".05" value="1" aria-label="Volume">
+            </div>
             <span id="current-resolution" hidden></span>
+            <button type="button" class="icon-button" id="watch-party" aria-label="Sala" title="Sala" aria-controls="party-dock" aria-expanded="false"><svg aria-hidden="true" focusable="false"><use href="#icon-chat"/></svg></button>
             <div class="room-controls" id="shared-controls" hidden>
-              <button type="button" id="room-mute" aria-pressed="false">Silenciar vídeo</button>
-              <button type="button" id="room-play">Reproduzir na sala</button>
-              <button type="button" id="room-pause">Pausar na sala</button>
-              <button type="button" id="room-back">−10 s</button>
-              <button type="button" id="room-forward">+10 s</button>
+              <button type="button" id="room-play" hidden>Reproduzir na sala</button>
+              <button type="button" id="room-pause" hidden>Pausar na sala</button>
+              <button type="button" id="room-back" hidden>Voltar na sala</button>
+              <button type="button" id="room-forward" hidden>Avançar na sala</button>
               <button type="button" id="unlock-video" hidden>Ativar reprodução neste aparelho</button>
             </div>
-            <label for="audio-track" id="audio-label" hidden>Áudio <select id="audio-track"></select></label>
-            <label for="subtitle-track" id="subtitle-label" hidden>Legendas <select id="subtitle-track"></select></label>
-            <button type="button" id="open-subtitles" hidden>Abrir legenda</button>
-            <button type="button" id="retry" hidden>Tentar novamente</button>
-            <button type="button" id="stop" hidden>Parar</button>
+            <details class="media-settings" id="media-settings">
+              <summary class="icon-button" aria-label="Configurações de reprodução" title="Configurações de reprodução"><svg aria-hidden="true" focusable="false"><use href="#icon-settings"/></svg></summary>
+              <div class="media-settings-menu">
+                <label for="quality" id="quality-label" hidden>Qualidade <select id="quality"></select></label>
+                <label for="audio-track" id="audio-label" hidden>Áudio <select id="audio-track"></select></label>
+                <label for="subtitle-track" id="subtitle-label" hidden>Legendas <select id="subtitle-track"></select></label>
+                <button type="button" class="icon-button" id="open-subtitles" aria-label="Abrir legenda local" title="Abrir legenda local" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-cc"/></svg></button>
+              </div>
+            </details>
+            <button type="button" class="icon-button" id="pip" aria-label="Imagem sobre imagem" title="Imagem sobre imagem" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-pip"/></svg></button>
+            <button type="button" class="icon-button" id="retry" aria-label="Tentar novamente" title="Tentar novamente" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-reload"/></svg></button>
+            <button type="button" class="icon-button" id="stop" aria-label="Parar" title="Parar" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-stop"/></svg></button>
             <button type="button" class="fullscreen-toggle" id="fullscreen" aria-label="Tela cheia" title="Tela cheia" aria-pressed="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                 <path class="fullscreen-enter" d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>
@@ -76,9 +121,19 @@
         </div>
         <div class="playback">
           <div class="playback-text">
-            <h2 id="playing-title">Pronto para reproduzir</h2>
+            <div class="playing-heading">
+              <h2 id="playing-title" tabindex="-1">Pronto para reproduzir</h2>
+              <button type="button" class="icon-button" id="close-preview" aria-label="Fechar ficha" title="Fechar ficha" hidden><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
+            </div>
             <p id="playback-status" role="status"></p>
             <small id="playing-credit" class="subtle" hidden></small>
+            <a id="open-official-media" target="_blank" rel="noopener noreferrer" hidden>Abrir na Pluto TV</a>
+            <div id="addon-details" class="addon-details" hidden></div>
+            <section id="addon-stream-panel" aria-label="Fontes e episódios" hidden>
+              <div id="addon-episodes"></div>
+              <p id="addon-stream-status" role="status"></p>
+              <div id="addon-stream-choices"></div>
+            </section>
           </div>
         </div>
       </div>
@@ -86,24 +141,24 @@
         <section id="room-panel" class="room-panel" aria-label="Sala do Brisa Play" hidden>
           <header>
             <h2>Sala <span id="room-code"></span></h2>
-            <button type="button" id="hide-room" aria-label="Recolher chat" title="Recolher chat">×</button>
+            <button type="button" class="icon-button" id="copy-code" aria-label="Copiar convite" title="Copiar convite"><svg aria-hidden="true" focusable="false"><use href="#icon-copy"/></svg></button>
+            <button type="button" class="icon-button" id="hide-room" aria-label="Recolher chat" title="Recolher chat"><svg aria-hidden="true" focusable="false"><use href="#icon-close"/></svg></button>
           </header>
-          <p id="room-members" class="subtle"></p>
+          <ul id="room-members" aria-label="Participantes"></ul>
           <div class="room-actions">
-            <button type="button" id="copy-code">Copiar convite</button>
-            <button type="button" id="share-video">Compartilhar vídeo atual</button>
-            <button type="button" id="accept-video" hidden>Abrir vídeo compartilhado</button>
-            <button type="button" id="voice-join" aria-pressed="false">Ouvir sala</button>
-            <button type="button" id="toggle-mic" hidden aria-pressed="false">Ligar microfone</button>
-            <button type="button" id="leave-room">Sair da sala</button>
-            <button type="button" id="room-logout">Sair da conta</button>
+            <button type="button" class="icon-button" id="share-video" aria-label="Compartilhar vídeo atual" title="Compartilhar vídeo atual"><svg aria-hidden="true" focusable="false"><use href="#icon-share"/></svg></button>
+            <button type="button" class="icon-button" id="voice-join" aria-label="Ouvir sala" title="Ouvir sala" aria-pressed="false"><svg aria-hidden="true" focusable="false"><use href="#icon-headphones"/></svg></button>
+            <button type="button" class="icon-button" id="toggle-mic" aria-label="Ligar microfone" title="Ligar microfone" hidden aria-pressed="false"><svg aria-hidden="true" focusable="false"><use href="#icon-micoff"/></svg></button>
+            <button type="button" class="icon-button" id="room-profile" aria-label="Editar meu perfil" title="Editar meu perfil"><svg aria-hidden="true" focusable="false"><use href="#icon-user"/></svg></button>
+            <button type="button" class="icon-button" id="leave-room" aria-label="Sair da sala" title="Sair da sala"><svg aria-hidden="true" focusable="false"><use href="#icon-exit"/></svg></button>
           </div>
+          <button type="button" id="accept-video" hidden>Abrir vídeo compartilhado</button>
           <p id="room-status" role="status"></p>
           <div id="room-chat" class="room-chat" role="log" aria-label="Mensagens da sala" tabindex="0"></div>
           <form id="chat-form" class="chat-compose">
             <label class="visually-hidden" for="chat-message">Mensagem</label>
             <input required maxlength="500" id="chat-message" placeholder="Escreva uma mensagem" autocomplete="off">
-            <button type="submit">Enviar</button>
+            <button type="submit" class="icon-button primary" title="Enviar mensagem" aria-label="Enviar mensagem"><svg aria-hidden="true" focusable="false"><use href="#icon-send"/></svg></button>
           </form>
           <div id="voice-audio"></div>
         </section>
@@ -145,6 +200,20 @@
         </dialog>
       </aside>
     </section>
+
+    <dialog id="profile-dialog" aria-labelledby="profile-title">
+      <header><h2 id="profile-title">Meu perfil</h2><form method="dialog"><button type="submit" class="icon-button" id="close-profile" aria-label="Fechar perfil" title="Fechar perfil"><svg aria-hidden="true" focusable="false"><use href="#icon-close"/></svg></button></form></header>
+      <form id="profile-form">
+        <div id="profile-preview"></div>
+        <label for="profile-name">Nome no chat <input id="profile-name" required maxlength="48" autocomplete="nickname"></label>
+        <label for="profile-photo">Link HTTPS da foto <input id="profile-photo" type="url" maxlength="1600" placeholder="https://…" autocomplete="off"></label>
+        <p id="profile-status" role="status"></p>
+        <div class="room-actions">
+          <button type="submit" class="primary">Salvar perfil</button>
+          <button type="button" id="room-logout">Sair da conta</button>
+        </div>
+      </form>
+    </dialog>
 
     <section class="library" aria-label="Catálogo e minha lista">
       <div class="library-bar">
@@ -207,20 +276,21 @@
         <button type="button" id="refresh-list">Carregar ou atualizar lista</button>
         <button type="button" id="remove-list">Remover lista</button>
       </div>
+      <section id="addon-setup" class="addon-setup" aria-label="Configuração do complemento" hidden>
+        <div>
+          <strong id="addon-setup-name"></strong>
+          <p>Conclua a configuração no site do complemento e copie o link de instalação que ele gerar.</p>
+        </div>
+        <div class="source-tools">
+          <a id="open-addon-setup" target="_blank" rel="noopener noreferrer">Abrir configuração</a>
+          <button type="button" id="enter-addon-link">Adicionar link configurado</button>
+        </div>
+      </section>
       <div id="items"></div>
       <button type="button" id="more-items" hidden>Carregar mais</button>
       <p id="empty-list">Carregando catálogo…</p>
     </section>
   </main>
 
-  <dialog id="addon-stream-dialog" aria-labelledby="addon-stream-title">
-    <div class="addon-dialog-heading">
-      <h2 id="addon-stream-title"></h2>
-      <form method="dialog"><button type="submit" aria-label="Fechar fontes">×</button></form>
-    </div>
-    <p id="addon-stream-status" role="status"></p>
-    <div id="addon-episodes"></div>
-    <div id="addon-stream-choices"></div>
-  </dialog>
 </body>
 </html>

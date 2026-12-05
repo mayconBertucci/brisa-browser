@@ -14,6 +14,7 @@ on:
       - 'src/center.css'
       - 'vendor/hls.js/**'
       - 'vendor/mpegts.js/**'
+      - 'vendor/dash.js/**'
       - 'installer/**'
       - 'docs/brisa.png'
       - 'Cargo.*'

@@ -78,6 +78,11 @@ const MENU_TOOLS: u16 = 253;
 const CHECK_UPDATES: u16 = 254;
 const SITE_PERMISSIONS: u16 = 256;
 const MAX_DOWNLOADS: usize = 64;
+const PLAYER_METADATA_LIMIT: usize = 4_096;
+const PLAYER_METADATA_QUEUE_LIMIT: usize = 24;
+// Even fully JSON-escaped inputs fit under the worker's request limit.
+const PLAYER_METADATA_BATCH: usize = 6;
+const PLAYER_METADATA_TARGET: &str = "pt";
 
 const HOME_PAGE: &str = include_str!("home.html");
 const GOOGLE_HOME: &str = "https://www.google.com/";
@@ -366,6 +371,7 @@ enum Pending {
     },
     PlayerMicrophone {
         tab: usize,
+        grant: Rc<Cell<bool>>,
         args: PermissionRequestedArgs,
         deferral: Deferral,
     },
@@ -390,6 +396,7 @@ struct Runtime {
     site_exceptions: RefCell<HashSet<(bool, String)>>,
     popup_exceptions: RefCell<HashSet<(bool, String)>>,
     pending: RefCell<VecDeque<Pending>>,
+    player_metadata_requests: RefCell<VecDeque<PlayerMetadataRequest>>,
     download_confirmation: Cell<bool>,
 }
 
@@ -467,6 +474,47 @@ struct Browser {
     inspector: Option<crate::inspector::Panel>,
     dock: crate::inspector::Side,
     translation: Option<PageTranslation>,
+    player_metadata_translation: Option<PlayerMetadataTranslation>,
+}
+
+#[derive(serde::Deserialize)]
+struct PlayerMetadataMessage {
+    #[serde(rename = "brisaMetadataTranslate")]
+    translate: bool,
+    id: u32,
+    text: String,
+}
+
+impl PlayerMetadataMessage {
+    fn parse(data: &str) -> Option<Self> {
+        // A control character can occupy six bytes in the JSON string.
+        if data.len() > PLAYER_METADATA_LIMIT * 6 + 128 {
+            return None;
+        }
+        serde_json::from_str::<Self>(data)
+            .ok()
+            .filter(|message| message.translate)
+    }
+
+    fn respond(web: &WebView, id: u32, text: Option<&str>) {
+        if let Ok(text) = serde_json::to_string(&text) {
+            let _ = web.execute_script(
+                &format!("globalThis.brisaMetadataTranslated?.({id}, {text})"),
+                |_| {},
+            );
+        }
+    }
+}
+
+struct PlayerMetadataRequest {
+    tab: usize,
+    navigation: u64,
+    message: PlayerMetadataMessage,
+}
+
+struct PlayerMetadataTranslation {
+    requests: Vec<(usize, u64, u32)>,
+    worker: translation::Worker,
 }
 
 #[derive(Clone, Copy)]
@@ -1134,6 +1182,7 @@ impl Browser {
             self.toolbar.update_zoom(tab.controller.zoom_factor());
         }
         let translation = self.poll_translation();
+        self.poll_player_metadata_translation();
         self.update_translation_notice();
         translation?;
         self.pending()
@@ -2217,6 +2266,80 @@ impl Browser {
             }
         }
         Ok(())
+    }
+
+    fn player_metadata_web(&self, id: usize, navigation: u64) -> Option<&WebView> {
+        let tab = self
+            .tabs
+            .iter()
+            .find(|tab| tab.id == id && tab.center == Some(CenterPage::Player))?;
+        let current = {
+            let page = tab.page.borrow();
+            page.nav_id == navigation && page.document_navigation == navigation
+        };
+        (current && tab.web.source() == player::URL).then_some(&tab.web)
+    }
+
+    fn poll_player_metadata_translation(&mut self) {
+        if let Some(job) = self.player_metadata_translation.take() {
+            if let Some(result) = job.worker.poll() {
+                let result = result.ok();
+                for (index, (tab, navigation, id)) in job.requests.into_iter().enumerate() {
+                    if let Some(web) = self.player_metadata_web(tab, navigation) {
+                        let text = result
+                            .as_ref()
+                            .and_then(|texts| texts.get(index))
+                            .map(String::as_str);
+                        PlayerMetadataMessage::respond(web, id, text);
+                    }
+                }
+            } else if job
+                .requests
+                .iter()
+                .any(|&(tab, navigation, _)| self.player_metadata_web(tab, navigation).is_some())
+            {
+                self.player_metadata_translation = Some(job);
+                return;
+            }
+        }
+
+        let (requests, phrases): (Vec<_>, Vec<_>) = {
+            let mut queue = self.runtime.player_metadata_requests.borrow_mut();
+            let batch_len = queue.len().min(PLAYER_METADATA_BATCH);
+            queue
+                .drain(..batch_len)
+                .filter_map(|request| {
+                    self.player_metadata_web(request.tab, request.navigation)?;
+                    let PlayerMetadataMessage { id, text, .. } = request.message;
+                    Some((
+                        (request.tab, request.navigation, id),
+                        translation::Phrase {
+                            language: String::new(),
+                            text,
+                        },
+                    ))
+                })
+                .unzip()
+        };
+        let tasks = translation::tasks(phrases, PLAYER_METADATA_TARGET);
+        if tasks.iter().any(|task| task.source.is_some()) {
+            if let Ok(worker) = translation::Worker::start(PLAYER_METADATA_TARGET, tasks) {
+                self.player_metadata_translation =
+                    Some(PlayerMetadataTranslation { requests, worker });
+            } else {
+                for (tab, navigation, id) in requests {
+                    if let Some(web) = self.player_metadata_web(tab, navigation) {
+                        PlayerMetadataMessage::respond(web, id, None);
+                    }
+                }
+            }
+        } else {
+            for ((tab, navigation, id), task) in requests.into_iter().zip(tasks) {
+                if let Some(web) = self.player_metadata_web(tab, navigation) {
+                    PlayerMetadataMessage::respond(web, id, Some(&task.text));
+                }
+            }
+        }
     }
 
     fn scan_translated_page(&mut self) {
@@ -3332,6 +3455,7 @@ impl Browser {
             }
             Some(Pending::PlayerMicrophone {
                 tab,
+                grant,
                 args,
                 deferral,
             }) => {
@@ -3351,7 +3475,12 @@ impl Browser {
                     ) == IDYES
                     && current_player(self)
                 {
-                    args.set_state(PermissionState::Allow)?;
+                    if self.current().is_ok_and(|current| !current.private) {
+                        let _ = args.set_saves_in_profile(true);
+                    }
+                    if args.set_state(PermissionState::Allow).is_ok() {
+                        grant.set(true);
+                    }
                 }
                 deferral.complete()?;
             }
@@ -4121,13 +4250,19 @@ fn prepare_center(
     let mut events = vec![
         web.on_navigation_starting({
             let transport = media_transport.clone();
+            let state = Rc::clone(&state);
             move |args| {
                 if args.uri() != center.document_url() {
                     let _ = args.set_cancel(true);
                 } else if let Some(transport) = &transport {
+                    state.borrow_mut().nav_id = args.navigation_id();
                     *transport.borrow_mut() = crate::player_transport::Playback::default();
                 }
             }
+        })?,
+        web.on_content_loading({
+            let state = Rc::clone(&state);
+            move |args| state.borrow_mut().document_navigation = args.navigation_id()
         })?,
         web.on_new_window_requested({
             let runtime = Rc::clone(&runtime);
@@ -4135,17 +4270,23 @@ fn prepare_center(
                 let _ = args.set_handled(true);
                 if media && args.is_user_initiated() {
                     let uri = args.uri();
-                    if let Some(url) = player::catalog_page(&uri) {
-                        runtime.enqueue(Pending::PlayerSite {
-                            tab: id,
-                            url,
-                            external: false,
-                        });
-                    } else if let Some(url) = player::party_page(&uri) {
+                    if let Some(url) = player::party_page(&uri) {
                         runtime.enqueue(Pending::PlayerSite {
                             tab: id,
                             url,
                             external: true,
+                        });
+                    } else if let Some(url) = protection::web_url(&uri).filter(|url| {
+                        url.scheme() == "https"
+                            && url.host_str() != Some("brisa.invalid")
+                            && !protection::is_local_network(url)
+                            && url.username().is_empty()
+                            && url.password().is_none()
+                    }) {
+                        runtime.enqueue(Pending::PlayerSite {
+                            tab: id,
+                            url,
+                            external: false,
                         });
                     }
                 }
@@ -4153,20 +4294,30 @@ fn prepare_center(
         })?,
         web.on_permission_requested({
             let runtime = Rc::clone(&runtime);
+            let grant = Rc::new(Cell::new(false));
             move |args| {
-                if args.set_state(PermissionState::Deny).is_err()
-                    || !media
-                    || args.kind() != PermissionKind::Microphone
-                    || !args.is_user_initiated()
-                    || site_permissions::origin(&args.uri())
-                        != site_permissions::origin(player::URL)
-                    || args.set_saves_in_profile(false).is_err()
-                {
+                let allowed_request = media
+                    && args.kind() == PermissionKind::Microphone
+                    && args.is_user_initiated()
+                    && url::Url::parse(&args.uri()).is_ok_and(|uri| {
+                        uri.scheme() == "https"
+                            && uri.host_str() == Some("brisa.invalid")
+                            && uri.port().is_none()
+                            && uri.username().is_empty()
+                            && uri.password().is_none()
+                    });
+                if allowed_request && (grant.get() || args.state() == PermissionState::Allow) {
+                    let _ = args.set_state(PermissionState::Allow);
+                    return;
+                }
+                let _ = args.set_saves_in_profile(false);
+                if args.set_state(PermissionState::Deny).is_err() || !allowed_request {
                     return;
                 }
                 if let Ok(deferral) = args.defer() {
                     runtime.enqueue(Pending::PlayerMicrophone {
                         tab: id,
+                        grant: Rc::clone(&grant),
                         args,
                         deferral,
                     });
@@ -4193,10 +4344,36 @@ fn prepare_center(
         })?,
         {
             let runtime = Rc::clone(&runtime);
+            let state = Rc::clone(&state);
+            let player_web = web.clone();
             web.on_web_message_received(move |args| {
                 if media {
                     if args.source() == player::URL {
                         let data = args.web_message_as_json();
+                        if let Some(message) = PlayerMetadataMessage::parse(&data) {
+                            let Some(navigation) = ({
+                                let page = state.borrow();
+                                (page.document_navigation == page.nav_id)
+                                    .then_some(page.document_navigation)
+                            }) else {
+                                return;
+                            };
+                            let mut queue = runtime.player_metadata_requests.borrow_mut();
+                            if queue.len() < PLAYER_METADATA_QUEUE_LIMIT
+                                && message.text.len() <= PLAYER_METADATA_LIMIT
+                                && !message.text.trim().is_empty()
+                            {
+                                queue.push_back(PlayerMetadataRequest {
+                                    tab: id,
+                                    navigation,
+                                    message,
+                                });
+                            } else {
+                                drop(queue);
+                                PlayerMetadataMessage::respond(&player_web, message.id, None);
+                            }
+                            return;
+                        }
                         if let Some(transport) = &media_transport
                             && transport.borrow_mut().handle(&data)
                         {
@@ -4520,6 +4697,7 @@ pub fn run() -> AppResult<()> {
         site_exceptions: RefCell::default(),
         popup_exceptions: RefCell::default(),
         pending: RefCell::default(),
+        player_metadata_requests: RefCell::default(),
         download_confirmation: Cell::new(false),
     });
     let mut browser = Browser {
@@ -4545,6 +4723,7 @@ pub fn run() -> AppResult<()> {
         inspector: None,
         dock: crate::inspector::Side::Right,
         translation: None,
+        player_metadata_translation: None,
     };
     let restored = browser.store.data.pinned_tabs.clone();
     for url in restored {
@@ -4661,6 +4840,7 @@ mod tests {
             site_exceptions: RefCell::new(HashSet::from([(false, "https://example.org".into())])),
             popup_exceptions: RefCell::default(),
             pending: RefCell::default(),
+            player_metadata_requests: RefCell::default(),
             download_confirmation: Cell::new(false),
         };
         assert!(!runtime.filter_enabled("https://example.org/article", false));
@@ -4689,6 +4869,7 @@ mod tests {
             site_exceptions: RefCell::default(),
             popup_exceptions: RefCell::new(HashSet::from([(false, "https://example.org".into())])),
             pending: RefCell::default(),
+            player_metadata_requests: RefCell::default(),
             download_confirmation: Cell::new(false),
         };
         let source = &NewWindowSource {

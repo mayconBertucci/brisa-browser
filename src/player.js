@@ -2,6 +2,12 @@
 
 const get = id => document.getElementById(id);
 const video = get("video");
+const audioCover = get("audio-cover");
+const mediaPlay = get("play-toggle");
+const mediaMute = get("media-mute");
+const mediaVolume = get("media-volume");
+const seekPosition = get("seek-position");
+const timeline = get("timeline");
 const sourceForm = get("source-form");
 const address = get("source-url");
 const contentType = get("source-mode");
@@ -25,13 +31,21 @@ const region = get("region");
 const genre = get("genre");
 const playlistFilter = get("playlist-filter");
 const addonCatalog = get("addon-catalog");
-const addonDialog = get("addon-stream-dialog");
+const screen = get("screen");
+const artworkStage = get("media-preview");
+const stageImage = get("media-preview-art");
+const mediaActions = get("video-actions");
+const playingTitle = get("playing-title");
+const closePreview = get("close-preview");
 const themeToggle = get("group-by-theme");
 const moreItems = get("more-items");
 const playlists = new Map();
 const PLAYLISTS_KEY = "brisa-play-playlists-v2";
 const LEGACY_PLAYLISTS_KEY = "brisa-play-playlists-v1";
 const LIBRARY_VIEW_KEY = "brisa-play-library-view-v1";
+const BESTCINE_ORIGIN = "https://bestcine.dpdns.org";
+const PLAYER_LOCALE = "pt-BR";
+const TRANSLATION_TIMEOUT = 115_000;
 let activeImport = null;
 let featured = null;
 let catalogLoaded = false;
@@ -39,16 +53,22 @@ let catalogLoaded = false;
 const LIST_BYTES = 16 * 1024 * 1024;
 const ADDON_BYTES = 4 * 1024 * 1024;
 const ADDON_TYPES = new Set(["tv", "channel", "movie", "series"]);
+const CINEMETA = new URL("https://v3-cinemeta.strem.io/manifest.json");
 const SOURCE_LIMIT = 20_000;
 const LIST_BATCH_SIZE = 84;
 let listLimit = LIST_BATCH_SIZE;
 let listFeed = null;
 const PLAYLIST_LIMIT = 24;
+const STORED_PLAYLIST_LIMIT = 26; // Inclui os dois espaços extras das compilações de teste anteriores.
 const RETRY_DELAY = [1500, 3500, 7000];
-const HLS_ACCESS_ERRORS = new Map([
+const MEDIA_ACCESS_ERRORS = new Map([
   [401, "O servidor da transmissão exige autenticação (HTTP 401)."],
-  [403, "O servidor da transmissão recusou o acesso (HTTP 403)."],
-  [404, "O servidor da transmissão não encontrou este link (HTTP 404)."],
+  [403, "A origem recusou a transmissão (HTTP 403). Confira a sessão, a validade do link e a disponibilidade na sua região."],
+  [404, "A origem não encontrou a transmissão (HTTP 404). Atualize a lista ou escolha outra fonte."],
+  [410, "A origem removeu a transmissão (HTTP 410). Atualize a lista."],
+  [415, "A origem enviou um formato que este player não reconhece (HTTP 415)."],
+  [429, "A origem limitou os acessos (HTTP 429). Aguarde antes de tentar novamente."],
+  [451, "A origem informou uma restrição legal para esta transmissão (HTTP 451)."],
 ]);
 const sources = new Map();
 let catalog = [];
@@ -57,14 +77,16 @@ let filterMode = "all";
 let session = null;
 let loadTicket = 0;
 let addonPlayback = null;
+let selectedAddonEntry = null;
 let addonSearchTimer = null;
 let playlistDatabase;
 
-function makeSource(raw, base) {
+function makeSource(raw, base, allowHttp = false) {
   if (typeof raw !== "string" || !raw || raw.length > 8192 || /[\u0000-\u0020\u007f]/u.test(raw)) return null;
   try {
     const url = new URL(raw, base);
-    if (url.protocol !== "https:" || url.username || url.password || url.origin === location.origin) return null;
+    if ((url.protocol !== "https:" && !(allowHttp && url.protocol === "http:"))
+        || !url.hostname || url.username || url.password || url.origin === location.origin) return null;
     const host = url.hostname.replace(/\.$/u, "");
     if (/^(?:localhost|.*\.(?:localhost|local|internal)|brisa\.invalid)$/iu.test(host)) return null;
     const ipv4 = /^(\d+)\.(\d+)\.\d+\.\d+$/u.exec(host);
@@ -80,6 +102,24 @@ function makeSource(raw, base) {
   } catch {
     return null;
   }
+}
+
+function iconLabel(button, label, icon) {
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  if (icon) button.querySelector("use")?.setAttribute("href", "#icon-" + icon);
+}
+
+function setArtwork(image, raw, onMissing) {
+  const url = makeSource(raw);
+  image.hidden = true;
+  image.removeAttribute("src");
+  if (!url) return;
+  image.referrerPolicy = "no-referrer";
+  image.decoding = "async";
+  image.onload = () => { image.hidden = false; };
+  image.onerror = () => { image.hidden = true; onMissing?.(); };
+  image.src = url.href;
 }
 
 function isAddonManifest(url) {
@@ -167,7 +207,7 @@ function renderResume() {
 try {
   const saved = JSON.parse(localStorage.getItem(PLAYLISTS_KEY) ?? localStorage.getItem(LEGACY_PLAYLISTS_KEY) ?? "[]");
   if (Array.isArray(saved)) {
-    for (const entry of saved.slice(0, PLAYLIST_LIMIT)) {
+    for (const entry of saved.slice(0, STORED_PLAYLIST_LIMIT)) {
       if (typeof entry?.title !== "string") continue;
       const title = entry.title.slice(0, 100);
       if (entry.local === true && typeof entry.key === "string" && entry.key.startsWith("file:")
@@ -180,7 +220,12 @@ try {
         const mode = isAddonManifest(url) ? "all" : entry.mode;
         if (!["live", "vod"].includes(mode) && !isAddonManifest(url)) continue;
         const key = `${mode} ${url.href}`;
-        playlists.set(key, { key, url: url.href, mode, title, catalog: entry.catalog });
+        const info = mode === "all" ? {
+          providerId: addonId(entry.providerId) ? entry.providerId : undefined,
+          configurationRequired: entry.configurationRequired === true,
+          streamSpecs: storedStreamSpecs(entry.streamSpecs),
+        } : {};
+        playlists.set(key, { key, url: url.href, mode, title, catalog: entry.catalog, ...info });
       }
     }
   }
@@ -188,14 +233,18 @@ try {
 
 function updatePlaylistOptions(selected = playlistFilter.value) {
   playlistFilter.replaceChildren(option("", "Todas as listas"),
-    ...[...playlists.values()].map(list => option(list.key, list.title)));
+    ...[...playlists.values()].map(list => option(list.key,
+      list.configurationRequired ? `${list.title} · configurar` : list.title)));
   if (playlists.has(selected)) playlistFilter.value = selected;
 }
 
 function savePlaylists() {
   try {
-    localStorage.setItem(PLAYLISTS_KEY, JSON.stringify([...playlists.values()].map(({ key, title, url, mode, local, catalog }) =>
-      local ? { key, title, mode, local } : { title, url, mode, catalog })));
+    localStorage.setItem(PLAYLISTS_KEY, JSON.stringify([...playlists.values()].map(list => {
+      const { key, title, url, mode, local, catalog, providerId, configurationRequired, streamSpecs } = list;
+      return local ? { key, title, mode, local }
+        : { title, url, mode, catalog, providerId, configurationRequired, streamSpecs };
+    })));
     localStorage.removeItem(LEGACY_PLAYLISTS_KEY);
     return true;
   } catch { return false; }
@@ -224,7 +273,7 @@ function storedPlaylistFile(action, key, text) {
 }
 
 async function openSavedPlaylist(list, refresh = false) {
-  if (!list || (list.loaded && !refresh)) return;
+  if (!list || ((list.loaded || list.configurationRequired) && !refresh)) return;
   const url = makeSource(list.url);
   if (url) {
     void importRemote(url, list.mode, list, undefined, 0, list.addon?.query);
@@ -243,17 +292,69 @@ async function openSavedPlaylist(list, refresh = false) {
   }
 }
 
-function remoteEntry(url, mode, name, hls = /\.m3u8?$/iu.test(url.pathname)) {
+const audioPath = /\.(?:mp3|aac|m4a|flac|oga|opus|ogg|wav)(?:\/)?$/iu;
+const hlsPath = /\.m3u8?(?:\/)?$/iu;
+const transportPath = /\.(?:ts|m2ts|flv)$/iu;
+
+function remoteEntry(url, mode, name, hls = hlsPath.test(url.pathname)) {
+  const isHttp = url.protocol === "http:";
+  const nativeHttp = isHttp && Boolean(transportBridge()) && /^\d+\.\d+\.\d+\.\d+$/u.test(url.hostname);
+  const nativeHls = nativeHttp && hls;
+  const canRelay = nativeHttp && !hls && mode === "live" && !audioPath.test(url.pathname)
+    && !/\.(?:mp4|webm|mov|ogv|flv|mpd)$/iu.test(url.pathname);
+  const target = new URL(url.href);
+  if (isHttp && !canRelay && !nativeHls) target.protocol = "https:";
+  const pluto = url.hostname === "jmp2.uk" && /^\/plu-([0-9a-f]{24})\.m3u8$/iu.exec(url.pathname);
   return {
     key: `${mode} ${url.href}`,
-    url: url.href,
+    url: target.href,
     mode,
     hls,
+    nativeHls,
+    dash: /\.mpd$/iu.test(url.pathname),
+    transport: canRelay ? "native" : transportPath.test(target.pathname) ? "direct" : "",
+    streamType: /\.flv$/iu.test(target.pathname) ? "flv" : "mpegts",
+    audio: audioPath.test(target.pathname),
+    upgraded: isHttp && !canRelay && !nativeHls,
+    officialPage: pluto ? "https://pluto.tv/br/live-tv/" + pluto[1] : "",
     title: name || url.hostname,
   };
 }
 
+function playlistEntry(urlText, title, art, group, id, base, mode) {
+  const url = makeSource(urlText, base, true);
+  if (!url) return null;
+  const entry = remoteEntry(url, mode, addonText(title, 200));
+  entry.group = entry.note = addonText(group);
+  entry.channelId = id;
+  entry.art = makeSource(art, base)?.href;
+  return entry;
+}
+
+function uniquePlaylist(entries) {
+  return [...new Map(entries.filter(Boolean).map(entry => [entry.key, entry])).values()].slice(0, SOURCE_LIMIT);
+}
+
 function parsePlaylist(text, base, mode) {
+  const input = text.trimStart();
+  if (/^\[playlist\]/iu.test(input)) {
+    const records = new Map();
+    for (const match of input.matchAll(/^(file|title)(\d{1,6})\s*=\s*(.*?)\s*$/gimu)) {
+      if (!records.has(match[2]) && records.size >= SOURCE_LIMIT) continue;
+      const item = records.get(match[2]) ?? {};
+      item[match[1].toLowerCase()] = match[3];
+      records.set(match[2], item);
+    }
+    return uniquePlaylist([...records.values()].map(item => playlistEntry(item.file, item.title, "", "", "", base, mode)));
+  }
+  if (/^(?:<\?xml|<playlist\b)/iu.test(input) && !/<!DOCTYPE/iu.test(input)) {
+    const xml = new DOMParser().parseFromString(input, "application/xml");
+    if (xml.documentElement.localName !== "playlist") return [];
+    return uniquePlaylist(Array.from(xml.getElementsByTagNameNS("*", "track")).slice(0, SOURCE_LIMIT).map(track => {
+      const field = name => [...track.children].find(element => element.localName === name)?.textContent?.trim();
+      return playlistEntry(field("location"), field("title"), field("image"), field("album"), "", base, mode);
+    }));
+  }
   const lines = text.split(/\r?\n/u);
   if (lines.some(line => line.trimStart().startsWith("#EXT-X-"))) {
     return base ? [remoteEntry(base, mode, "", true)] : [];
@@ -263,6 +364,8 @@ function parsePlaylist(text, base, mode) {
   const seen = new Set();
   let title = "";
   let group = "";
+  let artwork = "";
+  let id = "";
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
@@ -270,6 +373,8 @@ function parsePlaylist(text, base, mode) {
       const metadata = line.slice(8, 8200);
       title = /^(?:[^",]|"[^"]*")*,(.*)$/u.exec(metadata)?.[1].trim().slice(0, 200) ?? "";
       group = /(?:^|\s)group-title="([^"]{1,160})"/iu.exec(metadata)?.[1].trim() ?? "";
+      artwork = /(?:^|\s)tvg-logo="([^"]{1,2048})"/iu.exec(metadata)?.[1].trim() ?? "";
+      id = /(?:^|\s)tvg-id="([^"]{1,160})"/iu.exec(metadata)?.[1].trim() ?? "";
       continue;
     }
     if (line.startsWith("#EXTGRP:")) {
@@ -277,16 +382,15 @@ function parsePlaylist(text, base, mode) {
       continue;
     }
     if (line.startsWith("#")) continue;
-    const url = makeSource(line, base);
-    if (url && !seen.has(url.href)) {
-      seen.add(url.href);
-      const entry = remoteEntry(url, mode, title, !/\.(mp4|webm|mov|ogv)$/iu.test(url.pathname));
-      entry.group = group;
-      entry.note = group;
+    const entry = playlistEntry(line, title, artwork, group, id, base, mode);
+    if (entry && !seen.has(entry.key)) {
+      seen.add(entry.key);
       entries.push(entry);
     }
     title = "";
     group = "";
+    artwork = "";
+    id = "";
     if (entries.length >= SOURCE_LIMIT) break;
   }
   return entries;
@@ -350,11 +454,108 @@ function addonQuery() {
   return search.value.trim().slice(0, 120).replace(/\p{Surrogate}/gu, "\uFFFD");
 }
 
+const previewLoads = new WeakMap();
+const previewObserver = new IntersectionObserver(changes => {
+  for (const { target, isIntersecting } of changes) {
+    if (!isIntersecting) continue;
+    previewObserver.unobserve(target);
+    previewLoads.get(target)?.();
+  }
+}, { rootMargin: "200px" });
+const imdbCache = new Map();
+const imdbQueue = [];
+let imdbActive = 0;
+
+function pumpMetadataQueue() {
+  while (imdbActive < 4 && imdbQueue.length) {
+    const { url, resolve } = imdbQueue.shift();
+    imdbActive++;
+    const abort = AbortSignal.timeout(7000);
+    loadAddonJson(url, abort)
+      .then(result => resolve(result?.meta ?? null), () => resolve(null))
+      .finally(() => { imdbActive--; pumpMetadataQueue(); });
+  }
+}
+
+function previewMetadata(entry, priority = false) {
+  const { type, id, metadata, manifestUrl } = entry.addon ?? {};
+  if (!manifestUrl) return Promise.resolve(null);
+  const usesImdb = ["movie", "series"].includes(type) && /^tt\d+$/u.test(id);
+  if (!usesImdb && !supportsAddonResource(metadata, type, id)) return Promise.resolve(null);
+  const url = addonResource(usesImdb ? CINEMETA : manifestUrl, "meta", type, id);
+  const key = url.href;
+  if (!imdbCache.has(key)) {
+    if (imdbCache.size >= 700) imdbCache.delete(imdbCache.keys().next().value);
+    const promise = new Promise(resolve => {
+      const job = { url, resolve };
+      if (priority) imdbQueue.unshift(job);
+      else imdbQueue.push(job);
+    });
+    imdbCache.set(key, promise);
+    pumpMetadataQueue();
+  } else if (priority) {
+    const index = imdbQueue.findIndex(job => job.url.href === key);
+    if (index > 0) imdbQueue.unshift(imdbQueue.splice(index, 1)[0]);
+  }
+  return imdbCache.get(key);
+}
+
+function showRating(badge, value) {
+  badge.hidden = !value;
+  if (!value) return;
+  const brand = document.createElement("strong");
+  brand.textContent = "IMDb";
+  badge.replaceChildren(brand, document.createTextNode(value.toLocaleString(PLAYER_LOCALE, { minimumFractionDigits: 1 })));
+  badge.setAttribute("aria-label", `Nota IMDb de ${value.toLocaleString(PLAYER_LOCALE)} em 10`);
+}
+
+function hydrateCard(tile, image, badge, entry) {
+  if (!tile.isConnected) return;
+  const hasArtwork = makeSource(entry.art);
+  const addArtwork = candidates => {
+    const urls = [...new Set(candidates)].filter(url => url && url !== entry.art);
+    function next() { if (tile.isConnected && urls.length) setArtwork(image, urls.shift(), next); }
+    return next;
+  };
+  if (entry.mode === "live") {
+    const directory = async () => {
+      if (!tile.isConnected) return;
+      const meta = await previewMetadata(entry);
+      const photo = addonDetails(meta).art;
+      const useDirectory = async () => {
+        if (!tile.isConnected) return;
+        const urls = await globalThis.brisaChannelLogos?.({ id: entry.channelId, title: entry.title, region: entry.region });
+        addArtwork(urls ?? [])();
+      };
+      if (photo && photo !== entry.art) setArtwork(image, photo, useDirectory);
+      else void useDirectory();
+    };
+    if (hasArtwork) setArtwork(image, entry.art, directory);
+    else void directory();
+    return;
+  }
+  let artworkFailed = !hasArtwork;
+  const loadImdb = () => {
+    if (!tile.isConnected) return;
+    void previewMetadata(entry).then(meta => {
+      if (!meta || !tile.isConnected) return;
+      const extra = addonDetails(meta);
+      if (!entry.rating && extra.rating) entry.rating = extra.rating;
+      if (!entry.art && extra.art) entry.art = extra.art;
+      showRating(badge, entry.rating);
+      if (artworkFailed && extra.art) setArtwork(image, extra.art);
+    });
+  };
+  if (hasArtwork) setArtwork(image, entry.art, () => { artworkFailed = true; loadImdb(); });
+  if (!entry.rating || artworkFailed) loadImdb();
+}
+
 function makeCard(entry, builtIn, selectEntry, removeEntry) {
   const tile = document.createElement("li");
   const isSite = entry.kind === "site";
   const card = isSite ? document.createElement("a") : makeButton("");
   card.className = "catalog-entry";
+  card.dataset.entry = entry.key ?? "";
   if (session?.entry === entry) card.setAttribute("aria-current", "true");
   if (isSite) {
     card.href = entry.url;
@@ -376,11 +577,20 @@ function makeCard(entry, builtIn, selectEntry, removeEntry) {
   art.dataset.tone = tones.get(`${entry.region}:${entry.genre}`) ?? tones.get(entry.genre) ?? "green";
   art.setAttribute("aria-hidden", "true");
   art.textContent = entry.mark ?? (entry.mode === "live" ? "Ao vivo" : "▶");
+  const image = document.createElement("img");
+  image.alt = "";
+  image.hidden = true;
+  art.dataset.poster = String(entry.mode === "vod" && Boolean(entry.addon));
+  art.dataset.logo = String(entry.mode === "live");
+  art.append(image);
   const copy = document.createElement("span");
   copy.className = "card-copy";
   const title = document.createElement("strong");
   title.textContent = entry.title;
-  copy.append(title);
+  const rating = document.createElement("span");
+  rating.className = "imdb-badge";
+  showRating(rating, entry.rating);
+  copy.append(title, rating);
   if (entry.note) {
     const note = document.createElement("small");
     note.textContent = entry.note;
@@ -392,6 +602,8 @@ function makeCard(entry, builtIn, selectEntry, removeEntry) {
   copy.append(action);
   card.append(art, copy);
   tile.append(card);
+  previewLoads.set(tile, () => hydrateCard(tile, image, rating, entry));
+  previewObserver.observe(tile);
 
   if (!builtIn || removeEntry) {
     const remove = makeButton("×");
@@ -498,8 +710,9 @@ function renderList(reset = false) {
   themeToggle.hidden = libraryView !== "catalog";
   playlistFilter.closest("label").hidden = builtIn || !playlists.size;
   get("source-tools").hidden = builtIn || !chosen;
-  get("refresh-list").hidden = !chosen?.url && !chosen?.local;
-  get("addon-catalog-label").hidden = !chosen?.addon;
+  get("refresh-list").hidden = Boolean(chosen?.configurationRequired) || !chosen?.url && !chosen?.local;
+  renderAddonSetup(builtIn ? null : chosen);
+  get("addon-catalog-label").hidden = !chosen?.addon?.catalogs.length;
   if (chosen?.addon && addonCatalog.catalogs !== chosen.addon.catalogs) {
     addonCatalog.replaceChildren(...chosen.addon.catalogs.map((entry, index) => option(index, entry.title)));
     addonCatalog.catalogs = chosen.addon.catalogs;
@@ -519,13 +732,15 @@ function renderList(reset = false) {
     }
     available.push(entry);
   }
-  emptyList.hidden = available.length > 0;
+  emptyList.hidden = available.length > 0 || !builtIn && Boolean(chosen?.configurationRequired);
   emptyList.textContent = !catalogLoaded && builtIn ? "Carregando catálogo…"
+    : chosen?.addon?.providerOnly ? "Este complemento oferece fontes. Abra um título em outro catálogo para consultá-lo."
     : term || builtIn ? "Nenhum item encontrado. Tente mudar a busca ou os filtros."
     : chosen?.url ? "Carregue esta lista para ver os canais disponíveis."
     : "Importe uma lista M3U, adicione um complemento ou abra um vídeo.";
   get("catalog-results").textContent = available.length === 1 ? "1 resultado" : `${available.length} resultados`;
   shelfObserver.disconnect();
+  previewObserver.disconnect();
   renderResume();
   listFeed = null;
   moreItems.hidden = true;
@@ -559,6 +774,8 @@ function detach() {
     clearTimeout(old.stall);
     clearTimeout(old.retry);
     old.hls?.destroy();
+    if (old.entry.nativeHls) transportBridge()?.postMessage({ brisaTransport: "hlsstop" });
+    old.dash?.destroy();
     old.transport?.destroy();
     if (old.captionUrl) URL.revokeObjectURL(old.captionUrl);
     old.captionTrack?.remove();
@@ -571,8 +788,9 @@ function detach() {
 function stop() {
   if (fullscreenElement()) void toggleFullscreen();
   detach();
+  clearAddonSelection();
   video.hidden = true;
-  get("screen").hidden = true;
+  screen.hidden = true;
   get("playing-title").textContent = "Pronto para reproduzir";
   stopButton.hidden = true;
   retryButton.hidden = true;
@@ -588,37 +806,57 @@ function stop() {
 
 function fail(state, message, transient) {
   if (session !== state || state.retry || state.failed) return;
-  clearTimeout(state.stall);
+  clearStall(state);
   state.failed = true;
+  refreshPlaybackButtons();
   state.hls?.stopLoad();
   state.transport?.unload();
   video.pause();
   const currentTime = video.currentTime || state.position;
   state.position = state.entry.mode === "vod" ? currentTime : 0;
-  const wait = transient && RETRY_DELAY[state.attempt];
+  const maxRetries = state.entry.mode === "live" ? 1 : RETRY_DELAY.length;
+  const wait = transient && state.attempt < maxRetries && RETRY_DELAY[state.attempt];
   if (wait) {
-    status(`Reconectando… tentativa ${state.attempt + 1} de ${RETRY_DELAY.length}.`);
+    status(`Reconectando… tentativa ${state.attempt + 1} de ${maxRetries}.`);
     state.retry = setTimeout(() => {
-      if (session === state) start(state.entry, state.position, state.attempt + 1, true, state.fromRoom);
+      if (session === state) {
+        start(state.entry, state.position, state.attempt + 1, true, state.fromRoom, state.hlsFallbackError);
+      }
     }, wait);
     return;
   }
   status(message, true);
-  retryButton.textContent = state.entry.reloadAddonSource ? "Buscar fonte novamente" : "Tentar novamente";
+  if (state.entry.officialPage) {
+    const official = get("open-official-media");
+    official.href = state.entry.officialPage;
+    official.hidden = false;
+  }
+  iconLabel(retryButton, state.entry.reloadAddonSource ? "Buscar fonte novamente" : "Tentar novamente");
   retryButton.hidden = false;
 }
 
-function armStall(state, delay) {
+function clearStall(state) {
   clearTimeout(state.stall);
+  state.stall = undefined;
+}
+
+function armStall(state, delay) {
+  if (state.stall || state.failed) return;
   state.stall = setTimeout(() => {
-    if (session === state && state.hls && !state.hls.autoLevelEnabled) {
+    state.stall = undefined;
+    if (session !== state) return;
+    if (!state.qualityRecovered && state.hls && !state.hls.autoLevelEnabled) {
+      state.qualityRecovered = true;
       state.hls.currentLevel = -1;
       quality.value = "-1";
       status("Ajustando a qualidade pela conexão…");
       armStall(state, 8000);
       return;
     }
-    fail(state, "A fonte parou de enviar vídeo. Tente novamente ou escolha outra fonte.", !state.entry.local);
+    const message = state.started ? "A fonte parou de enviar dados."
+      : "A fonte demorou demais para iniciar.";
+    const startupError = !state.started && state.hlsFallbackError;
+    fail(state, startupError || `${message} Tente novamente ou escolha outra fonte.`, state.started && !state.entry.local);
   }, delay);
 }
 
@@ -703,26 +941,38 @@ function addCaption(state, content) {
 }
 
 function beginPlayback(state) {
-  armStall(state, 18_000);
+  if (session !== state || state.failed) return;
+  armStall(state, 25_000);
   video.play().catch(error => {
     if (session !== state || state.failed || error.name !== "NotAllowedError") return;
-    clearTimeout(state.stall);
+    clearStall(state);
     status("Pressione Play para iniciar.");
   });
 }
 
-function start(entry, position, attempt = 0, autoplay = true, fromRoom = false) {
+function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, hlsFallbackError = "") {
   detach();
+  if (!entry.mediaInfo) clearAddonSelection();
   const key = fromRoom ? null : historyKey(entry);
   position ??= viewing.get(key)?.position ?? 0;
-  const state = { entry, attempt, position, historyKey: key, restoring: position > 0, fromRoom, events: new AbortController(), lastTime: 0 };
+  const state = { entry, attempt, position, historyKey: key, restoring: position > 0, fromRoom, hlsFallbackError, events: new AbortController() };
   session = state;
-  get("playing-title").textContent = entry.title;
+  refreshPlaybackButtons();
+  playingTitle.textContent = entry.title;
+  artworkStage.hidden = true;
+  mediaActions.hidden = false;
+  closePreview.hidden = true;
   const credit = get("playing-credit");
   credit.textContent = entry.note ?? "";
-  credit.hidden = !entry.note;
+  credit.hidden = !entry.note || Boolean(entry.mediaInfo);
   get("screen").hidden = false;
+  const official = get("open-official-media");
+  official.hidden = true;
+  official.removeAttribute("href");
+  audioCover.hidden = !entry.audio;
+  setArtwork(audioCover.querySelector("img"), entry.art);
   video.hidden = false;
+  get("media-settings").open = false;
   retryButton.hidden = true;
   stopButton.hidden = false;
   audioLabel.hidden = true;
@@ -732,17 +982,19 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false) 
   resolution.hidden = true;
   get("open-subtitles").hidden = false;
   feedback("");
-  status(attempt ? "Restabelecendo a reprodução…" : "Carregando o vídeo…");
+  status(attempt ? "Restabelecendo a reprodução…" : entry.upgraded ? "Verificando se a origem oferece HTTPS…" : "Carregando…");
   if (!fromRoom) window.dispatchEvent(new CustomEvent("brisa-play-local-source", { detail: entry.url }));
   renderList();
   const on = (event, callback) => video.addEventListener(event, callback, { signal: state.events.signal });
 
   on("loadedmetadata", () => {
+    state.metadataLoaded = true;
     if (entry.mode === "vod" && position > 0) {
       video.currentTime = Math.min(position, Number.isFinite(video.duration) ? video.duration : position);
     }
     state.restoring = false;
     showResolution();
+    audioCover.hidden = Boolean(video.videoWidth);
     displaySubtitles(state);
     if (!state.hls && video.audioTracks?.length > 1) {
       trackSelect.replaceChildren(...Array.from(video.audioTracks, (track, index) =>
@@ -751,25 +1003,25 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false) 
       audioLabel.hidden = false;
     }
   });
-  on("resize", showResolution);
+  on("resize", () => { showResolution(); audioCover.hidden = Boolean(video.videoWidth); });
   on("playing", () => {
     if (state.failed) return;
-    clearTimeout(state.stall);
-    state.lastTime = video.currentTime;
+    clearStall(state);
+    state.started = true;
     status(entry.mode === "live" ? "Ao vivo" : "Sob demanda");
   });
-  on("timeupdate", () => {
-    rememberPosition(state);
-    if (!video.paused && video.currentTime - state.lastTime >= 15) state.attempt = 0;
+  on("timeupdate", () => rememberPosition(state));
+  on("play", () => {
+    armStall(state, state.started ? 14_000 : 25_000);
   });
   on("waiting", () => {
     if (video.paused || state.failed) return;
     status("Carregando mais vídeo…");
-    armStall(state, 14_000);
+    if (state.started) armStall(state, 14_000);
   });
   on("pause", () => {
     rememberPosition(state, true);
-    clearTimeout(state.stall);
+    clearStall(state);
     if (!state.failed && !video.ended && video.currentTime > 0) status("Pausado");
   });
   on("ended", () => {
@@ -777,29 +1029,86 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false) 
     if (entry.mode === "live") fail(state, "O sinal ao vivo terminou ou foi interrompido.", true);
     else status("Vídeo concluído.");
   });
-  on("error", () => {
+  on("error", async () => {
     const code = video.error?.code;
     if (!code || code === MediaError.MEDIA_ERR_ABORTED) return;
     if (entry.local && code === MediaError.MEDIA_ERR_DECODE) {
       fail(state, "O Brisa não conseguiu decodificar este arquivo de vídeo.", false);
       return;
     }
-    const compatible = code !== MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && code !== MediaError.MEDIA_ERR_DECODE;
-    fail(state, compatible ? "O vídeo perdeu a conexão." : "Não foi possível reproduzir este vídeo. Confira o formato e o acesso ao link.",
-      compatible && !entry.local);
+    if (state.hls || state.dash || state.transport) return;
+    if (entry.officialPage) {
+      fail(state, "Não foi possível abrir o sinal da Pluto TV neste player. Abra o canal no site oficial.", false);
+      return;
+    }
+    if (state.checkedDirect) return;
+    state.checkedDirect = true;
+    const result = entry.local ? null : await probeMedia(entry.url, state.events.signal);
+    if (session !== state || state.failed) return;
+    if (result?.code) {
+      fail(state, MEDIA_ACCESS_ERRORS.get(result.code) ?? `O servidor da mídia respondeu HTTP ${result.code}.`,
+        result.code >= 500 && result.code !== 501 && (!hlsFallbackError || state.started));
+      return;
+    }
+    if (hlsFallbackError && !state.started) {
+      fail(state, hlsFallbackError, false);
+      return;
+    }
+    if (!entry.local && !entry.hls && !state.metadataLoaded && code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
+      const flags = revealedFormat(result?.type, entry);
+      if (flags) {
+        start({ ...entry, ...flags }, state.position, state.attempt, autoplay, fromRoom);
+        return;
+      }
+    }
+    if (entry.upgraded) {
+      fail(state, "A fonte HTTP não entregou mídia pelo endereço HTTPS equivalente.", false);
+      return;
+    }
+    if (code === MediaError.MEDIA_ERR_DECODE) {
+      fail(state, "Os codecs da mídia não foram decodificados neste aparelho. Escolha outra fonte ou versão do arquivo.", false);
+    } else if (code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
+      const type = result?.type;
+      const message = type?.startsWith("text/html")
+        ? "O endereço aponta para uma página. Use o link direto da mídia ou abra a página do provedor."
+        : type ? `O formato da fonte (${type}) não iniciou neste aparelho. Escolha outra fonte.`
+          : "O aparelho não reconheceu a fonte de mídia. O servidor pode ter bloqueado a leitura ou enviado um formato incompatível.";
+      fail(state, message, false);
+    } else {
+      fail(state, "A mídia perdeu a conexão.", !entry.local);
+    }
   });
 
-  if (entry.transport) {
-    void startNativeTransport(state, autoplay);
+  if (entry.dash) {
+    void startDash(state, autoplay);
     return;
   }
-  if (entry.hls && globalThis.Hls?.isSupported()) {
+  if (entry.transport) {
+    void startTransport(state, autoplay);
+    return;
+  }
+  if (entry.nativeHls && !globalThis.Hls?.isSupported()) {
+    fail(state, "O leitor HLS deste aparelho não conseguiu abrir a fonte HTTP.", false);
+    return;
+  }
+  if (entry.hls && !hlsFallbackError && globalThis.Hls?.isSupported()
+      && (entry.nativeHls || globalThis.chrome?.webview || !video.canPlayType("application/vnd.apple.mpegurl"))) {
     const { Events, ErrorTypes } = Hls;
+    const live = entry.mode === "live";
+    const noRetries = { timeoutRetry: null, errorRetry: null };
     const hls = new Hls({
       lowLatencyMode: false,
-      maxBufferLength: entry.mode === "live" ? 45 : 30,
+      maxBufferLength: live ? 45 : 30,
       liveSyncDurationCount: 4,
       backBufferLength: 25,
+      manifestLoadPolicy: { default: {
+        maxTimeToFirstByteMs: 12_000, maxLoadTimeMs: 15_000, ...noRetries,
+      } },
+      ...(live ? {
+        playlistLoadPolicy: { default: { maxTimeToFirstByteMs: 10_000, maxLoadTimeMs: 14_000, ...noRetries } },
+        fragLoadPolicy: { default: { maxTimeToFirstByteMs: 10_000, maxLoadTimeMs: 18_000, ...noRetries } },
+      } : {}),
+      ...(entry.nativeHls ? { loader: nativeHlsLoader(entry.url) } : {}),
       xhrSetup(_xhr, url) {
         if (!makeSource(url, entry.url)) throw new Error("Endereço de mídia não permitido.");
       },
@@ -817,8 +1126,8 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false) 
     hls.on(Events.AUDIO_TRACK_SWITCHING, () => { if (session === state) displayTracks(hls); });
     hls.on(Events.SUBTITLE_TRACKS_UPDATED, () => { if (session === state) displaySubtitles(state); });
     hls.on(Events.MANIFEST_PARSED, () => { if (session === state) displayQuality(hls); });
-    hls.on(Events.ERROR, (_event, error) => {
-      if (!error.fatal || session !== state) return;
+    hls.on(Events.ERROR, async (_event, error) => {
+      if (!error.fatal || session !== state || state.failed) return;
       if (error.type === ErrorTypes.MEDIA_ERROR && !state.mediaRecovered) {
         state.mediaRecovered = true;
         status("Restabelecendo o áudio e o vídeo…");
@@ -826,9 +1135,46 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false) 
         armStall(state, 14_000);
         return;
       }
-      const accessError = HLS_ACCESS_ERRORS.get(error.response?.code);
-      fail(state, accessError ?? "A transmissão HLS está indisponível. Confira o link e se o servidor permite reprodução no navegador.",
-        error.type === ErrorTypes.NETWORK_ERROR && !accessError);
+      const responseCode = Number(error.response?.code || error.networkDetails?.status);
+      let code = responseCode >= 300 ? responseCode : 0;
+      const { ErrorDetails } = Hls;
+      const manifestError = [ErrorDetails.MANIFEST_LOAD_ERROR, ErrorDetails.MANIFEST_LOAD_TIMEOUT].includes(error.details);
+      if (!code && manifestError && !entry.nativeHls && error.details !== ErrorDetails.MANIFEST_LOAD_TIMEOUT) {
+        const result = await probeMedia(entry.url, state.events.signal);
+        if (session !== state || state.failed) return;
+        code = result?.code ?? 0;
+      }
+      const accessError = MEDIA_ACCESS_ERRORS.get(code);
+      const bridgeError = entry.nativeHls && new Map([
+        [413, "Um recurso HLS excedeu o tamanho aceito pela ponte HTTP."],
+        [422, "A playlist pediu um recurso HTTP em outro endereço ou porta."],
+        [424, "A origem redirecionou a playlist para um endereço incompatível com a ponte HTTP."],
+        [504, "A playlist ou um segmento demorou demais para responder."],
+        [520, "A conexão HTTP caiu antes de a origem entregar o recurso HLS."],
+      ]).get(code);
+      const stage = manifestError ? "a playlist HLS" : "parte da transmissão HLS";
+      const timedOut = [ErrorDetails.MANIFEST_LOAD_TIMEOUT, ErrorDetails.LEVEL_LOAD_TIMEOUT,
+        ErrorDetails.FRAG_LOAD_TIMEOUT].includes(error.details);
+      const invalidPlaylist = [ErrorDetails.MANIFEST_PARSING_ERROR, ErrorDetails.LEVEL_PARSING_ERROR,
+        ErrorDetails.LEVEL_EMPTY_ERROR].includes(error.details);
+      const message = !code
+        ? entry.officialPage
+          ? "A Pluto TV restringe este sinal na reprodução incorporada. Abra o canal no site oficial."
+          : timedOut ? `A origem demorou demais para enviar ${stage}.`
+            : invalidPlaylist ? "A origem não enviou uma playlist HLS válida."
+              : entry.nativeHls ? `Não foi possível obter ${stage} pelo endereço HTTP da fonte.`
+                : `Não foi possível acessar ${stage}. Confira o link e se a origem permite reprodução no navegador (CORS).`
+        : `Não foi possível reproduzir ${stage} (HTTP ${code}).`;
+      if (!code && manifestError && !entry.nativeHls && !entry.upgraded
+          && globalThis.chrome?.webview && entry.url.startsWith("https:")
+          && video.canPlayType("application/vnd.apple.mpegurl")) {
+        start(entry, state.position, state.attempt, autoplay, fromRoom, message);
+        return;
+      }
+      fail(state, bridgeError || accessError || (entry.upgraded && !code
+        ? "A origem HTTP não entregou uma playlist HLS por HTTPS." : message),
+        error.type === ErrorTypes.NETWORK_ERROR && !entry.upgraded && !entry.officialPage
+          && (code >= 500 && code !== 501 || !code && state.started));
     });
     hls.loadSource(entry.url);
     hls.attachMedia(video);
@@ -840,27 +1186,209 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false) 
   if (autoplay) beginPlayback(state);
 }
 
+function nativeHlsLoader(root) {
+  const bridge = transportBridge();
+  const DefaultLoader = Hls.DefaultConfig.loader;
+  const origin = new URL(root).origin;
+  bridge.postMessage({ brisaTransport: "hlsstart", url: root });
+  return class {
+    constructor(config) {
+      this.regular = new DefaultLoader(config);
+      this.stats = this.regular.stats;
+    }
+
+    load(context, config, callbacks) {
+      this.context = context;
+      const url = makeSource(context.url, root, true);
+      if (url?.protocol === "https:") {
+        this.regular.load(context, config, callbacks);
+        this.stats = this.regular.stats;
+        return;
+      }
+      if (!url || url.origin !== origin) {
+        queueMicrotask(() => callbacks.onError({ code: 422, text: "Origem HTTP incompatível" }, context, null, this.stats));
+        return;
+      }
+      const request = new AbortController();
+      this.request = request;
+      const id = crypto.getRandomValues(new Uint32Array(1))[0];
+      const range = Number.isSafeInteger(context.rangeStart) && Number.isSafeInteger(context.rangeEnd)
+        && context.rangeEnd > context.rangeStart ? [context.rangeStart, context.rangeEnd - 1] : undefined;
+      this.stats.loading.start = performance.now();
+      this.id = id;
+      bridge.postMessage({ brisaTransport: "hlsload", id, url: url.href, ...(range && { range }) });
+      void this.receive(id, url, context, config, callbacks, request);
+    }
+
+    async receive(id, url, context, config, callbacks, request) {
+      const chunks = [];
+      const stat = this.stats;
+      const deadline = AbortSignal.timeout(Math.min(config.timeout || 25_000, 30_000));
+      const signal = eitherSignal(request.signal, deadline);
+      let code = 0;
+      try {
+        while (!signal.aborted) {
+          const reply = await fetch(`/player-hls?id=${id}`, { credentials: "omit", cache: "no-store", signal });
+          if (reply.status === 204) {
+            await new Promise(resolve => setTimeout(resolve, 35));
+            continue;
+          }
+          if (reply.status === 205) {
+            const bytes = new Uint8Array(stat.loaded);
+            let position = 0;
+            for (const chunk of chunks) {
+              bytes.set(chunk, position);
+              position += chunk.byteLength;
+            }
+            stat.total = stat.loaded;
+            stat.loading.end = performance.now();
+            const data = context.responseType === "arraybuffer" ? bytes.buffer : new TextDecoder().decode(bytes);
+            const resolved = makeSource(reply.headers.get("X-Brisa-Hls-Url"), url, true);
+            callbacks.onSuccess({ data, url: resolved?.origin === origin ? resolved.href : url.href, code: 200 }, stat, context, null);
+            return;
+          }
+          if (reply.status !== 200) { code = reply.status; break; }
+          const data = new Uint8Array(await reply.arrayBuffer());
+          if (!stat.loading.first) stat.loading.first = performance.now();
+          stat.loaded += data.byteLength;
+          if (stat.loaded > 12 * 1024 * 1024) { code = 413; break; }
+          chunks.push(data);
+        }
+        if (deadline.aborted) callbacks.onTimeout(stat, context, null);
+        else if (!request.signal.aborted) callbacks.onError({ code, text: "Origem HTTP recusou o recurso HLS" }, context, null, stat);
+      } catch {
+        if (request.signal.aborted) return;
+        if (deadline.aborted) callbacks.onTimeout(stat, context, null);
+        else callbacks.onError({ code, text: "Conexão HTTP interrompida" }, context, null, stat);
+      } finally {
+        if (this.id === id) {
+          this.id = null;
+          this.request = null;
+          bridge.postMessage({ brisaTransport: "hlsclose", id });
+        }
+      }
+    }
+
+    abort() {
+      if (this.request) {
+        this.stats.aborted = true;
+        this.request.abort();
+        bridge.postMessage({ brisaTransport: "hlsclose", id: this.id });
+        this.request = null;
+        this.id = null;
+      } else {
+        this.regular.abort();
+      }
+    }
+
+    destroy() { this.abort(); this.regular.destroy(); }
+  };
+}
+
+function eitherSignal(first, second) {
+  const signals = [first, second];
+  if (typeof AbortSignal.any === "function") return AbortSignal.any(signals);
+  const controller = new AbortController();
+  const aborted = signals.find(signal => signal.aborted);
+  if (aborted) {
+    controller.abort(aborted.reason);
+    return controller.signal;
+  }
+  const forward = event => {
+    for (const signal of signals) signal.removeEventListener("abort", forward);
+    controller.abort(event.target.reason);
+  };
+  for (const signal of signals) signal.addEventListener("abort", forward, { once: true });
+  return controller.signal;
+}
+
+async function probeMedia(raw, signal) {
+  const url = makeSource(raw);
+  if (!url) return null;
+  try {
+    const response = await fetch(url.href, { method: "HEAD", credentials: "omit", referrerPolicy: "no-referrer",
+      signal: eitherSignal(signal, AbortSignal.timeout(3500)) });
+    if (!response.ok) return [405, 501].includes(response.status) ? null : { code: response.status };
+    return { type: response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() || "" };
+  } catch { return null; }
+}
+
+function revealedFormat(type, entry) {
+  if (/mpegurl/u.test(type ?? "")) return { hls: true };
+  if (type === "application/dash+xml") return { dash: true };
+  if (type === "video/mp2t" || type === "video/x-flv") return {
+    transport: "direct", streamType: type === "video/mp2t" ? "mpegts" : "flv",
+  };
+  if (!type && !entry.audio && !/\.[a-z0-9]+$/iu.test(new URL(entry.url).pathname)) return { hls: true };
+  return null;
+}
+
 function transportBridge() {
   return globalThis.chrome?.webview ?? globalThis.webkit?.messageHandlers?.brisaTransport;
 }
 
-let transportLibrary;
-function loadTransportLibrary() {
-  transportLibrary ??= new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "/mpegts.js";
-    script.onload = () => resolve(globalThis.mpegts);
-    script.onerror = () => { script.remove(); transportLibrary = null; reject(Error("Leitor MPEG-TS indisponível.")); };
-    document.head.append(script);
-  });
-  return transportLibrary;
+const mediaLibraries = new Map();
+function loadMediaLibrary(path, name) {
+  if (!mediaLibraries.has(path)) {
+    const pending = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = path;
+      script.onload = () => resolve(globalThis[name]);
+      script.onerror = () => {
+        script.remove();
+        mediaLibraries.delete(path);
+        reject(Error("Biblioteca de reprodução indisponível."));
+      };
+      document.head.append(script);
+    });
+    mediaLibraries.set(path, pending);
+  }
+  return mediaLibraries.get(path);
 }
 
-async function startNativeTransport(state, autoplay) {
+async function startDash(state, autoplay) {
   try {
-    const mpegts = await loadTransportLibrary();
+    const dashjs = await loadMediaLibrary("/dash.js", "dashjs");
     if (session !== state) return;
-    if (!mpegts?.getFeatureList().mseLivePlayback) throw Error("Leitor MPEG-TS indisponível.");
+    const player = dashjs.MediaPlayer().create();
+    const events = dashjs.MediaPlayer.events;
+    state.dash = player;
+    player.initialize(video, undefined, false);
+    player.updateSettings({ streaming: { cmcd: { enabled: false } } });
+    player.addRequestInterceptor(async request => {
+      if (!makeSource(request.url, state.entry.url)) throw Error("Endereço DASH inválido.");
+      return request;
+    });
+    player.on(events.ERROR, ({ error }) => {
+      const response = error?.data?.response;
+      const code = response?.status || response?.statusCode;
+      fail(state, MEDIA_ACCESS_ERRORS.get(code) ?? "Não foi possível ler a transmissão MPEG-DASH. Confira o link, os codecs e o acesso à origem.", false);
+    });
+    player.on(events.STREAM_INITIALIZED, () => {
+      if (session !== state) return;
+      const levels = player.getRepresentationsByType("video");
+      quality.replaceChildren(option("", "Automática"), ...levels.map(level =>
+        option(level.id, qualityName(level.height, level.width))));
+      qualityLabel.hidden = levels.length < 2;
+    });
+    player.attachSource(state.entry.url);
+    if (state.entry.caption) addCaption(state, state.entry.caption);
+    if (autoplay && !state.failed) {
+      armStall(state, 25_000);
+      player.setAutoPlay(true);
+      video.addEventListener("canplay", () => beginPlayback(state), { once: true, signal: state.events.signal });
+    }
+  } catch {
+    fail(state, "Não foi possível iniciar o leitor MPEG-DASH.", false);
+  }
+}
+
+async function startTransport(state, autoplay) {
+  try {
+    const mpegts = await loadMediaLibrary("/mpegts.js", "mpegts");
+    if (session !== state) return;
+    if (!mpegts?.isSupported()) throw Error("Leitor MPEG-TS indisponível.");
+    const native = state.entry.transport === "native";
     const bridge = transportBridge();
     const { LoaderStatus, LoaderErrors } = mpegts;
 
@@ -919,35 +1447,42 @@ async function startNativeTransport(state, autoplay) {
       destroy() { this.abort(); super.destroy(); }
     }
 
-    const player = mpegts.createPlayer({ type: "mpegts", isLive: true, url: state.entry.url }, {
-      customLoader: TransportLoader, enableWorker: false, stashInitialSize: 256 * 1024, autoCleanupSourceBuffer: true,
+    const player = mpegts.createPlayer({
+      type: state.entry.streamType, isLive: state.entry.mode === "live", url: state.entry.url,
+      cors: true, withCredentials: false,
+    }, {
+      ...(native ? { customLoader: TransportLoader, stashInitialSize: 256 * 1024 } : {}),
+      enableWorker: false, autoCleanupSourceBuffer: state.entry.mode === "live",
     });
     state.transport = player;
     player.on(mpegts.Events.ERROR, (type, _detail, info) => {
-      const code = info?.code;
+      const code = Number(info?.code);
       const unavailable = code === 422 ? "A fonte HTTP precisa apontar para um endereço IPv4 público."
-        : HLS_ACCESS_ERRORS.get(code);
+        : MEDIA_ACCESS_ERRORS.get(code);
       const unsupported = code === 415 || type === mpegts.ErrorTypes.MEDIA_ERROR;
-      const message = unavailable ?? (unsupported ? "A fonte HTTP não entregou vídeo MPEG-TS compatível."
-        : "A conexão com o sinal HTTP caiu.");
-      fail(state, message, !unavailable && !unsupported);
+      const message = unavailable ?? (unsupported ? "A fonte não entregou vídeo MPEG-TS ou FLV compatível."
+        : code >= 300 ? `O servidor do sinal MPEG-TS ou FLV respondeu HTTP ${code}.`
+          : "O sinal MPEG-TS ou FLV está indisponível. Confira o link e se a origem permite acesso pelo navegador.");
+      fail(state, message, !unsupported && (code >= 500 && code !== 501 || !(code >= 300) && state.started));
     });
     player.attachMediaElement(video);
     player.load();
+    if (state.entry.caption) addCaption(state, state.entry.caption);
     if (autoplay) beginPlayback(state);
   } catch {
-    fail(state, "Não foi possível iniciar o leitor de vídeo MPEG-TS.", false);
+    fail(state, "Não foi possível iniciar o leitor MPEG-TS ou FLV.", false);
   }
 }
 
 async function loadPlaylist(url, signal, addon = false) {
-  signal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+  signal = eitherSignal(signal, AbortSignal.timeout(30_000));
   const maxBytes = addon ? ADDON_BYTES : LIST_BYTES;
   const sizeError = addon ? "A resposta do complemento precisa ter até 4 MiB." : "A lista precisa ter até 16 MiB.";
   const response = await fetch(url.href, { credentials: "omit", signal,
     ...(addon ? { cache: "no-store", redirect: "error", referrerPolicy: "no-referrer" } : {}) });
   const base = makeSource(response.url);
-  if (!response.ok || !response.body || !base) throw new Error(addon ? "O complemento não respondeu." : "Não foi possível abrir essa lista.");
+  if (!response.ok) throw new Error(`${addon ? "O complemento" : "A origem da lista"} respondeu HTTP ${response.status}.`);
+  if (!response.body || !base) throw new Error(addon ? "O complemento não retornou dados." : "Não foi possível abrir essa lista.");
   if (Number(response.headers.get("content-length")) > maxBytes) throw new Error(sizeError);
   const decoder = new TextDecoder();
   const reader = response.body.getReader();
@@ -967,7 +1502,8 @@ async function loadPlaylist(url, signal, addon = false) {
 }
 
 function addonText(value, limit = 160) {
-  return typeof value === "string" ? value.trim().slice(0, limit) : "";
+  const text = typeof value === "string" ? value.trim() : "";
+  return /^(?:undefined|null|n\/?a)$/iu.test(text) ? "" : text.slice(0, limit);
 }
 
 function addonId(value) {
@@ -987,149 +1523,468 @@ async function loadAddonJson(url, signal) {
   catch { throw new Error("O complemento retornou um JSON inválido."); }
 }
 
+function addonCatalogs(manifest) {
+  return (Array.isArray(manifest?.catalogs) ? manifest.catalogs : []).slice(0, 64).flatMap(entry => {
+    if (!ADDON_TYPES.has(entry?.type) || !addonId(entry.id)) return [];
+    const filters = Array.isArray(entry.extra) ? entry.extra : [];
+    if (filters.some(filter => filter?.isRequired && filter.name !== "search")) return [];
+    return [{ type: entry.type, id: entry.id, title: addonText(entry.name) || entry.id,
+      searchable: filters.some(filter => filter?.name === "search"),
+      requiresSearch: filters.some(filter => filter?.name === "search" && filter.isRequired),
+      paged: filters.some(filter => filter?.name === "skip") || Number(entry.pageSize) > 0 }];
+  });
+}
+
+function addonResourceSpecs(manifest, name) {
+  return (Array.isArray(manifest?.resources) ? manifest.resources : []).slice(0, 32).flatMap(resource => {
+    if (resource !== name && resource?.name !== name) return [];
+    const types = resource?.types ?? manifest.types;
+    const prefixes = resource?.idPrefixes ?? manifest.idPrefixes;
+    return [{
+      types: Array.isArray(types) ? types.filter(type => ADDON_TYPES.has(type)) : null,
+      prefixes: Array.isArray(prefixes) ? prefixes.filter(addonId).slice(0, 32) : null,
+    }];
+  });
+}
+
+function storedStreamSpecs(value) {
+  if (!Array.isArray(value)) return undefined;
+  return value.slice(0, 32).flatMap(spec => spec && typeof spec === "object" ? [{
+    types: Array.isArray(spec.types) ? spec.types.filter(type => ADDON_TYPES.has(type)) : null,
+    prefixes: Array.isArray(spec.prefixes) ? spec.prefixes.filter(addonId).slice(0, 32) : null,
+  }] : []);
+}
+
+function isBestCine(url) {
+  return url?.origin === BESTCINE_ORIGIN;
+}
+
+function addonSetupUrl(list) {
+  const manifest = makeSource(list?.url);
+  if (!manifest || !isAddonManifest(manifest)) return null;
+  return new URL(isBestCine(manifest) ? "/" : "configure", manifest);
+}
+
+function showConfiguredLinkForm() {
+  get("source-picker").open = true;
+  address.value = "";
+  address.focus();
+  feedback("Cole o link do complemento já configurado. Ele fica guardado neste perfil do Brisa Play.");
+}
+
+function renderAddonSetup(list) {
+  const setup = list?.configurationRequired ? addonSetupUrl(list) : null;
+  const panel = get("addon-setup");
+  const link = get("open-addon-setup");
+  panel.hidden = !setup;
+  if (!setup) { link.removeAttribute("href"); return; }
+  get("addon-setup-name").textContent = `${list.title} · Configuração pendente`;
+  link.href = setup.href;
+}
+
+get("enter-addon-link").addEventListener("click", showConfiguredLinkForm);
+
+function supportsAddonResource(specs, type, id) {
+  return !specs || specs.some(spec => (!spec.types || spec.types.includes(type))
+    && (!spec.prefixes?.length || spec.prefixes.some(prefix => id.startsWith(prefix))));
+}
+
+function portugueseField(value) {
+  return typeof value === "object" && value !== null
+    ? addonText(value[PLAYER_LOCALE] ?? value["pt-br"] ?? value.pt, 2200)
+    : "";
+}
+
+function addonTitle(record) {
+  return (portugueseField(record?.name) || portugueseField(record?.title)
+    || addonText(record?.namePtBr ?? record?.titlePtBr ?? record?.name ?? record?.title)).slice(0, 160);
+}
+
+function addonDetails(meta) {
+  const rating = Number(String(meta?.imdbRating ?? "").replace(",", "."));
+  const descriptionPt = portugueseField(meta?.description) || addonText(meta?.descriptionPtBr, 2200)
+    || (/^pt(?:[-_]|$)/iu.test(meta?.language ?? "") ? addonText(meta?.description, 2200) : "");
+  return {
+    art: makeSource(meta?.poster ?? meta?.logo ?? meta?.background)?.href,
+    description: descriptionPt || addonText(meta?.description, 2200),
+    descriptionPt,
+    year: addonText(String(meta?.releaseInfo ?? meta?.year ?? ""), 30),
+    rating: rating > 0 && rating <= 10 ? rating : null,
+    genres: Array.isArray(meta?.genres) ? meta.genres.slice(0, 5).map(value => addonText(value, 40)).filter(Boolean) : [],
+  };
+}
+
 async function loadAddonCatalog(manifestUrl, signal, saved, index, offset, query) {
   let title = saved?.title;
   let catalogs = saved?.addon?.catalogs;
+  let catalogUrl = saved?.addon?.catalogUrl ?? manifestUrl;
+  let streams = saved?.addon?.streams;
+  let metadata = saved?.addon?.metadata;
+  let providerId = saved?.providerId;
   if (!catalogs || index === undefined) {
     const manifest = await loadAddonJson(manifestUrl, signal);
     title = addonText(manifest?.name, 100);
-    const resources = Array.isArray(manifest?.resources) ? manifest.resources : [];
-    if (!title || !resources.some(resource => resource === "catalog" || resource?.name === "catalog")) {
-      throw new Error("Este manifesto não oferece um catálogo para navegar.");
+    providerId = addonId(manifest?.id) ? manifest.id : undefined;
+    streams = addonResourceSpecs(manifest, "stream");
+    metadata = addonResourceSpecs(manifest, "meta");
+    catalogs = addonCatalogs(manifest);
+    if (title && manifest?.behaviorHints?.configurationRequired === true
+        && (!streams.length && !catalogs.length || !manifestUrl.search && manifestUrl.pathname === "/manifest.json")) {
+      return { entries: [], list: { key: `all ${manifestUrl.href}`, title, mode: "all", url: manifestUrl.href,
+        providerId, configurationRequired: true, streamSpecs: [],
+        addon: { catalogs: [], index: -1, catalogUrl: manifestUrl, streams: [], metadata } } };
     }
-    catalogs = (Array.isArray(manifest.catalogs) ? manifest.catalogs : []).slice(0, 64).flatMap(entry => {
-      if (!ADDON_TYPES.has(entry?.type) || !addonId(entry.id)) return [];
-      const filters = Array.isArray(entry.extra) ? entry.extra : [];
-      if (filters.some(filter => filter?.isRequired)) return [];
-      return [{ type: entry.type, id: entry.id, title: addonText(entry.name) || entry.id,
-        searchable: filters.some(filter => filter?.name === "search"),
-        paged: filters.some(filter => filter?.name === "skip") }];
-    });
+    if (!title || (!catalogs.length && !streams.length)) {
+      throw new Error("O manifesto não oferece catálogos ou fontes compatíveis.");
+    }
+    if (!catalogs.length && ["movie", "series"].some(type => supportsAddonResource(streams, type, "tt0000000"))) {
+      catalogUrl = CINEMETA;
+      try {
+        catalogs = addonCatalogs(await loadAddonJson(CINEMETA, eitherSignal(signal, AbortSignal.timeout(7000))))
+          .filter(category => supportsAddonResource(streams, category.type, "tt0000000"));
+      } catch (error) {
+        if (signal.aborted) throw error;
+      }
+    }
     const previouslySelected = saved?.addon?.catalogs[saved.addon.index] ?? saved?.catalog;
     index = catalogs.findIndex(entry => entry.type === previouslySelected?.type && entry.id === previouslySelected.id);
     if (index < 0) index = Math.max(0, catalogs.findIndex(entry => entry.searchable));
   }
   const category = catalogs[index];
-  if (!category) throw new Error("O complemento não oferece um catálogo compatível.");
+  if (!category) {
+    return { entries: [], list: { key: `all ${manifestUrl.href}`, title, mode: "all", url: manifestUrl.href,
+      providerId, streamSpecs: streams, addon: { catalogs, index, catalogUrl, streams, metadata, providerOnly: true } } };
+  }
   const extra = [];
   if (query && category.searchable) extra.push("search=" + encodeURIComponent(query));
   if (offset) extra.push("skip=" + offset);
-  const url = addonResource(manifestUrl, "catalog", category.type, category.id, extra.join("&"));
-  const result = await loadAddonJson(url, signal);
+  const url = addonResource(catalogUrl, "catalog", category.type, category.id, extra.join("&"));
+  const result = category.requiresSearch && !query ? null : await loadAddonJson(url, signal);
   const titles = Array.isArray(result?.metas) ? result.metas : [];
   const seen = new Set();
   const entries = [];
   for (const item of titles) {
-    const name = addonText(item?.name);
+    const name = addonTitle(item);
     const type = item?.type ?? category.type;
     if (!name || !ADDON_TYPES.has(type) || !addonId(item.id)) continue;
     const key = JSON.stringify([manifestUrl.href, type, item.id]);
     if (seen.has(key)) continue;
     seen.add(key);
     const mode = ["tv", "channel"].includes(type) ? "live" : "vod";
-    entries.push({ key, title: name, mode, note: category.title, addon: { manifestUrl, type, id: item.id } });
+    entries.push({ key, title: name, mode, note: category.title, ...addonDetails(item),
+      channelId: mode === "live" ? item.tvgId ?? item.channelId ?? item.id : undefined,
+      addon: { manifestUrl, catalogUrl, type, id: item.id, declaration: category.id, streams, metadata } });
     if (entries.length >= SOURCE_LIMIT) break;
   }
   return { entries, list: { key: `all ${manifestUrl.href}`, title, mode: "all", url: manifestUrl.href,
-    catalog: { type: category.type, id: category.id },
-    addon: { catalogs, index, query, next: category.paged && entries.length ? offset + titles.length : null } } };
+    catalog: { type: category.type, id: category.id }, providerId, streamSpecs: streams,
+    addon: { catalogs, index, query, catalogUrl, streams, metadata,
+      next: category.paged && entries.length ? offset + titles.length : null } } };
 }
 
 function addonSources(streams, entry) {
   if (!Array.isArray(streams)) return [];
   const seen = new Set();
   return streams.slice(0, 100).flatMap(stream => {
-    const direct = typeof stream?.url === "string" ? stream.url : "";
-    let url = makeSource(direct);
-    let transport = false;
-    if (!url && entry.mode === "live" && transportBridge() && /^http:\/\//iu.test(direct)) {
-      url = makeSource(direct.replace(/^http:/iu, "https:"));
-      if (!url || !/^\d+\.\d+\.\d+\.\d+$/u.test(url.hostname) || /\.m3u8?$/iu.test(url.pathname)) return [];
-      url = new URL(direct);
-      url.hash = "";
-      transport = true;
-    }
-    if (!url || seen.has(url.href)) return [];
+    const base = stream?.manifestUrl;
+    const direct = makeSource(stream?.url, base, true);
+    const external = makeSource(stream?.externalUrl, base);
+    if ((!direct && !external) || stream?.behaviorHints?.proxyHeaders?.request
+        || seen.has((direct ?? external).href)) return [];
+    const url = direct ?? external;
     seen.add(url.href);
-    const hls = /\.m3u8?$/iu.test(url.pathname)
-      || (entry.mode === "live" && !/\.(?:mp4|webm|mov|ogv)$/iu.test(url.pathname));
-    const label = addonText(stream.name, 80) || addonText(stream.title, 80) || url.hostname;
-    const name = transport ? `${label} · HTTP` : label;
-    return [{ name, media: { ...remoteEntry(url, entry.mode, entry.title, hls && !transport), note: entry.note, transport } }];
+    const label = addonText(stream.description, 100) || addonText(stream.title, 100) || addonText(stream.name, 100) || url.hostname;
+    if (!direct) return [{ name: label, external: url.href }];
+    const media = { ...remoteEntry(url, entry.mode, entry.title), note: entry.note, art: entry.art, mediaInfo: entry };
+    if (media.officialPage) return [{ name: "Abrir na Pluto TV", external: media.officialPage, official: true }];
+    return [{ name: media.transport === "native" || media.nativeHls ? `${label} · HTTP` : label, media }];
   });
 }
 
 const addonEpisodes = get("addon-episodes");
 const addonChoices = get("addon-stream-choices");
 const addonStatus = get("addon-stream-status");
+const addonPanel = get("addon-stream-panel");
+const addonDetailsPanel = get("addon-details");
+const knownGenres = new Map(Object.entries({
+  action: "Ação", adventure: "Aventura", animation: "Animação", biography: "Biografia", comedy: "Comédia",
+  crime: "Crime", documentary: "Documentário", drama: "Drama", family: "Família", fantasy: "Fantasia",
+  history: "História", horror: "Terror", kids: "Infantil", music: "Música", musical: "Musical",
+  mystery: "Mistério", romance: "Romance", "sci-fi": "Ficção científica", "science fiction": "Ficção científica",
+  sport: "Esporte", sports: "Esportes", thriller: "Suspense", war: "Guerra", western: "Faroeste",
+  "reality-tv": "Reality show", "film-noir": "Cinema noir", "short": "Curta-metragem",
+}));
+const translationRequests = new Map();
+const translatedText = new Map();
+let translationId = crypto.getRandomValues(new Uint32Array(1))[0];
+
+globalThis.brisaMetadataTranslated = (id, value) => {
+  const pending = translationRequests.get(id);
+  if (!pending) return;
+  translationRequests.delete(id);
+  clearTimeout(pending.timer);
+  const result = addonText(value, 3400);
+  pending.resolve(result || null);
+};
+
+function translateMetadata(text) {
+  if (translatedText.has(text)) return translatedText.get(text);
+  const host = globalThis.chrome?.webview ?? globalThis.webkit?.messageHandlers?.brisaMetadataTranslate;
+  const task = host ? new Promise(resolve => {
+    const id = translationId = (translationId + 1) >>> 0;
+    const timer = setTimeout(() => globalThis.brisaMetadataTranslated(id, null), TRANSLATION_TIMEOUT);
+    translationRequests.set(id, { resolve, timer });
+    try { host.postMessage({ brisaMetadataTranslate: true, id, text }); }
+    catch { globalThis.brisaMetadataTranslated(id, null); }
+  }) : translateInBrowser(text);
+  if (translatedText.size >= 160) translatedText.delete(translatedText.keys().next().value);
+  translatedText.set(text, task);
+  void task.then(value => { if (!value) translatedText.delete(text); });
+  return task;
+}
+
+async function translateInBrowser(text) {
+  try {
+    if (!globalThis.Translator || !globalThis.LanguageDetector || await LanguageDetector.availability() !== "available") return null;
+    const detector = await LanguageDetector.create();
+    const [language] = await detector.detect(text);
+    detector.destroy();
+    if (!language?.detectedLanguage) return null;
+    const sourceLanguage = language.detectedLanguage;
+    if (/^pt(?:-|$)/iu.test(sourceLanguage)) return text;
+    const options = { sourceLanguage, targetLanguage: "pt" };
+    if (await Translator.availability(options) !== "available") return null;
+    const translator = await Translator.create(options);
+    try { return await translator.translate(text); }
+    finally { translator.destroy(); }
+  } catch { return null; }
+}
+
+function clearAddonSelection() {
+  addonPlayback?.abort();
+  addonPlayback = null;
+  selectedAddonEntry = null;
+  artworkStage.hidden = true;
+  closePreview.hidden = true;
+  addonPanel.hidden = true;
+  addonDetailsPanel.hidden = true;
+}
 
 function playAddonSource(media) {
-  addonDialog.close();
   start(media);
-  get("screen").scrollIntoView({ block: "nearest" });
-  stopButton.focus({ preventScroll: true });
+  screen.scrollIntoView({ block: "nearest" });
+  mediaPlay.focus({ preventScroll: true });
 }
 
 function showAddonSources(entry) {
-  addonPlayback?.abort();
+  if (session) stop();
+  else clearAddonSelection();
   const request = new AbortController();
   addonPlayback = request;
+  selectedAddonEntry = entry;
   addonEpisodes.replaceChildren();
   addonChoices.replaceChildren();
-  get("addon-stream-title").textContent = entry.title;
-  if (!addonDialog.open) addonDialog.showModal();
+  playingTitle.textContent = entry.title;
+  get("playing-credit").hidden = true;
+  get("open-official-media").hidden = true;
+  video.hidden = true;
+  audioCover.hidden = true;
+  mediaActions.hidden = true;
+  screen.hidden = false;
+  closePreview.hidden = false;
+  artworkStage.hidden = false;
+  setArtwork(stageImage, entry.art);
+  addonPanel.hidden = false;
+  status("");
+  showAddonDetails(entry);
+  screen.scrollIntoView({ block: "start" });
+  playingTitle.focus({ preventScroll: true });
   return request;
 }
 
+closePreview.addEventListener("click", () => {
+  const card = [...items.querySelectorAll(".catalog-entry")].find(node => node.dataset.entry === selectedAddonEntry?.key);
+  stop();
+  (card?.isConnected ? card : search).focus();
+});
+
+function showAddonDetails(entry) {
+  const genres = (entry.genres ?? []).map(genre => addonText(genre, 40))
+    .map(genre => knownGenres.get(searchKey(genre)) ?? genre);
+  const parts = [addonText(entry.year, 30), ...genres].filter(Boolean);
+  const meta = document.createElement("div");
+  meta.className = "title-meta";
+  if (entry.rating) {
+    const badge = document.createElement("span");
+    badge.className = "imdb-badge";
+    showRating(badge, entry.rating);
+    meta.append(badge);
+  }
+  if (parts.length) {
+    const secondary = document.createElement("small");
+    secondary.textContent = parts.join(" · ");
+    meta.append(secondary);
+  }
+  addonDetailsPanel.replaceChildren(meta);
+  const description = addonText(entry.description, 2200);
+  const descriptionPt = addonText(entry.descriptionPt, 2200);
+  if (description || descriptionPt) {
+    const synopsis = document.createElement("p");
+    const preferred = descriptionPt || description;
+    const formattedLive = entry.mode === "live" && /^canal ao vivo(?:\s*[•·]|$)/iu.test(preferred)
+      ? preferred.split(/\s*[•·]\s*/u).map(part => addonText(part)).filter(Boolean)
+        .map(part => knownGenres.get(searchKey(part)) ?? part).join(" · ")
+      : "";
+    const localized = formattedLive || descriptionPt;
+    synopsis.textContent = localized || "Carregando sinopse em português…";
+    addonDetailsPanel.append(synopsis);
+    if (!localized) {
+      void translateMetadata(description).then(text => {
+        if (text) entry.descriptionPt = text;
+        if (synopsis.isConnected) synopsis.textContent = text || "Sinopse em português indisponível neste perfil.";
+      });
+    }
+  }
+  addonDetailsPanel.hidden = !meta.childElementCount && !description && !descriptionPt;
+}
+
 async function loadAddonStreams(entry, id, request, inline) {
-  const { manifestUrl, type } = entry.addon;
+  const { manifestUrl, type, streams: ownSpecs } = entry.addon;
+  const providerUrls = new Map([[manifestUrl.href, { url: manifestUrl, specs: ownSpecs }]]);
+  const otherProviders = [...playlists.values()]
+    .map(list => ({ list, url: makeSource(list.url) }))
+    .filter(({ list, url }) => url && isAddonManifest(url) && !list.configurationRequired);
+  for (const { list, url } of otherProviders) {
+    if (!providerUrls.has(url.href) && providerUrls.size < 8) {
+      providerUrls.set(url.href, { url, specs: list.streamSpecs });
+    }
+  }
   addonChoices.replaceChildren();
+  const official = entry.mode === "live" && /^espn(?:$|[\s\d(])/iu.test(entry.title)
+    ? makeExternalSource("Abrir ESPN no Disney+", "https://www.disneyplus.com/pt-br")
+    : null;
+  if (official) addonChoices.append(official);
   addonStatus.textContent = "Buscando fontes de vídeo…";
   try {
-    const streams = inline ?? (await loadAddonJson(addonResource(manifestUrl, "stream", type, id), request.signal))?.streams;
+    const sources = [...providerUrls.values()].filter(({ specs }) => supportsAddonResource(specs, type, id));
+    const results = await Promise.allSettled(sources.map(async ({ url, specs }) => {
+      if (!specs) {
+        const manifest = await loadAddonJson(url, request.signal);
+        const discovered = addonResourceSpecs(manifest, "stream");
+        const list = playlists.get(`all ${url.href}`);
+        if (list) list.streamSpecs = discovered;
+        if (!supportsAddonResource(discovered, type, id)) return [];
+      }
+      const result = await loadAddonJson(addonResource(url, "stream", type, id), request.signal);
+      return Array.isArray(result?.streams) ? result.streams.slice(0, 100).map(stream => ({ ...stream, manifestUrl: url })) : [];
+    }));
     if (request.signal.aborted) return;
-    const choices = addonSources(streams, entry);
+    const streams = [
+      ...(Array.isArray(inline) ? inline.slice(0, 100).map(stream => ({ ...stream, manifestUrl })) : []),
+      ...results.flatMap(result => result.status === "fulfilled" ? result.value : []),
+    ];
+    const supplied = addonSources(streams, entry);
+    const isSupport = choice => choice.external && new URL(choice.external).hostname === "livepix.gg";
+    const choices = /apoie\s+o\s+canal/iu.test(entry.title) ? supplied : supplied.filter(choice => !isSupport(choice));
     if (!choices.length) {
-      const insecure = Array.isArray(streams) && streams.some(stream => typeof stream?.url === "string" && /^http:\/\//iu.test(stream.url));
-      addonStatus.textContent = insecure
-        ? "O complemento oferece este sinal por HTTP. É preciso um link HTTPS para reproduzir no Brisa Play."
-        : "Este item não oferece um link direto HTTPS para reprodução no Brisa Play.";
+      const error = results.find(result => result.status === "rejected")?.reason;
+      const incompatible = streams.some(stream => stream.infoHash || stream.ytId || stream.behaviorHints?.proxyHeaders?.request);
+      addonStatus.textContent = incompatible
+        ? "As fontes disponíveis exigem torrent, YouTube ou cabeçalhos do provedor. Procure uma fonte de mídia direta."
+        : error?.message && results.every(result => result.status === "rejected")
+          ? error.message
+          : supplied.some(isSupport) ? "O catálogo enviou a ficha e um link de apoio. A fonte de vídeo está indisponível."
+          : "Os complementos instalados não enviaram uma fonte de vídeo para este título.";
+      if (entry.mode === "vod") {
+        const pending = [...playlists.values()].find(list => list.configurationRequired);
+        const setup = addonSetupUrl(pending);
+        if (setup) {
+          addonStatus.textContent = `Os complementos ativos não enviaram vídeo. Conclua a configuração de ${pending.title} para consultar outras fontes.`;
+          addonChoices.append(makeExternalSource(`Configurar ${pending.title}`, setup.href));
+          const enterLink = makeButton("Adicionar link configurado");
+          enterLink.addEventListener("click", showConfiguredLinkForm);
+          addonChoices.append(enterLink);
+        }
+        if (/^tt\d+(?::|$)/u.test(id)) {
+          const url = new URL("https://www.justwatch.com/br/busca");
+          url.searchParams.set("q", entry.title.split(" · ")[0]);
+          addonChoices.append(makeExternalSource("Consultar onde assistir", url.href));
+        }
+      }
       return;
     }
     if (!inline) {
       const reload = () => loadAddonStreams(entry, id, showAddonSources(entry));
-      for (const { media } of choices) media.reloadAddonSource = reload;
+      for (const { media } of choices) if (media) media.reloadAddonSource = reload;
     }
-    const usesHttp = choices.some(({ media }) => media.transport);
-    if (choices.length === 1 && !usesHttp) { playAddonSource(choices[0].media); return; }
-    const buttons = choices.map(({ name, media }) => {
-      const button = makeButton(name);
+    const playable = choices.filter(choice => choice.media);
+    const usesHttp = playable.some(({ media }) => media.transport === "native" || media.nativeHls);
+    const visible = playable.length ? playable : choices;
+    const buttons = visible.map(({ name, media, external, official }) => {
+      if (external) return makeExternalSource(official ? name
+        : new URL(external).hostname === "livepix.gg" ? "Abrir página de apoio" : `${name} (abrir site)`, external);
+      const button = makeButton(name === entry.title ? "Reproduzir" : name);
       button.addEventListener("click", () => playAddonSource(media));
       return button;
     });
     addonChoices.replaceChildren(...buttons);
-    if (buttons.length) buttons[0].focus();
-    addonStatus.textContent = usesHttp ? "A fonte marcada como HTTP usa uma conexão sem criptografia." : "Escolha uma fonte.";
+    if (official) addonChoices.append(official);
+    addonStatus.textContent = usesHttp ? "A fonte marcada como HTTP usa uma conexão sem criptografia."
+      : playable.length > 1 ? "Escolha uma fonte."
+        : playable.length ? "" : visible.some(choice => choice.official)
+          ? "Este canal é exibido no player oficial do provedor."
+          : "O complemento enviou apenas links externos para este item.";
+    if (playable.length === 1 && !usesHttp) playAddonSource(playable[0].media);
   } catch (error) {
     if (!request.signal.aborted) addonStatus.textContent = error.name === "TimeoutError"
       ? "A fonte demorou demais para responder." : "Não foi possível consultar as fontes deste item.";
   }
 }
 
+function makeExternalSource(label, url) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = label;
+  return link;
+}
+
+async function loadEntryMetadata(entry, signal) {
+  const { manifestUrl, type, id, metadata } = entry.addon;
+  const preview = previewMetadata(entry, true);
+  if (!["movie", "series"].includes(type) || !/^tt\d+$/u.test(id) || manifestUrl.href === CINEMETA.href
+      || !supportsAddonResource(metadata, type, id)) return preview;
+  const provider = loadAddonJson(addonResource(manifestUrl, "meta", type, id), eitherSignal(signal, AbortSignal.timeout(5000)))
+    .then(result => result?.meta, () => null);
+  const [base, extra] = await Promise.all([preview, provider]);
+  return extra ? { ...base, ...extra, description: extra.description || base?.description,
+    descriptionPtBr: addonDetails(extra).descriptionPt || addonDetails(base).descriptionPt,
+    poster: extra.poster || base?.poster, genres: extra.genres?.length ? extra.genres : base?.genres } : base;
+}
+
 async function openAddonEntry(entry) {
   const request = showAddonSources(entry);
-  const { manifestUrl, type, id } = entry.addon;
-  if (type !== "series") { await loadAddonStreams(entry, id, request); return; }
-  addonStatus.textContent = "Carregando episódios…";
+  const { type, id } = entry.addon;
+  addonStatus.textContent = type === "series" ? "Carregando episódios…" : "Buscando fontes de vídeo…";
+  const loadingSources = type === "series" ? null : loadAddonStreams(entry, id, request);
   try {
-    const { meta } = await loadAddonJson(addonResource(manifestUrl, "meta", type, id), request.signal);
+    const meta = await loadEntryMetadata(entry, request.signal);
     if (request.signal.aborted) return;
+    if (meta) {
+      for (const [field, value] of Object.entries(addonDetails(meta))) {
+        if (value && (!Array.isArray(value) || value.length) && (field !== "art" || !entry.art)) entry[field] = value;
+      }
+      if (!artworkStage.hidden) setArtwork(stageImage, entry.art);
+      showAddonDetails(entry);
+    }
+    if (loadingSources) { await loadingSources; return; }
     const episodes = Array.isArray(meta?.videos) ? meta.videos.slice(0, 2000).filter(episode => addonId(episode?.id)) : [];
     if (!episodes.length) { await loadAddonStreams(entry, id, request); return; }
     const select = document.createElement("select");
     select.setAttribute("aria-label", "Escolher episódio");
     select.append(...episodes.map((episode, index) => {
-      const name = addonText(episode.title) || `Episódio ${episode.episode ?? index + 1}`;
+      const name = addonTitle(episode) || `Episódio ${episode.episode ?? index + 1}`;
       return option(index, Number.isInteger(episode.season) ? `T${episode.season} · ${name}` : name);
     }));
     const confirm = makeButton("Ver fontes");
@@ -1150,10 +2005,6 @@ async function openAddonEntry(entry) {
   }
 }
 
-addonDialog.addEventListener("close", () => {
-  if (!addonDialog.open) addonPlayback?.abort();
-});
-
 function removePlaylistEntries(key, retain = new Set()) {
   for (const entry of sources.values()) {
     if (!entry.playlists?.has(key) || retain.has(entry.key)) continue;
@@ -1162,9 +2013,22 @@ function removePlaylistEntries(key, retain = new Set()) {
   }
 }
 
+function sameProvider(first, second) {
+  const firstUrl = makeSource(first?.url);
+  const secondUrl = makeSource(second?.url);
+  if (!firstUrl || !secondUrl || !isAddonManifest(firstUrl) || !isAddonManifest(secondUrl)
+      || firstUrl.origin !== secondUrl.origin) return false;
+  return isBestCine(firstUrl) || Boolean(first.providerId && first.providerId === second.providerId);
+}
+
+function hasPlaylistRoom(list, replacements = []) {
+  return playlists.has(list.key) || replacements.length > 0 || playlists.size < PLAYLIST_LIMIT;
+}
+
 function importEntries(entries, list, append = false) {
   if (append) entries = entries.filter(entry => !sources.get(entry.key)?.playlists?.has(list.key));
-  if (!entries.length && !list.addon?.query) {
+  if (!entries.length && !list.configurationRequired && !list.addon?.providerOnly
+      && !list.addon?.query && !list.addon?.catalogs[list.addon.index]?.requiresSearch) {
     if (append) {
       list.addon.next = null;
       playlists.set(list.key, list);
@@ -1172,12 +2036,28 @@ function importEntries(entries, list, append = false) {
       feedback("");
       return;
     }
-    feedback("A lista está vazia ou não contém fontes HTTPS compatíveis.", true);
+    feedback("A lista está vazia ou não contém endereços de mídia compatíveis.", true);
     return;
   }
-  if (!playlists.has(list.key) && playlists.size >= PLAYLIST_LIMIT) {
-    feedback("Remova uma lista antes de importar outra. Você pode instalar até 24 listas.", true);
+  const related = list.addon && !append ? [...playlists.values()].filter(item =>
+    item.key !== list.key && sameProvider(list, item)) : [];
+  const active = list.configurationRequired && related.find(item => !item.configurationRequired);
+  if (active) {
+    updatePlaylistOptions(active.key);
+    showLibrary("mine");
+    void openSavedPlaylist(active);
+    feedback(`${list.title} já tem um link configurado neste perfil.`);
     return;
+  }
+  const replacements = list.configurationRequired ? [] : related.filter(item =>
+    item.configurationRequired || isBestCine(makeSource(list.url)));
+  if (!hasPlaylistRoom(list, replacements)) {
+    feedback("Remova uma lista antes de adicionar outra. O perfil aceita até 24 listas.", true);
+    return;
+  }
+  for (const item of replacements) {
+    removePlaylistEntries(item.key);
+    playlists.delete(item.key);
   }
   if (!append) removePlaylistEntries(list.key, new Set(entries.map(entry => entry.key)));
   let count = 0;
@@ -1202,11 +2082,26 @@ function importEntries(entries, list, append = false) {
     feedback("");
     return;
   }
-  updatePlaylistOptions(list.key);
+  const retryTitle = selectedAddonEntry && !list.configurationRequired && isBestCine(makeSource(list.url))
+    ? selectedAddonEntry : null;
+  const previousList = playlists.has(playlistFilter.value) ? playlistFilter.value : list.key;
+  updatePlaylistOptions(retryTitle ? previousList : list.key);
   showLibrary("mine");
-  setMode(list.mode);
+  if (!retryTitle) setMode(list.mode);
   if (!savePlaylists()) {
     feedback("A lista foi carregada, mas não pôde ser guardada neste perfil.", true);
+    return;
+  }
+  if (list.configurationRequired) {
+    feedback(`${list.title} foi adicionado. Abra a configuração para ativar as fontes.`);
+    return;
+  }
+  if (retryTitle) {
+    void openAddonEntry(retryTitle);
+    return;
+  }
+  if (list.addon?.providerOnly) {
+    feedback("Complemento de fontes instalado.");
     return;
   }
   const suffix = entries.length >= SOURCE_LIMIT || count < entries.length ? " Limite de 20.000 fontes atingido." : "";
@@ -1226,14 +2121,19 @@ async function importRemote(url, mode, saved, addonIndex, offset = 0, query = ""
     if (addon) {
       const { entries, list } = await loadAddonCatalog(url, request.signal, saved, addonIndex, offset, query);
       if (loadTicket === ticket) {
-        if (!entries.length && !offset && !query) throw new Error("Este catálogo do complemento está vazio.");
+        if (!entries.length && !offset && !query && !list.configurationRequired && !list.addon.providerOnly
+            && !list.addon.catalogs[list.addon.index]?.requiresSearch) {
+          throw new Error("Este catálogo do complemento está vazio.");
+        }
         importEntries(entries, list, offset > 0);
+        const typedUrl = makeSource(address.value.trim().replace(/^stremio:\/\//iu, "https://"));
+        if (typedUrl?.href === url.href) address.value = "";
       }
       return;
     }
     const { text, base } = await loadPlaylist(url, request.signal);
     if (loadTicket !== ticket) return;
-    const filename = url.pathname.split("/").pop()?.replace(/\.m3u8?$/iu, "");
+    const filename = url.pathname.split("/").pop()?.replace(/\.(?:m3u8?|pls|xspf)$/iu, "");
     const list = saved ?? { key: `${mode} ${url.href}`, title: filename && filename !== "index" ? filename : url.hostname, mode, url: url.href };
     importEntries(parsePlaylist(text, base, mode), list);
   } catch (error) {
@@ -1252,13 +2152,15 @@ async function importRemote(url, mode, saved, addonIndex, offset = 0, query = ""
 
 sourceForm.addEventListener("submit", event => {
   event.preventDefault();
-  const url = makeSource(address.value.trim());
+  const input = address.value.trim().replace(/^stremio:\/\//iu, "https://");
+  const url = makeSource(input, undefined, true);
   if (!url) {
-    feedback("Use um link HTTPS válido, sem usuário e senha no endereço.", true);
+    feedback("Use um link HTTP, HTTPS ou stremio://, sem usuário e senha no endereço.", true);
     return;
   }
   const mode = contentType.value;
-  if (event.submitter?.value === "list" || /\.m3u$/iu.test(url.pathname) || isAddonManifest(url)) {
+  if (event.submitter?.value === "list" || /\.(?:m3u|pls|xspf)$/iu.test(url.pathname) || isAddonManifest(url)) {
+    if (url.protocol === "http:") url.protocol = "https:";
     void importRemote(url, mode);
     return;
   }
@@ -1295,7 +2197,7 @@ playlistFile.addEventListener("change", async () => {
       title: file.name.slice(0, 100), mode, local: true };
     const entries = parsePlaylist(text, undefined, mode);
     if (ticket !== loadTicket) return;
-    if (!entries.length || (!playlists.has(list.key) && playlists.size >= PLAYLIST_LIMIT)) {
+    if (!entries.length || !hasPlaylistRoom(list)) {
       importEntries(entries, list);
       return;
     }
@@ -1361,7 +2263,8 @@ videoFile.addEventListener("change", () => {
   }
   feedback("");
   const url = URL.createObjectURL(file);
-  const entry = { key: url, url, title: file.name.slice(0, 200) || "Vídeo local", mode: "vod", local: true, fileKey };
+  const entry = { key: url, url, title: file.name.slice(0, 200) || "Mídia local", mode: "vod",
+    local: true, fileKey, audio: file.type.startsWith("audio/") || audioPath.test(file.name) };
   addEntries([entry]);
   if (!upcoming) { showLibrary("mine"); playlistFilter.value = ""; }
   start(entry);
@@ -1443,13 +2346,7 @@ new ResizeObserver(() => {
   picture.style.setProperty("--video-actions-height", `${playbackActions.offsetHeight}px`);
 }).observe(playbackActions);
 
-function syncNativeFullscreenControl(inRoom) {
-  video.controlsList?.toggle("nofullscreen", inRoom || !desktopFullscreen
-    || playerBox.classList.contains("native-fullscreen"));
-}
-syncNativeFullscreenControl(false);
-
-function documentFullscreenElement() {
+ function documentFullscreenElement() {
   return document.fullscreenElement ?? document.webkitFullscreenElement;
 }
 
@@ -1460,7 +2357,6 @@ function fullscreenElement() {
 
 globalThis.brisaSetPlayerFullscreen = function (enabled) {
   playerBox.classList.toggle("native-fullscreen", enabled === true && !get("screen").hidden);
-  syncNativeFullscreenControl(!get("room-panel").hidden);
   refreshFullscreen();
 };
 async function toggleFullscreen() {
@@ -1483,8 +2379,8 @@ async function toggleFullscreen() {
   }
 }
 function refreshFullscreen() {
-  picture.removeAttribute("data-controls-visible");
   const full = !!fullscreenElement();
+  if (!full) picture.removeAttribute("data-controls-visible");
   const label = full ? "Sair da tela cheia" : "Tela cheia";
   fullscreenButton.setAttribute("aria-label", label);
   fullscreenButton.title = label;
@@ -1507,18 +2403,72 @@ function seekRange() {
 
 function refreshSeek() {
   const range = seekRange();
-  skipBack.disabled = !range || video.currentTime <= range[0] + .15;
-  skipForward.disabled = !range || video.currentTime >= range[1] - .15;
+  const shared = !get("shared-controls").hidden;
+  const live = session?.entry.mode === "live";
+  skipBack.disabled = !range || shared && live || video.currentTime <= range[0] + .15;
+  skipForward.disabled = !range || shared && live || video.currentTime >= range[1] - .15;
+  timeline.hidden = !range || live;
+  seekPosition.disabled = shared;
+  if (range && !live) {
+    seekPosition.min = String(range[0]);
+    seekPosition.max = String(range[1]);
+    seekPosition.value = String(video.currentTime);
+    get("current-time").textContent = formatTime(video.currentTime);
+    get("total-time").textContent = formatTime(range[1]);
+  }
 }
 function skipBy(delta) {
   if (!get("shared-controls").hidden) {
     const control = get(delta < 0 ? "room-back" : "room-forward");
-    if (!control.hidden) control.click();
+    if (session?.entry.mode !== "live") control.click();
     return;
   }
   const range = seekRange();
   if (range) video.currentTime = Math.max(range[0], Math.min(range[1], video.currentTime + delta));
 }
+function togglePlayback() {
+  if (!session || session.failed || session.retry) return;
+  if (!get("shared-controls").hidden) {
+    get(video.paused ? "room-play" : "room-pause").click();
+  } else if (video.paused) beginPlayback(session);
+  else video.pause();
+}
+
+function refreshPlaybackButtons() {
+  const paused = video.paused || video.ended;
+  iconLabel(mediaPlay, paused ? "Reproduzir" : "Pausar", paused ? "play" : "pause");
+  mediaPlay.disabled = !session || Boolean(session.failed);
+  const muted = video.muted || video.volume === 0;
+  iconLabel(mediaMute, muted ? "Ativar som" : "Silenciar", muted ? "mute" : "volume");
+  mediaMute.setAttribute("aria-pressed", String(muted));
+  mediaVolume.value = String(video.muted ? 0 : video.volume);
+  get("pip").hidden = !document.pictureInPictureEnabled || !video.videoWidth;
+}
+
+mediaPlay.addEventListener("click", togglePlayback);
+video.addEventListener("click", togglePlayback);
+mediaMute.addEventListener("click", () => {
+  if (video.volume === 0) video.volume = 1;
+  else video.muted = !video.muted;
+});
+mediaVolume.addEventListener("input", () => {
+  video.volume = Number(mediaVolume.value);
+  video.muted = false;
+});
+seekPosition.addEventListener("input", () => {
+  if (seekPosition.disabled || timeline.hidden) return;
+  video.currentTime = Number(seekPosition.value);
+});
+get("pip").addEventListener("click", async () => {
+  try {
+    if (document.pictureInPictureElement) await document.exitPictureInPicture();
+    else await video.requestPictureInPicture();
+  } catch { status("Imagem sobre imagem indisponível neste aparelho.", true); }
+});
+for (const name of ["emptied", "play", "pause", "ended", "error", "volumechange", "loadedmetadata", "resize"]) {
+  video.addEventListener(name, refreshPlaybackButtons);
+}
+
 skipBack.addEventListener("click", () => skipBy(-10));
 skipForward.addEventListener("click", () => skipBy(10));
 fullscreenButton.addEventListener("click", toggleFullscreen);
@@ -1542,11 +2492,17 @@ document.addEventListener("keydown", event => {
     return;
   }
   if (!session || event.altKey || event.ctrlKey || event.metaKey || get("party-dialog").open
-      || event.target.closest("input,textarea,select,button,[contenteditable]")) return;
+      || event.target.closest("input,textarea,select,button,summary,[contenteditable]")) return;
   if (!playerBox.contains(event.target) && !fullscreenElement()) return;
   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
     event.preventDefault();
     skipBy(event.key === "ArrowLeft" ? -10 : 10);
+  } else if (event.code === "Space" || event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    togglePlayback();
+  } else if (event.key.toLowerCase() === "m") {
+    event.preventDefault();
+    mediaMute.click();
   } else if (event.key.toLowerCase() === "f") {
     event.preventDefault();
     void toggleFullscreen();
@@ -1586,7 +2542,13 @@ trackSelect.addEventListener("change", () => {
   }
 });
 subtitleSelect.addEventListener("change", () => { if (session) chooseSubtitle(session); });
-quality.addEventListener("change", () => { if (session?.hls) session.hls.currentLevel = Number(quality.value); });
+quality.addEventListener("change", () => {
+  if (session?.hls) session.hls.currentLevel = Number(quality.value);
+  if (session?.dash) {
+    session.dash.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: !quality.value } } } });
+    if (quality.value) session.dash.setRepresentationForTypeById("video", quality.value);
+  }
+});
 
 fetch("/player-catalog.json", { credentials: "omit" })
   .then(response => response.ok ? response.json() : [])

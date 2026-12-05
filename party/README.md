@@ -2,7 +2,7 @@
 
 Até seis pessoas podem entrar por convite, escolher um vídeo público compatível, reproduzir, pausar, avançar ou voltar. Cada dispositivo carrega a mídia diretamente do fornecedor quando a pessoa aceita abrir o vídeo. No ao vivo, a pausa é compartilhada. A posição exata depende da janela que cada transmissão oferece.
 
-O serviço mantém as salas, mensagens de texto e sessões em memória. Em cada sala ficam as 60 mensagens mais recentes. O áudio usa WebRTC entre os participantes que escolherem **Ouvir sala**. O microfone só é solicitado após um clique em **Ligar microfone** e é desligado ao sair. Conexões diretas de voz podem revelar endereços de rede aos membros que participam do áudio.
+O serviço mantém as salas, mensagens de texto e sessões em memória. Em cada sala ficam as 60 mensagens mais recentes. O áudio usa WebRTC entre os participantes que escolherem **Ouvir sala**. O microfone só é solicitado após um clique em **Ligar microfone** e é desligado ao sair. O aplicativo desktop guarda o consentimento concedido. O controle **Meu perfil** edita o nome e a foto por URL HTTPS, com os dados do Google como padrão quando disponíveis. Conexões diretas de voz podem revelar endereços de rede aos membros que participam do áudio.
 
 ## Teste local
 

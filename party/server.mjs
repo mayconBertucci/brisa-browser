@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { promisify } from "node:util";
-import { emailAccount, firebaseEnabled, googleId, IdentityError, restoreFirebaseAccount, signInGoogle } from "./firebase.mjs";
+import { emailAccount, firebaseEnabled, googleId, IdentityError, restoreFirebaseAccount, signInGoogle, updateFirebaseProfile } from "./firebase.mjs";
 
 const port = Number(process.env.PORT ?? 8787);
 const origin = new URL(process.env.BRISA_PARTY_ORIGIN ?? process.env.RENDER_EXTERNAL_URL ?? `http://localhost:${port}`);
@@ -18,9 +18,12 @@ if (process.env.RENDER_EXTERNAL_URL && (!firebaseEnabled || !googleId)) {
 process.umask(0o077);
 const database = firebaseEnabled ? null : new DatabaseSync(process.env.BRISA_PARTY_DB ?? "brisa-party.sqlite");
 database?.exec(`PRAGMA journal_mode = WAL;
-  CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL) STRICT;`);
+  CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL) STRICT;
+  CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, photo TEXT NOT NULL) STRICT;`);
 const lookup = database?.prepare("SELECT * FROM accounts WHERE username = ?");
 const insert = database?.prepare("INSERT OR IGNORE INTO accounts VALUES (?, ?, ?, ?)");
+const readProfile = database?.prepare("SELECT name AS username, photo FROM profiles WHERE id = ?");
+const saveProfile = database?.prepare("INSERT INTO profiles VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, photo = excluded.photo");
 const saltFallback = randomBytes(16).toString("hex");
 const derive = promisify(scrypt);
 const sessions = new Map();
@@ -41,9 +44,12 @@ const assets = new Map([
   ["/center.css", ["src/center.css", "text/css"]],
   ["/player.css", ["src/player.css", "text/css"]],
   ["/play-icon.png", ["src/play-icon.png", "image/png"]],
+  ["/player-logos.js", ["src/player-logos.js", "text/javascript"]],
   ["/player.js", ["src/player.js", "text/javascript"]],
   ["/party.js", ["src/party.js", "text/javascript"]],
   ["/hls.js", ["vendor/hls.js/hls.min.js", "text/javascript"]],
+  ["/dash.js", ["vendor/dash.js/dash.mediaplayer.min.js", "text/javascript"]],
+  ["/mpegts.js", ["vendor/mpegts.js/mpegts.js", "text/javascript"]],
   ["/player-catalog.json", ["src/player-catalog.json", "application/json"]],
 ].map(([path, [file, mime]]) => {
   let data = readFileSync(new URL("../" + file, import.meta.url));
@@ -78,7 +84,7 @@ const headers = {
   "X-Frame-Options": "DENY",
   "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
   ...(googleId ? { "Cross-Origin-Opener-Policy": "same-origin-allow-popups" } : {}),
-  "Content-Security-Policy": `default-src 'none'; script-src 'self'${googleId ? " https://accounts.google.com/gsi/client" : ""}; style-src 'self'${googleId ? " https://accounts.google.com/gsi/style" : ""}; connect-src 'self' https:; media-src 'self' https: blob:; img-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'${googleId ? "; frame-src https://accounts.google.com/gsi/" : ""}`,
+  "Content-Security-Policy": `default-src 'none'; script-src 'self'${googleId ? " https://accounts.google.com/gsi/client" : ""}; style-src 'self'${googleId ? " https://accounts.google.com/gsi/style" : ""}; connect-src 'self' https:; media-src 'self' https: blob:; img-src 'self' https:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'${googleId ? "; frame-src https://accounts.google.com/gsi/" : ""}`,
 };
 function reply(res, status, value, extra = {}) {
   res.writeHead(status, { ...headers, "Content-Type": "application/json; charset=utf-8", ...extra });
@@ -149,14 +155,57 @@ async function authenticate(req, res, data, register) {
   issueSession(req, res, account);
 }
 
+function profilePhoto(value) {
+  if (typeof value !== "string" || value.length > 1600) return "";
+  try {
+    const url = new URL(value);
+    const host = url.hostname.replace(/\.$/u, "");
+    if (url.protocol === "https:" && !url.username && !url.password && !url.port
+        && host.includes(".") && !isIP(host) && !/\.(?:localhost|local|internal|invalid|test)$/iu.test(host)) {
+      url.hash = "";
+      return url.href;
+    }
+  } catch {}
+  return "";
+}
+
+function publicProfile(account) {
+  return { username: account?.username ?? null, photo: profilePhoto(account?.photo) };
+}
+
+async function changeProfile(account, data) {
+  throttle(`profile:${account.id}`, 8);
+  const username = typeof data.username === "string" ? data.username.replace(/[\p{C}]/gu, "").trim() : "";
+  const requestedPhoto = typeof data.photo === "string" ? data.photo.trim() : "";
+  const photo = profilePhoto(requestedPhoto);
+  if (!username || username.length > 48 || (requestedPhoto && !photo)) fail(400, "Informe um nome e um link HTTPS válido para a foto.");
+  if (firebaseEnabled && !account.refresh) fail(401, "Entre novamente para editar seu perfil.");
+  const profile = firebaseEnabled
+    ? await updateFirebaseProfile(account.refresh, account.id, { username, photo })
+    : { username, photo };
+  if (!firebaseEnabled) saveProfile.run(account.id, username, photo);
+  for (const active of sessions.values()) {
+    if (active.id === account.id) Object.assign(active, profile);
+  }
+  for (const room of rooms.values()) {
+    for (const member of room.members.values()) {
+      if (member.accountId === account.id) {
+        member.name = member.alias || profile.username;
+        member.photo = profile.photo;
+      }
+    }
+  }
+  return publicProfile(profile);
+}
+
 function issueSession(req, res, account, extraCookies = []) {
   if (sessions.size >= 3000) fail(429, "Serviço ocupado. Tente novamente em instantes.");
-  const { username } = account;
+  const profile = publicProfile(readProfile?.get(account.id) ?? account);
   const old = readSession(req);
   if (old) revoke(old);
   const key = token();
-  sessions.set(hashToken(key), { id: account.id, username, expires: Date.now() + sessionDuration, refresh: account.refresh });
-  reply(res, 200, { username, ...(account.created && { created: true }) }, {
+  sessions.set(hashToken(key), { id: account.id, ...profile, expires: Date.now() + sessionDuration, refresh: account.refresh });
+  reply(res, 200, { ...profile, ...(account.created && { created: true }) }, {
     "Set-Cookie": [jar(key) + "; Max-Age=43200", ...extraCookies],
   });
 }
@@ -224,7 +273,9 @@ function addMember(room, account, alias) {
   if (existing) { existing.seen = Date.now(); return; }
   if (room.members.size >= 6) fail(409, "Esta sala já tem seis pessoas.");
   const name = typeof alias === "string" ? alias.replace(/[\p{C}]/gu, "").trim().slice(0, 32) : "";
-  room.members.set(account.digest, { peer: token(8), name: name || account.username, seen: Date.now() });
+  room.members.set(account.digest, {
+    peer: token(8), accountId: account.id, alias: name, name: name || account.username, photo: account.photo, seen: Date.now(),
+  });
   room.seen = Date.now();
 }
 
@@ -249,7 +300,7 @@ function snapshot(room, member, after) {
   prune(room, now);
   return {
     code: room.code, self: member.peer, now, playback: room.playback,
-    members: [...room.members.values()].map(({ peer, name, voice }) => ({ peer, name, voice: !!voice })),
+    members: [...room.members.values()].map(({ peer, name, photo, voice }) => ({ peer, name, photo, voice: !!voice })),
     messages: room.messages.filter(message => message.id > after),
     signals: room.signals.filter(signal => signal.id > after && signal.to === member.peer)
       .map(({ id, from, type, sdp }) => ({ id, from, type, sdp })),
@@ -295,7 +346,7 @@ function roomAction(code, action, account, data) {
     throttle(`chat:${member.peer}`, 30);
     const message = typeof data.message === "string" ? data.message.trim() : "";
     if (!message || message.length > 500) fail(400, "Escreva uma mensagem de até 500 caracteres.");
-    room.messages.push({ id: ++room.cursor, name: member.name, message });
+    room.messages.push({ id: ++room.cursor, peer: member.peer, name: member.name, photo: member.photo, message, time: now });
     if (room.messages.length > 60) room.messages.shift();
   } else if (action === "voice") {
     member.voice = data.enabled === true;
@@ -338,10 +389,11 @@ function desktopPair(req, route, data) {
     fail(403, "O código não pertence a esta sessão.");
   }
   throttle(`desktop-claim:${id}`, 50);
-  const account = pending.account;
-  if (!account) return { pending: true };
-  if (!sessions.has(account.digest) || account.expires < Date.now()) fail(401, "A conta saiu. Autorize novamente.");
-  const signedIn = issueDesktopSession(account, account, data.remember === true);
+  const approved = pending.account;
+  if (!approved) return { pending: true };
+  const account = sessions.get(approved.digest);
+  if (!account || account.expires < Date.now()) fail(401, "A conta saiu. Autorize novamente.");
+  const signedIn = issueDesktopSession(account, approved, data.remember === true);
   desktopPairs.delete(id);
   return signedIn;
 }
@@ -349,9 +401,10 @@ function desktopPair(req, route, data) {
 function issueDesktopSession(account, parent, remember) {
   if (sessions.size >= 3000) fail(429, "Serviço ocupado. Tente novamente.");
   const access = token();
-  sessions.set(hashToken(access), { id: account.id, username: account.username,
+  const profile = publicProfile(account);
+  sessions.set(hashToken(access), { id: account.id, ...profile, refresh: account.refresh,
     expires: parent?.expires ?? Date.now() + sessionDuration, parent: parent?.digest, desktop: true });
-  return { access, username: account.username, ...(remember && account.refresh && { refresh: account.refresh }) };
+  return { access, ...profile, ...(remember && account.refresh && { refresh: account.refresh }) };
 }
 
 const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, async (req, res) => {
@@ -370,7 +423,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
         return;
       }
       if (req.method !== "POST") fail(405, "Use POST.");
-      if (!["/api/pair", "/api/claim", "/api/session", "/api/resume", "/api/logout", "/api/create", "/api/join"].includes(path)
+      if (!["/api/pair", "/api/claim", "/api/session", "/api/resume", "/api/logout", "/api/profile", "/api/create", "/api/join"].includes(path)
           && !path.startsWith("/api/r/")) fail(404, "Recurso indisponível.");
     }
     if (req.method === "GET" || req.method === "HEAD") {
@@ -406,7 +459,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
         return;
       }
       if (path === "/api/session") {
-        reply(res, 200, { username: readSession(req)?.username ?? null });
+        reply(res, 200, publicProfile(readSession(req)));
         return;
       }
     }
@@ -418,7 +471,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
     }
     if (desktop && path === "/api/session") {
       const account = readSession(req, true);
-      reply(res, 200, { username: account?.username ?? null });
+      reply(res, 200, publicProfile(account));
       return;
     }
     if (desktop && path === "/api/resume") {
@@ -437,6 +490,10 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
     }
     const account = readSession(req, desktop);
     if (!account) fail(401, "Entre na sua conta para continuar.");
+    if (path === "/api/profile") {
+      reply(res, 200, await changeProfile(account, data));
+      return;
+    }
     if (path === "/api/logout") {
       revoke(account);
       reply(res, 200, { ok: true }, desktop ? {} : { "Set-Cookie": jar("") + "; Max-Age=0" });

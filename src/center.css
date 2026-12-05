@@ -37,7 +37,8 @@ button,input,select { font:inherit;color:inherit }
 button { border:1px solid var(--border);background:var(--surface);border-radius:.55rem;padding:.55rem .8rem;cursor:pointer }
 button:hover { background:var(--over) }
 button:disabled { opacity:.55;cursor:default }
-nav button { text-align:left;border:0;background:transparent;padding:.65rem .8rem;color:var(--muted) }
+nav button { display:flex;align-items:center;gap:.55rem;min-height:2.75rem;text-align:left;border:0;background:transparent;padding:.65rem .8rem;color:var(--muted) }
+nav button svg { width:1.15rem;height:1.15rem;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round }
 nav button[aria-current] { background:var(--selected);color:var(--mint);font-weight:650 }
 main { max-width:74rem;width:100%; margin:0 auto;padding:clamp(1.25rem,4vw,3.6rem) clamp(1rem,4vw,3.8rem) }
 header { display:flex;gap:1rem;justify-content:space-between;align-items:center;flex-wrap:wrap }
@@ -88,7 +89,7 @@ dialog label { margin:.75rem 0;display:grid;gap:.35rem }
  body { display:block }
  aside { border-right:0;border-bottom:1px solid var(--border);padding:.75rem 1rem }
  .brand { display:none }
- nav { display:flex;overflow:auto }
+ nav { display:flex;overflow:auto;padding:.22rem;scroll-padding:.22rem }
  .row { flex-wrap:wrap;gap:.35rem }
  .tools { margin-left:auto }
 }

@@ -40,11 +40,12 @@
   let audioContext = null;
   let voiceEnabled = false;
   let user = null;
+  let userPhoto = "";
   const firebase = service?.content === "firebase";
   const userInput = get("party-user");
   const googleButton = get("google-signin");
   let googleScript;
-  if (desktop) get("copy-code").textContent = "Copiar código";
+  if (desktop) iconLabel(get("copy-code"), "Copiar convite");
   if (firebase) {
     userInput.type = "email";
     userInput.maxLength = 254;
@@ -75,7 +76,7 @@
       callback: async ({ credential }) => {
         try {
           const result = await api("google", { credential });
-          account(result.username);
+          account(result);
           message(result.created ? "Conta do Brisa Play criada com o Google." : "");
         } catch (error) {
           message(error.message, true);
@@ -116,8 +117,10 @@
     return result;
   }
 
-  function account(name) {
+  function account(profile) {
+    const name = profile?.username ?? null;
     user = name;
+    userPhoto = profile?.photo ?? "";
     auth.hidden = desktop || !!name;
     approval.hidden = !name || !pairId;
     if (pairId) get("approve-code").textContent = pairId.slice(0, 6).toUpperCase();
@@ -129,12 +132,14 @@
     loginPanel.hidden = !desktop || !!name;
     join.hidden = !name || !!pairId;
     get("party-name").textContent = name ?? "";
+    get("open-profile").replaceChildren(...(name ? [avatar(name, userPhoto)] : [profileIcon.cloneNode(true)]));
+    iconLabel(get("open-profile"), name ? "Meu perfil" : "Entrar ou criar uma conta");
     join.querySelector('[value="create"]').textContent = currentShare() ? "Criar sala com este vídeo" : "Criar sala";
   }
 
   async function loadWebAccount() {
     try {
-      account((await api("session")).username);
+      account(await api("session"));
       if (!user) showGoogle();
     } catch { message("O servidor está indisponível. Tente novamente.", true); }
   }
@@ -168,7 +173,7 @@
     try {
       const signIn = await result;
       if (signIn.notice) { message(signIn.notice); return; }
-      account(signIn.username);
+      account(signIn);
       message("");
     } catch (error) { message(error.message, true); }
   });
@@ -188,7 +193,7 @@
   function showDock(visible) {
     dock.hidden = !visible;
     partyButton.setAttribute("aria-expanded", String(visible));
-    partyButton.textContent = room ? "Chat da sala" : "Sala";
+    iconLabel(partyButton, room ? "Chat da sala" : "Sala");
   }
 
   function hideChat() {
@@ -250,9 +255,6 @@
     else if (dialog.parentElement === dock && dialog.open) dialog.close();
   });
   get("hide-room").addEventListener("click", hideChat);
-  video.addEventListener("click", () => {
-    if (room && !dock.hidden) showDock(false);
-  });
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && room && !dock.hidden) {
       event.preventDefault();
@@ -293,7 +295,7 @@
         const state = await api("session");
         if (saved !== credential) return;
         if (state.username) {
-          account(state.username);
+          account(state);
           message("");
           return;
         }
@@ -304,7 +306,7 @@
             if (saved !== credential) return;
             if (!sessionCredential(restored) || typeof restored.username !== "string") throw Error("Não foi possível restaurar sua sessão.");
             rememberSession(restored);
-            account(restored.username);
+            account(restored);
             message("");
             return;
           } catch (error) {
@@ -376,7 +378,7 @@
       }
       rememberSession(result);
       resetPair();
-      account(result.username);
+      account(result);
       message("Conta conectada. Crie uma sala ou entre com um código.");
     } catch (error) {
       if (challenge !== pairing) return;
@@ -408,8 +410,61 @@
       message("");
     } catch (error) { message(error.message, true); }
   }
+  const profileDialog = get("profile-dialog");
+  const profileForm = get("profile-form");
+  const profileIcon = get("open-profile").querySelector("svg").cloneNode(true);
+  const profileName = get("profile-name");
+  const profilePhoto = get("profile-photo");
+  const profileStatus = get("profile-status");
+
+  function avatar(name, photo) {
+    const badge = document.createElement("span");
+    badge.className = "avatar";
+    badge.setAttribute("aria-hidden", "true");
+    const initials = document.createElement("span");
+    initials.textContent = name.trim().split(/\s+/u).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase() || "?";
+    const image = document.createElement("img");
+    image.alt = "";
+    setArtwork(image, photo);
+    badge.append(initials, image);
+    return badge;
+  }
+
+  function showProfile() {
+    if (!user) { void openDialog(true); return; }
+    profileName.value = user;
+    profilePhoto.value = userPhoto;
+    profileStatus.textContent = "";
+    get("profile-preview").replaceChildren(avatar(user, userPhoto));
+    if (!profileDialog.open) profileDialog.showModal();
+  }
+
+  get("open-profile").addEventListener("click", async () => {
+    if (!user) {
+      await openDialog(true);
+      if (!user) return;
+      dialog.close();
+    }
+    showProfile();
+  });
+  get("room-profile").addEventListener("click", showProfile);
+  profileForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const submit = event.submitter;
+    submit.disabled = true;
+    profileStatus.textContent = "Salvando…";
+    try {
+      const updated = await api("profile", { username: profileName.value, photo: profilePhoto.value.trim() });
+      if (!user || !profileDialog.open) return;
+      account(updated);
+      get("profile-preview").replaceChildren(avatar(user, userPhoto));
+      profileStatus.textContent = "Perfil salvo.";
+    } catch (error) {
+      profileStatus.textContent = error.message || "Não foi possível salvar seu perfil.";
+    } finally { submit.disabled = false; }
+  });
   get("party-logout").addEventListener("click", logout);
-  get("room-logout").addEventListener("click", logout);
+  get("room-logout").addEventListener("click", () => { profileDialog.close(); void logout(); });
   window.addEventListener("storage", event => {
     if (!desktop || event.key !== storedSessionKey) return;
     if (event.newValue === null) {
@@ -445,7 +500,6 @@
       roomPanel.hidden = false;
       playerBox.classList.add("room-active");
       showDock(!room.accepted);
-      syncNativeFullscreenControl(true);
       get("room-code").textContent = result.code.slice(0, 6).toUpperCase();
       get("room-chat").replaceChildren();
       updateRoom(result);
@@ -508,14 +562,39 @@
     room.cursor = state.cursor;
     room.state = state;
     room.received = performance.now();
-    get("room-members").textContent = state.members.map(member => member.name).join(" · ");
+    const members = get("room-members");
+    const signature = JSON.stringify(state.members);
+    if (members.dataset.state !== signature) {
+      members.dataset.state = signature;
+      members.replaceChildren(...state.members.map(member => {
+        const person = document.createElement("li");
+        const label = document.createElement("span");
+        label.textContent = member.peer === state.self ? member.name + " (você)" : member.name;
+        person.append(avatar(member.name, member.photo), label);
+        return person;
+      }));
+    }
     const chat = get("room-chat");
     const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 28;
     for (const item of state.messages) {
-      const line = document.createElement("p");
+      const line = document.createElement("article");
+      line.className = "chat-line";
+      line.classList.toggle("chat-own", item.peer === state.self);
+      const label = document.createElement("div");
       const author = document.createElement("strong");
       author.textContent = item.name;
-      line.append(author, document.createTextNode(item.message));
+      label.append(author);
+      if (Number.isFinite(item.time)) {
+        const time = document.createElement("time");
+        const stamp = new Date(item.time);
+        time.dateTime = stamp.toISOString();
+        time.textContent = stamp.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+        label.append(time);
+      }
+      const text = document.createElement("p");
+      text.textContent = item.message;
+      label.append(text);
+      line.append(avatar(item.name, item.photo), label);
       chat.append(line);
     }
     while (chat.childElementCount > 60) chat.firstElementChild.remove();
@@ -532,13 +611,12 @@
     roomPanel.hidden = true;
     playerBox.classList.remove("room-active");
     showDock(false);
-    syncNativeFullscreenControl(false);
     get("room-status").textContent = "";
   }
 
   function releaseControls() {
-    video.controls = true;
     get("shared-controls").hidden = true;
+    refreshSeek();
     skipBack.hidden = false;
     skipForward.hidden = false;
     stopButton.hidden = !session;
@@ -633,13 +711,9 @@
       const entry = remoteEntry(url, source.mode, source.title);
       start(entry, 0, 0, false, true);
     }
-    video.controls = false;
     stopButton.hidden = true;
     get("shared-controls").hidden = false;
-    skipBack.hidden = true;
-    skipForward.hidden = true;
-    get("room-back").hidden = source.mode === "live";
-    get("room-forward").hidden = source.mode === "live";
+    refreshSeek();
     if (video.readyState < 1) return;
     const elapsed = (room.state.now - playback.updated + performance.now() - room.received) / 1000;
     const target = Math.min(video.duration || Infinity, playback.position + (playback.paused ? 0 : elapsed));
@@ -661,12 +735,6 @@
     try { await video.play(); unlockVideo.hidden = true; }
     catch { message("Não foi possível iniciar o vídeo neste aparelho.", true); }
   });
-  get("room-mute").addEventListener("click", event => {
-    video.muted = !video.muted;
-    event.currentTarget.setAttribute("aria-pressed", String(video.muted));
-    event.currentTarget.textContent = video.muted ? "Ativar som do vídeo" : "Silenciar vídeo";
-  });
-
   for (const [id, action, delta] of [
     ["room-play", "play"], ["room-pause", "pause"], ["room-back", "seek", -10], ["room-forward", "seek", 10],
   ]) {
@@ -684,7 +752,7 @@
     microphone?.getTracks().forEach(track => track.stop());
     microphone = null;
     mic.setAttribute("aria-pressed", "false");
-    mic.textContent = "Ligar microfone";
+    iconLabel(mic, "Ligar microfone", "micoff");
     inputNode?.disconnect();
     inputNode = null;
   }
@@ -703,7 +771,7 @@
     if (audioContext) void audioContext.close().catch(() => {});
     audioContext = null;
     voiceJoin.setAttribute("aria-pressed", "false");
-    voiceJoin.textContent = "Ouvir sala";
+    iconLabel(voiceJoin, "Ouvir sala");
     mic.hidden = true;
   }
 
@@ -727,7 +795,7 @@
       if (room !== active || !enable) return;
       voiceEnabled = true;
       voiceJoin.setAttribute("aria-pressed", "true");
-      voiceJoin.textContent = "Sair do áudio";
+      iconLabel(voiceJoin, "Sair do áudio");
       mic.hidden = false;
       message("Áudio da sala ligado. A conexão direta pode compartilhar seu endereço de rede com quem entrou no áudio.");
     } catch (error) {
@@ -752,7 +820,7 @@
       inputNode = audioContext.createMediaStreamSource(stream);
       inputNode.connect(voiceOutput);
       mic.setAttribute("aria-pressed", "true");
-      mic.textContent = "Desligar microfone";
+      iconLabel(mic, "Desligar microfone", "mic");
     } catch {
       stopMicrophone();
       message("Microfone indisponível. Confira a permissão no navegador e no sistema.", true);
@@ -772,7 +840,12 @@
     };
     connection.onconnectionstatechange = () => {
       if (connection.connectionState === "failed") {
-        message("Uma conexão de voz falhou. Confira se o servidor tem um relay TURN.", true);
+        const relay = iceServers.some(server => [server.urls].flat().some(url => /^turns?:/iu.test(url)));
+        message(relay ? "O áudio perdeu a conexão. Desative e reative a escuta para reconectar."
+          : "A rede impediu a conexão de voz. Esta sala precisa de um relay TURN.", true);
+      } else if (connection.connectionState === "connected" && get("room-status").dataset.error === "true"
+          && [...peers.values()].every(item => item.connection.connectionState !== "failed")) {
+        message("");
       }
     };
     const peer = { connection, audio };

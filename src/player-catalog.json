@@ -17,6 +17,7 @@
   {"title":"Pluto TV Espanha","mode":"live","region":"Espanha","kind":"site","note":"Guia de canais","url":"https://pluto.tv/es/live-tv","genre":"TV","mark":"Pluto TV"},
   {"title":"Movistar Plus+","mode":"live","region":"Espanha","kind":"site","note":"Programação de esportes e TV","url":"https://www.movistarplus.es/","genre":"Esportes","mark":"Movistar+"},
   {"title":"RTVE Somos Cine ao vivo","mode":"live","region":"Espanha","kind":"site","note":"Canal de cinema espanhol","url":"https://www.rtve.es/play/videos/directo/cine-espanol-somos-cine/","genre":"Filmes e séries","mark":"Somos Cine"},
+  {"title":"SBT","mode":"live","region":"Brasil","kind":"site","note":"Transmissão e programação no site oficial","url":"https://www.sbt.com.br/","genre":"TV","mark":"SBT","art":"https://www.sbt.com.br/favicon.ico"},
   {"title":"Globoplay","mode":"vod","region":"Brasil","kind":"site","note":"Novelas, filmes e séries","url":"https://globoplay.globo.com/","genre":"Filmes e séries","mark":"Globoplay"},
   {"title":"Programas da TV Brasil","mode":"vod","region":"Brasil","kind":"site","note":"Catálogo da EBC","url":"https://tvbrasil.ebc.com.br/programas","genre":"TV","mark":"EBC"},
   {"title":"RTVE Somos Cine","mode":"vod","region":"Espanha","kind":"site","note":"Filmes espanhóis","url":"https://www.rtve.es/play/videos/somos-cine/","genre":"Filmes e séries","mark":"Somos Cine"},
@@ -26,6 +27,6 @@
   {"title":"Prime Video","mode":"vod","region":"Internacional","kind":"site","note":"Filmes e séries","url":"https://www.primevideo.com/","genre":"Filmes e séries","mark":"Prime Video"},
   {"title":"Disney+","mode":"vod","region":"Internacional","kind":"site","note":"Filmes, séries e esportes conforme o país","url":"https://www.disneyplus.com/","genre":"Filmes e séries","mark":"Disney+"},
   {"title":"HBO Max","mode":"vod","region":"Internacional","kind":"site","note":"Filmes e séries","url":"https://www.hbomax.com/","genre":"Filmes e séries","mark":"HBO Max"},
-  {"title":"Big Buck Bunny","mode":"vod","region":"Amostras","kind":"video","note":"Animação da Blender Foundation · amostra da Mux","url":"https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8","genre":"Filmes e séries","mark":"Blender","featured":true},
+  {"title":"Big Buck Bunny","mode":"vod","region":"Amostras","kind":"video","note":"Animação da Blender Foundation · amostra da Mux","url":"https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8","genre":"Filmes e séries","mark":"Blender","art":"https://peach.blender.org/wp-content/uploads/title_anouncement.jpg","featured":true},
   {"title":"Tears of Steel","mode":"vod","region":"Amostras","kind":"video","note":"Curta da Blender Foundation · amostra da Unified Streaming","url":"https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8","genre":"Filmes e séries","mark":"Blender"}
 ]

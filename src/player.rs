@@ -1,32 +1,12 @@
-use std::{env, io, path::PathBuf, process::Command, sync::OnceLock};
+use std::{env, io, path::PathBuf, process::Command};
 
-use serde::Deserialize;
 use windows_webview::WebResourceResponse;
 
 use crate::protection;
 
 pub const URL: &str = "https://brisa.invalid/player";
 const CATALOG: &str = include_str!("player-catalog.json");
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src https:; media-src https: blob:; img-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
-
-pub fn catalog_page(uri: &str) -> Option<url::Url> {
-    #[derive(Deserialize)]
-    struct Link {
-        kind: String,
-        url: String,
-    }
-    static PAGES: OnceLock<Vec<url::Url>> = OnceLock::new();
-    let target = protection::web_url(uri)?;
-    let pages = PAGES.get_or_init(|| {
-        serde_json::from_str::<Vec<Link>>(CATALOG)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|entry| entry.kind == "site")
-            .filter_map(|entry| protection::web_url(&entry.url))
-            .collect()
-    });
-    pages.contains(&target).then_some(target)
-}
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https:; media-src https: blob:; img-src 'self' https:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 pub fn party_page(uri: &str) -> Option<url::Url> {
     let target = protection::web_url(uri)?;
@@ -119,6 +99,10 @@ pub fn response(uri: &str, method: &str) -> Option<WebResourceResponse> {
     }
     let (body, mime): (&[u8], &str) = match uri {
         URL => (include_bytes!("player.html"), "text/html; charset=utf-8"),
+        "https://brisa.invalid/player-logos.js" => (
+            include_bytes!("player-logos.js"),
+            "text/javascript; charset=utf-8",
+        ),
         "https://brisa.invalid/player.js" => (
             include_bytes!("player.js"),
             "text/javascript; charset=utf-8",
@@ -138,6 +122,10 @@ pub fn response(uri: &str, method: &str) -> Option<WebResourceResponse> {
         }
         "https://brisa.invalid/hls.js" => (
             include_bytes!("../vendor/hls.js/hls.min.js"),
+            "text/javascript; charset=utf-8",
+        ),
+        "https://brisa.invalid/dash.js" => (
+            include_bytes!("../vendor/dash.js/dash.mediaplayer.min.js"),
             "text/javascript; charset=utf-8",
         ),
         "https://brisa.invalid/mpegts.js" => (

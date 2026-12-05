@@ -1,5 +1,6 @@
 import AppKit
 import AuthenticationServices
+import CoreFoundation
 import WebKit
 import UniformTypeIdentifiers
 
@@ -40,10 +41,12 @@ final class InternalPages: NSObject, WKURLSchemeHandler {
         "/player": ("player.html", "text/html"),
         "/play-icon.png": ("play-icon.png", "image/png"),
         "/party.js": ("party.js", "text/javascript"),
+        "/player-logos.js": ("player-logos.js", "text/javascript"),
         "/player.js": ("player.js", "text/javascript"),
         "/player.css": ("player.css", "text/css"),
         "/center.css": ("center.css", "text/css"),
         "/hls.js": ("hls.js", "text/javascript"),
+        "/dash.js": ("dash.js", "text/javascript"),
         "/mpegts.js": ("mpegts.js", "text/javascript"),
         "/player-catalog.json": ("player-catalog.json", "application/json")
     ]
@@ -60,7 +63,7 @@ final class InternalPages: NSObject, WKURLSchemeHandler {
         guard let url = task.request.url, task.request.httpMethod == "GET" else {
             task.didFailWithError(URLError(.unsupportedURL)); return
         }
-        if url.host == "player", url.path == "/player-transport", let transport {
+        if url.host == "player", ["/player-transport", "/player-hls"].contains(url.path), let transport {
             transport.respond(url, task: task)
             return
         }
@@ -73,7 +76,7 @@ final class InternalPages: NSObject, WKURLSchemeHandler {
             task.didFailWithError(URLError(.fileDoesNotExist)); return
         }
         let policy = isHome ? "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
-            : "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https:; media-src https: blob:; img-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            : "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https:; media-src https: blob:; img-src 'self' https:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         let headers = ["Content-Type": entry.mime, "Content-Security-Policy": policy,
                        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                        "Access-Control-Allow-Origin": "*", "Permissions-Policy": "microphone=(self), camera=()"]
@@ -127,6 +130,81 @@ private final class PlayerLogin: NSObject, WKScriptMessageHandler, ASWebAuthenti
     }
 }
 
+@MainActor
+private final class PlayerMetadataTranslation: NSObject, WKScriptMessageHandler {
+    private struct Request {
+        weak var web: WKWebView?
+        let document: UUID
+        let id: UInt32
+        let text: String
+    }
+
+    private let translator = MacTranslation()
+    private var documents: [ObjectIdentifier: UUID] = [:]
+    private var pending: [Request] = []
+    private var working = false
+
+    func beginDocument(_ web: WKWebView) {
+        documents[ObjectIdentifier(web)] = UUID()
+    }
+
+    func close(_ web: WKWebView) {
+        documents.removeValue(forKey: ObjectIdentifier(web))
+        pending.removeAll { $0.web == nil || $0.web === web }
+    }
+
+    func userContentController(_ content: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url == playerURL,
+              let web = message.webView, web.url == playerURL,
+              let document = documents[ObjectIdentifier(web)],
+              let body = message.body as? [String: Any],
+              let flag = body["brisaMetadataTranslate"] as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID(), flag.boolValue,
+              let number = body["id"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let id = UInt32(exactly: number.doubleValue), let text = body["text"] as? String else { return }
+        let request = Request(web: web, document: document, id: id, text: text)
+        guard pending.count < 24, text.utf8.count <= 4096,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            respond(to: request, with: nil)
+            return
+        }
+        pending.append(request)
+        guard !working else { return }
+        working = true
+        Task { @MainActor [weak self] in
+            // Metadata fields from the same render share a model invocation.
+            try? await Task.sleep(nanoseconds: 75_000_000)
+            await self?.drain()
+        }
+    }
+
+    private func drain() async {
+        defer { working = false }
+        while !pending.isEmpty {
+            // Even fully JSON-escaped inputs fit under the worker's request limit.
+            let batch = pending.prefix(6).filter { currentWeb(for: $0) != nil }
+            pending.removeFirst(min(6, pending.count))
+            guard !batch.isEmpty else { continue }
+            let translations = try? await translator.translateMetadata(batch.map(\.text))
+            for (index, request) in batch.enumerated() {
+                respond(to: request, with: translations.map { $0[index] })
+            }
+        }
+    }
+
+    private func currentWeb(for request: Request) -> WKWebView? {
+        guard let web = request.web, web.url == playerURL,
+              documents[ObjectIdentifier(web)] == request.document else { return nil }
+        return web
+    }
+
+    private func respond(to request: Request, with text: String?) {
+        guard let web = currentWeb(for: request) else { return }
+        web.callAsyncJavaScript("globalThis.brisaMetadataTranslated?.(id, text)",
+            arguments: ["id": NSNumber(value: request.id), "text": text.map { $0 as Any } ?? NSNull()],
+            in: nil, in: .page, completionHandler: nil)
+    }
+}
+
 private final class BrowserTab: NSObject {
     let web: WKWebView
     let player: Bool
@@ -159,8 +237,11 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
     private let status = NSTextField(labelWithString: "")
     private var filterRules: WKContentRuleList?
     private var previousAddress: URL?
+    private var playerMicrophoneGranted = false
+    private var playerMicrophonePromptOpen = false
     private var translationBusy = false
     private let translator = MacTranslation()
+    private let playerMetadata = PlayerMetadataTranslation()
     private var knownDownloads: [WKDownload] = []
 
     private var selected: BrowserTab? { tabView.selectedTabViewItem?.identifier as? BrowserTab }
@@ -251,6 +332,7 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
             config.preferences.isElementFullscreenEnabled = true
             config.mediaTypesRequiringUserActionForPlayback = []
             config.userContentController.add(PlayerLogin(), name: "brisaPartyLogin")
+            config.userContentController.add(playerMetadata, name: "brisaMetadataTranslate")
         } else {
             config.setURLSchemeHandler(internalPages, forURLScheme: "brisa-local")
             if let rules = filterRules, UserDefaults.standard.object(forKey: "macTrackingProtection") as? Bool != false {
@@ -279,6 +361,7 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
     @objc func newTab() { addTab(); window.makeFirstResponder(address) }
     @objc func closeTab() {
         guard let item = tabView.selectedTabViewItem else { return }
+        if let tab = item.identifier as? BrowserTab, tab.player { playerMetadata.close(tab.web) }
         if tabView.numberOfTabViewItems == 1 { window.close() }
         else { tabView.removeTabViewItem(item) }
     }
@@ -323,7 +406,12 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
     }
 
     func windowDidBecomeKey(_ notification: Notification) { becameKey?() }
-    func windowWillClose(_ notification: Notification) { closed?() }
+    func windowWillClose(_ notification: Notification) {
+        for item in tabView.tabViewItems {
+            if let tab = item.identifier as? BrowserTab, tab.player { playerMetadata.close(tab.web) }
+        }
+        closed?()
+    }
 
     func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
@@ -352,10 +440,9 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard action.navigationType == .linkActivated, let raw = action.request.url?.absoluteString,
               let url = webURL(raw), url.scheme == "https" else { return nil }
-        if web.url == playerURL && !catalogSites.contains(url) {
-            guard url.scheme == "https", url.path == "/brisa-play/", url.query == nil,
-                  url.fragment == nil || url.fragment?.range(of: "^pair=[0-9a-f]{32}$", options: .regularExpression) != nil,
-                  !localHost(url) else { return nil }
+        if web.url == playerURL, !catalogSites.contains(url), url.path == "/brisa-play/", url.query == nil,
+           url.fragment == nil || url.fragment?.range(of: "^pair=[0-9a-f]{32}$", options: .regularExpression) != nil,
+           !localHost(url) {
             NSWorkspace.shared.open(url)
             return nil
         }
@@ -366,8 +453,30 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        if frame.isMainFrame, webView.url == playerURL, origin.host == "player", type == .microphone {
-            decisionHandler(.prompt)
+        if frame.isMainFrame, frame.request.url == playerURL, webView.url == playerURL,
+           origin.host == "player", type == .microphone {
+            let key = "brisaPlayMicrophoneGranted"
+            if playerMicrophoneGranted || (!privateMode && UserDefaults.standard.bool(forKey: key)) {
+                decisionHandler(.grant)
+                return
+            }
+            guard !playerMicrophonePromptOpen else { decisionHandler(.deny); return }
+            playerMicrophonePromptOpen = true
+            let alert = NSAlert()
+            alert.messageText = "Microfone do Brisa Play"
+            alert.informativeText = "Permitir o microfone para conversar nesta sala?"
+            alert.addButton(withTitle: "Permitir")
+            alert.addButton(withTitle: "Agora não")
+            alert.beginSheetModal(for: window) { answer in
+                self.playerMicrophonePromptOpen = false
+                guard answer == .alertFirstButtonReturn, webView.url == playerURL else {
+                    decisionHandler(.deny)
+                    return
+                }
+                self.playerMicrophoneGranted = true
+                if !self.privateMode { UserDefaults.standard.set(true, forKey: key) }
+                decisionHandler(.grant)
+            }
             return
         }
         guard frame.isMainFrame, let url = webView.url, url.scheme == "https",
@@ -387,6 +496,7 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
     }
 
     func webView(_ web: WKWebView, didCommit navigation: WKNavigation!) {
+        if web.url == playerURL { playerMetadata.beginDocument(web) }
         if web === selectedWeb { refreshAddress() }
     }
 

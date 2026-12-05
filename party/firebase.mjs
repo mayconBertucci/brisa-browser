@@ -68,7 +68,13 @@ async function confirmAccount(idToken, refresh, google = false) {
   const { users } = await googleIdentity("lookup", { idToken }, google);
   const account = users?.[0];
   if (!account?.localId || !account.emailVerified || account.disabled) return null;
-  return { id: account.localId, username: "Participante " + account.localId.slice(-5), refresh };
+  return {
+    id: account.localId,
+    username: account.displayName?.replace(/[\p{C}]/gu, "").trim().slice(0, 48) || "Participante " + account.localId.slice(-5),
+    photo: typeof account.photoUrl === "string" ? account.photoUrl : "",
+    refresh,
+    idToken,
+  };
 }
 
 export async function emailAccount(data, action) {
@@ -119,6 +125,16 @@ export async function signInGoogle(credential, { rawNonce, expectedNonce }, orig
   const account = await confirmAccount(result.idToken, result.refreshToken, true);
   if (!account) throw new IdentityError(401, "Use uma conta Google com e-mail verificado.");
   return { ...account, created: result.isNewUser === true };
+}
+
+export async function updateFirebaseProfile(refresh, expectedId, { username, photo }) {
+  const account = await restoreFirebaseAccount(refresh);
+  if (account.id !== expectedId) throw new IdentityError(401, "Entre na sua conta novamente.");
+  const updated = await googleIdentity("update", {
+    idToken: account.idToken, displayName: username, ...(photo ? { photoUrl: photo } : { deleteAttribute: ["PHOTO_URL"] }),
+    returnSecureToken: true,
+  });
+  return { username, photo, refresh: updated.refreshToken ?? account.refresh };
 }
 
 export async function restoreFirebaseAccount(refresh) {
