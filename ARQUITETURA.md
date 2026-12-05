@@ -53,7 +53,7 @@ Quando o usuário escolhe uma fonte HTTP ao vivo, o player desktop lê MPEG-TS p
 
 - [player-catalog.json](src/player-catalog.json) descreve canais oficiais, obras com licença aberta e atalhos dos serviços com conta, DRM ou regras regionais. Os títulos reproduzíveis usam a fonte original.
 - O player carrega mídia diretamente do emissor ou abre arquivos escolhidos no computador. HLS usa o suporte nativo quando disponível ou a cópia empacotada de [hls.js](vendor/hls.js). A fonte determina as resoluções, faixas de áudio e legendas disponíveis.
-- A importação busca listas M3U por HTTPS sem enviar credenciais do player. A biblioteca filtra as entradas elegíveis, limita a importação a 16 MiB por lista e suporta até 20.000 fontes. Listas e histórico de reprodução ficam no armazenamento local do player. A retomada vale para conteúdo sob demanda.
+- A importação busca listas M3U por HTTPS sem enviar credenciais do player. A biblioteca filtra as entradas elegíveis, limita a importação a 16 MiB por lista e suporta até 20.000 fontes. O perfil guarda os endereços das listas, o catálogo selecionado e o histórico de reprodução. Arquivos M3U importados ficam em IndexedDB. A biblioteca restaura a última lista escolhida ao reabrir e migra listas remotas salvas pela versão anterior. A retomada vale para conteúdo sob demanda.
 - O catálogo e as listas montam os cartões em lotes à medida que a pessoa rola a grade. As faixas horizontais do catálogo aparecem na visualização **Por temas**, usando a categoria de cada título.
 
 ## Salas e login

@@ -29,7 +29,9 @@ const addonDialog = get("addon-stream-dialog");
 const themeToggle = get("group-by-theme");
 const moreItems = get("more-items");
 const playlists = new Map();
-const PLAYLISTS_KEY = "brisa-play-playlists-v1";
+const PLAYLISTS_KEY = "brisa-play-playlists-v2";
+const LEGACY_PLAYLISTS_KEY = "brisa-play-playlists-v1";
+const LIBRARY_VIEW_KEY = "brisa-play-library-view-v1";
 let activeImport = null;
 let featured = null;
 let catalogLoaded = false;
@@ -56,6 +58,7 @@ let session = null;
 let loadTicket = 0;
 let addonPlayback = null;
 let addonSearchTimer = null;
+let playlistDatabase;
 
 function makeSource(raw, base) {
   if (typeof raw !== "string" || !raw || raw.length > 8192 || /[\u0000-\u0020\u007f]/u.test(raw)) return null;
@@ -162,31 +165,82 @@ function renderResume() {
 }
 
 try {
-  const saved = JSON.parse(localStorage.getItem(PLAYLISTS_KEY) ?? "[]");
+  const saved = JSON.parse(localStorage.getItem(PLAYLISTS_KEY) ?? localStorage.getItem(LEGACY_PLAYLISTS_KEY) ?? "[]");
   if (Array.isArray(saved)) {
     for (const entry of saved.slice(0, PLAYLIST_LIMIT)) {
+      if (typeof entry?.title !== "string") continue;
+      const title = entry.title.slice(0, 100);
+      if (entry.local === true && typeof entry.key === "string" && entry.key.startsWith("file:")
+          && entry.key.length <= 512 && ["live", "vod"].includes(entry.mode)) {
+        playlists.set(entry.key, { key: entry.key, title, mode: entry.mode, local: true });
+        continue;
+      }
       const url = makeSource(entry?.url);
-      if (url && !url.search && typeof entry.title === "string") {
+      if (url) {
         const mode = isAddonManifest(url) ? "all" : entry.mode;
         if (!["live", "vod"].includes(mode) && !isAddonManifest(url)) continue;
         const key = `${mode} ${url.href}`;
-        playlists.set(key, { key, url: url.href, mode, title: entry.title.slice(0, 100) });
+        playlists.set(key, { key, url: url.href, mode, title, catalog: entry.catalog });
       }
     }
   }
 } catch {}
 
-function updatePlaylistOptions() {
-  const selected = playlistFilter.value;
+function updatePlaylistOptions(selected = playlistFilter.value) {
   playlistFilter.replaceChildren(option("", "Todas as listas"),
     ...[...playlists.values()].map(list => option(list.key, list.title)));
   if (playlists.has(selected)) playlistFilter.value = selected;
+}
+
+function savePlaylists() {
   try {
-    localStorage.setItem(PLAYLISTS_KEY, JSON.stringify([...playlists.values()].filter(list => {
-      const url = makeSource(list.url);
-      return url && !url.search;
-    }).map(({ title, url, mode }) => ({ title, url, mode }))));
-  } catch {}
+    localStorage.setItem(PLAYLISTS_KEY, JSON.stringify([...playlists.values()].map(({ key, title, url, mode, local, catalog }) =>
+      local ? { key, title, mode, local } : { title, url, mode, catalog })));
+    localStorage.removeItem(LEGACY_PLAYLISTS_KEY);
+    return true;
+  } catch { return false; }
+}
+
+function saveLibraryView() {
+  try { localStorage.setItem(LIBRARY_VIEW_KEY, JSON.stringify({ view: libraryView, list: playlistFilter.value })); }
+  catch {}
+}
+
+function storedPlaylistFile(action, key, text) {
+  playlistDatabase ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open("brisa-play-playlist-files", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("files");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(Error("O armazenamento de listas está ocupado."));
+  }).catch(error => { playlistDatabase = null; throw error; });
+  return playlistDatabase.then(database => new Promise((resolve, reject) => {
+    const transaction = database.transaction("files", action === "get" ? "readonly" : "readwrite");
+    const store = transaction.objectStore("files");
+    const operation = action === "get" ? store.get(key) : action === "delete" ? store.delete(key) : store.put(text, key);
+    transaction.oncomplete = () => resolve(operation.result);
+    transaction.onabort = () => reject(transaction.error ?? Error("Não foi possível acessar a lista salva."));
+  }));
+}
+
+async function openSavedPlaylist(list, refresh = false) {
+  if (!list || (list.loaded && !refresh)) return;
+  const url = makeSource(list.url);
+  if (url) {
+    void importRemote(url, list.mode, list, undefined, 0, list.addon?.query);
+    return;
+  }
+  const ticket = ++loadTicket;
+  activeImport?.abort();
+  feedback("Carregando lista salva…");
+  try {
+    const text = await storedPlaylistFile("get", list.key);
+    if (loadTicket !== ticket) return;
+    if (typeof text !== "string") throw Error("O arquivo salvo não está disponível neste perfil.");
+    importEntries(parsePlaylist(text, undefined, list.mode), list);
+  } catch (error) {
+    if (loadTicket === ticket) feedback(error.message || "Não foi possível abrir a lista salva.", true);
+  }
 }
 
 function remoteEntry(url, mode, name, hls = /\.m3u8?$/iu.test(url.pathname)) {
@@ -261,6 +315,7 @@ function showLibrary(view) {
   if (changed) search.value = "";
   libraryView = view;
   libraryTabs.forEach(tab => tab.setAttribute("aria-pressed", String(tab.dataset.library === view)));
+  saveLibraryView();
   renderList(changed);
 }
 
@@ -443,7 +498,7 @@ function renderList(reset = false) {
   themeToggle.hidden = libraryView !== "catalog";
   playlistFilter.closest("label").hidden = builtIn || !playlists.size;
   get("source-tools").hidden = builtIn || !chosen;
-  get("refresh-list").hidden = !chosen?.url;
+  get("refresh-list").hidden = !chosen?.url && !chosen?.local;
   get("addon-catalog-label").hidden = !chosen?.addon;
   if (chosen?.addon && addonCatalog.catalogs !== chosen.addon.catalogs) {
     addonCatalog.replaceChildren(...chosen.addon.catalogs.map((entry, index) => option(index, entry.title)));
@@ -950,7 +1005,7 @@ async function loadAddonCatalog(manifestUrl, signal, saved, index, offset, query
         searchable: filters.some(filter => filter?.name === "search"),
         paged: filters.some(filter => filter?.name === "skip") }];
     });
-    const previouslySelected = saved?.addon?.catalogs[saved.addon.index];
+    const previouslySelected = saved?.addon?.catalogs[saved.addon.index] ?? saved?.catalog;
     index = catalogs.findIndex(entry => entry.type === previouslySelected?.type && entry.id === previouslySelected.id);
     if (index < 0) index = Math.max(0, catalogs.findIndex(entry => entry.searchable));
   }
@@ -976,6 +1031,7 @@ async function loadAddonCatalog(manifestUrl, signal, saved, index, offset, query
     if (entries.length >= SOURCE_LIMIT) break;
   }
   return { entries, list: { key: `all ${manifestUrl.href}`, title, mode: "all", url: manifestUrl.href,
+    catalog: { type: category.type, id: category.id },
     addon: { catalogs, index, query, next: category.paged && entries.length ? offset + titles.length : null } } };
 }
 
@@ -1146,10 +1202,13 @@ function importEntries(entries, list, append = false) {
     feedback("");
     return;
   }
-  updatePlaylistOptions();
-  playlistFilter.value = list.key;
+  updatePlaylistOptions(list.key);
   showLibrary("mine");
   setMode(list.mode);
+  if (!savePlaylists()) {
+    feedback("A lista foi carregada, mas não pôde ser guardada neste perfil.", true);
+    return;
+  }
   const suffix = entries.length >= SOURCE_LIMIT || count < entries.length ? " Limite de 20.000 fontes atingido." : "";
   const label = list.addon ? (count === 1 ? "item no catálogo" : "itens no catálogo")
     : (count === 1 ? "fonte disponível" : "fontes disponíveis");
@@ -1232,17 +1291,23 @@ playlistFile.addEventListener("change", async () => {
   feedback("Lendo lista…");
   try {
     const text = await file.text();
-    const list = { key: JSON.stringify([mode, file.name, file.size, file.lastModified]), title: file.name.slice(0, 100), mode };
-    if (ticket === loadTicket) importEntries(parsePlaylist(text, undefined, mode), list);
+    const list = { key: "file:" + JSON.stringify([mode, file.name.slice(0, 100), file.size, file.lastModified]),
+      title: file.name.slice(0, 100), mode, local: true };
+    const entries = parsePlaylist(text, undefined, mode);
+    if (ticket !== loadTicket) return;
+    if (!entries.length || (!playlists.has(list.key) && playlists.size >= PLAYLIST_LIMIT)) {
+      importEntries(entries, list);
+      return;
+    }
+    await storedPlaylistFile("put", list.key, text);
+    if (ticket === loadTicket) importEntries(entries, list);
   } catch {
-    if (ticket === loadTicket) feedback("Não foi possível ler o arquivo M3U.", true);
+    if (ticket === loadTicket) feedback("Não foi possível ler ou guardar o arquivo M3U neste perfil.", true);
   }
 });
 
 get("refresh-list").addEventListener("click", () => {
-  const list = playlists.get(playlistFilter.value);
-  const url = makeSource(list?.url);
-  if (url) void importRemote(url, list.mode, list, undefined, 0, list.addon?.query);
+  void openSavedPlaylist(playlists.get(playlistFilter.value), true);
 });
 addonCatalog.addEventListener("change", () => {
   const list = playlists.get(playlistFilter.value);
@@ -1253,15 +1318,25 @@ addonCatalog.addEventListener("change", () => {
     void importRemote(url, list.mode, list, Number(addonCatalog.value));
   }
 });
-get("remove-list").addEventListener("click", () => {
+get("remove-list").addEventListener("click", async () => {
   const key = playlistFilter.value;
+  const list = playlists.get(key);
+  if (!list) return;
   ++loadTicket;
   activeImport?.abort();
+  try {
+    if (list.local) await storedPlaylistFile("delete", key);
+  } catch {
+    feedback("Não foi possível remover este arquivo salvo.", true);
+    return;
+  }
   removePlaylistEntries(key);
   playlists.delete(key);
   updatePlaylistOptions();
+  saveLibraryView();
   renderList(true);
-  feedback("Lista removida.");
+  const saved = savePlaylists();
+  feedback(saved ? "Lista removida." : "Não foi possível guardar a remoção neste perfil.", !saved);
 });
 
 const videoFile = get("video-file");
@@ -1318,23 +1393,33 @@ subtitlesFile.addEventListener("change", async () => {
 tabs.forEach(tab => tab.addEventListener("click", () => setMode(tab.dataset.mode)));
 libraryTabs.forEach(tab => tab.addEventListener("click", () => {
   const changed = libraryView !== tab.dataset.library;
+  if (changed) {
+    ++loadTicket;
+    activeImport?.abort();
+  }
   showLibrary(tab.dataset.library);
   const list = changed && libraryView === "mine" ? playlists.get(playlistFilter.value) : null;
   if (list?.addon?.query) void importRemote(new URL(list.url), list.mode, list, list.addon.index);
+  else void openSavedPlaylist(list);
 }));
 for (const field of [region, genre, playlistFilter]) field.addEventListener("change", () => renderList(true));
 playlistFilter.addEventListener("change", () => {
   ++loadTicket;
   activeImport?.abort();
-  const list = playlists.get(playlistFilter.value);
-  const url = list?.loaded ? null : makeSource(list?.url);
-  if (url) void importRemote(url, list.mode, list);
+  saveLibraryView();
+  void openSavedPlaylist(playlists.get(playlistFilter.value));
 });
 themeToggle.addEventListener("click", () => {
   themeToggle.setAttribute("aria-pressed", String(themeToggle.getAttribute("aria-pressed") !== "true"));
   renderList(true);
 });
-updatePlaylistOptions();
+let initialView;
+try { initialView = JSON.parse(localStorage.getItem(LIBRARY_VIEW_KEY) ?? "null"); } catch {}
+const initialList = playlists.has(initialView?.list) ? initialView.list : playlists.keys().next().value;
+updatePlaylistOptions(initialList);
+if (["catalog", "mine", "services"].includes(initialView?.view)) showLibrary(initialView.view);
+else if (initialList) showLibrary("mine");
+if (libraryView === "mine") void openSavedPlaylist(playlists.get(playlistFilter.value));
 get("feature-live").addEventListener("click", () => {
   setMode("live");
   document.querySelector('[data-mode="live"]').focus();
