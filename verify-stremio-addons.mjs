@@ -103,7 +103,8 @@ function fixture(url) {
     return { streams: [{ name: "Fonte externa de teste", externalUrl: "https://video.example/watch" }] };
   }
   if (parsed.hostname === legacyHost && path.startsWith("/catalog/")) {
-    const [, , type, catalogId] = path.split("/");
+    const [, , type, rawCatalogId] = path.split("/");
+    const catalogId = rawCatalogId?.replace(/\.json$/u, "");
     const ids = { movie: "ttmovie/opaque", series: "ttseries/opaque", tv: "tv:channel/opaque", custom_event: "event-id/no-prefix" };
     const safeId = ids[type];
     requests.push({ host: parsed.hostname, path, kind: "legacy-catalog" });
@@ -174,8 +175,9 @@ try {
   await until(() => requests.some(request => request.host === fixtureHost && request.search === "final"), "search extra sent");
   await until(() => run("playlists.get(playlistFilter.value)?.addon?.query==='final' && !activeImport"), "search results imported");
   await run("get('more-items').hidden ? false : get('more-items').click();true");
-  await until(() => requests.some(request => request.host === fixtureHost && request.skip > 0), "skip pagination extra sent");
-  assert.ok(requests.some(request => request.path.includes("search=final") && request.path.includes("skip=")), "search and skip should compose in the catalog request");
+  await until(() => requests.some(request => request.host === fixtureHost && request.search === "final" && request.skip > 0),
+    "search and skip combined in the catalog request");
+  await until(async () => (await titles()).includes("Final da temporada — página 2"), "matched second page rendered");
 
   // Existing content types plus an unrelated custom type still import and render.
   await run("get('search').value='';get('search').dispatchEvent(new Event('input',{bubbles:true}))");
