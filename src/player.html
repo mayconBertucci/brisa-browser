@@ -240,42 +240,45 @@
         </div>
       </section>
 
-      <div class="filter-bar">
+      <div class="filter-bar" role="group" aria-label="Tipo e fonte do catálogo">
         <div class="library-filters" aria-label="Filtrar por tipo">
           <button type="button" data-mode="all" aria-pressed="true">Todos</button>
           <button type="button" data-mode="live" aria-pressed="false">Ao vivo</button>
           <button type="button" data-mode="vod" aria-pressed="false">Sob demanda</button>
         </div>
-        <label class="library-country">
-          <span class="visually-hidden">Filtrar por região</span>
-          <select id="region">
-            <option value="">Todas as regiões</option><option>Brasil</option><option>Espanha</option>
-            <option>Internacional</option><option>Amostras</option>
-          </select>
-        </label>
         <label class="library-source" hidden>
           <span class="visually-hidden">Escolher lista</span>
           <select id="playlist-filter"><option value="">Todas as listas</option></select>
         </label>
-        <label class="library-genre">
-          <span class="visually-hidden">Filtrar por categoria</span>
-          <select id="genre">
-            <option value="">Todas as categorias</option>
-            <option>TV</option><option>Esportes</option><option>Filmes e séries</option><option>Documentários</option><option>Programação pública</option>
-          </select>
-        </label>
-        <button type="button" id="group-by-theme" aria-pressed="false">Por temas</button>
-      </div>
-      <p class="visually-hidden" id="catalog-results" role="status"></p>
-      <div id="resume-shelf" hidden></div>
-      <div class="source-tools" id="source-tools" hidden>
         <label id="addon-catalog-label" hidden>
           <span class="visually-hidden">Escolher catálogo do complemento</span>
           <select id="addon-catalog"></select>
         </label>
+        <button type="button" id="group-by-theme" aria-pressed="false">Por temas</button>
+      </div>
+      <div class="source-tools" id="source-tools" hidden>
         <button type="button" id="refresh-list">Carregar ou atualizar lista</button>
         <button type="button" id="remove-list">Remover lista</button>
       </div>
+      <div class="library-refinements" id="library-refinements" role="group" aria-label="Refinar e ordenar catálogo" hidden>
+        <label hidden><span>Tema</span><select id="topic"><option value="">Todos os temas</option></select></label>
+        <label hidden><span>Gênero</span><select id="genre"><option value="">Todos os gêneros</option></select></label>
+        <label hidden><span>Ano</span><select id="period"><option value="">Qualquer ano</option></select></label>
+        <label hidden><span>Região</span><select id="region"><option value="">Todas as regiões</option></select></label>
+        <label hidden>
+          <span>Ordenar</span>
+          <select id="catalog-order">
+            <option value="">Ordem original</option>
+            <option value="title">Título de A a Z</option>
+            <option value="recent">Mais recentes</option>
+          </select>
+        </label>
+      </div>
+      <div class="library-results">
+        <p id="catalog-results" role="status"></p>
+        <button type="button" id="clear-catalog-filters" hidden>Limpar filtros</button>
+      </div>
+      <div id="resume-shelf" hidden></div>
       <section id="addon-setup" class="addon-setup" aria-label="Configuração do complemento" hidden>
         <div>
           <strong id="addon-setup-name"></strong>
@@ -287,8 +290,8 @@
         </div>
       </section>
       <div id="items"></div>
-      <button type="button" id="more-items" hidden>Carregar mais</button>
       <p id="empty-list">Carregando catálogo…</p>
+      <button type="button" id="more-items" hidden>Carregar mais</button>
     </section>
   </main>
 

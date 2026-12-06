@@ -50,7 +50,7 @@ cp vendor/windows-webview/license-apache-2.0 "$resources/Licencas/Apache-2.0.txt
 
 for arch in arm64 x86_64; do
     xcrun swiftc -swift-version 5 -parse-as-library -O -target "$arch-apple-macos13.0" -framework AppKit -framework WebKit -framework AuthenticationServices \
-      -framework NaturalLanguage -o "$work/Brisa-$arch" macos/main.swift macos/Browser.swift macos/Translation.swift macos/PlayerTransport.swift
+      -framework NaturalLanguage -framework Network -o "$work/Brisa-$arch" macos/main.swift macos/Browser.swift macos/Translation.swift macos/PlayerTransport.swift
 done
 xcrun lipo -create "$work/Brisa-arm64" "$work/Brisa-x86_64" -output "$app/Contents/MacOS/Brisa"
 xcrun lipo "$app/Contents/MacOS/Brisa" -verify_arch arm64 x86_64

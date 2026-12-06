@@ -157,10 +157,16 @@ pub fn is_loopback(url: &Url) -> bool {
 
 pub fn is_local_network(url: &Url) -> bool {
     let local_ipv4 = |ip: std::net::Ipv4Addr| {
-        ip.is_unspecified() || ip.is_loopback() || ip.is_private() || ip.is_link_local()
+        ip.is_unspecified()
+            || ip.is_loopback()
+            || ip.is_private()
+            || ip.is_link_local()
+            || matches!(ip.octets(), [100, 64..=127, _, _])
     };
     match url.host() {
-        Some(Host::Domain(_)) => is_loopback(url),
+        Some(Host::Domain(host)) => {
+            is_loopback(url) || host.trim_end_matches('.').ends_with(".local")
+        }
         Some(Host::Ipv4(ip)) => local_ipv4(ip),
         Some(Host::Ipv6(ip)) => {
             ip.is_unspecified()
@@ -302,14 +308,21 @@ mod tests {
             "https://0.0.0.0/",
             "https://192.168.1.1/",
             "https://169.254.169.254/",
+            "https://100.64.0.0/",
+            "https://100.127.255.255/",
             "https://[::ffff:10.0.0.1]/",
+            "https://[::ffff:100.64.0.1]/",
             "https://[fd00::1]/",
             "https://lab.localhost/",
+            "https://lab.local./",
         ] {
             let target = web_url(address).unwrap();
             assert!(!local_network_allowed(&target, public));
             assert!(local_network_allowed(&target, local));
             assert!(!popup_allowed(&target, public, true, true, true));
+        }
+        for address in ["https://100.63.255.255/", "https://100.128.0.0/"] {
+            assert!(local_network_allowed(&web_url(address).unwrap(), public));
         }
         assert!(local_network_allowed(&web_url(public).unwrap(), public));
         assert!(transport_allowed(&web_url(local).unwrap(), true));

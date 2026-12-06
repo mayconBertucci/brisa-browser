@@ -1,4 +1,4 @@
-#define AppVersion "1.0.13"
+#define AppVersion "1.0.14"
 
 [Setup]
 AppId={{BB6FD759-7F2E-4520-AC26-CCD7100E0DFB}

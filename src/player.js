@@ -27,8 +27,13 @@ const search = get("search");
 const emptyList = get("empty-list");
 const tabs = [...document.querySelectorAll(".library-filters [data-mode]")];
 const libraryTabs = [...document.querySelectorAll(".library-views [data-library]")];
+const topic = get("topic");
 const region = get("region");
 const genre = get("genre");
+const period = get("period");
+const catalogOrder = get("catalog-order");
+const refinements = [topic, genre, period, region, catalogOrder];
+const clearFilters = get("clear-catalog-filters");
 const playlistFilter = get("playlist-filter");
 const addonCatalog = get("addon-catalog");
 const screen = get("screen");
@@ -183,7 +188,7 @@ function formatTime(seconds) {
 function renderResume() {
   const area = get("resume-shelf");
   area.replaceChildren();
-  area.hidden = libraryView !== "catalog" || Boolean(session || search.value.trim() || region.value || genre.value
+  area.hidden = libraryView !== "catalog" || Boolean(session || search.value.trim() || hasRefinements()
     || filterMode === "live" || !viewing.size);
   if (area.hidden) return;
   const entries = [...viewing.values()].map(item => ({ ...item, mode: "vod",
@@ -366,6 +371,8 @@ function parsePlaylist(text, base, mode) {
   let group = "";
   let artwork = "";
   let id = "";
+  let describedGenres = [];
+  let year = "";
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
@@ -375,6 +382,8 @@ function parsePlaylist(text, base, mode) {
       group = /(?:^|\s)group-title="([^"]{1,160})"/iu.exec(metadata)?.[1].trim() ?? "";
       artwork = /(?:^|\s)tvg-logo="([^"]{1,2048})"/iu.exec(metadata)?.[1].trim() ?? "";
       id = /(?:^|\s)tvg-id="([^"]{1,160})"/iu.exec(metadata)?.[1].trim() ?? "";
+      describedGenres = (/(?:^|\s)tvg-genre="([^"]{1,160})"/iu.exec(metadata)?.[1] ?? "").split(/[,|;]/u).slice(0, 5);
+      year = /(?:^|\s)tvg-year="(\d{4})"/iu.exec(metadata)?.[1] ?? "";
       continue;
     }
     if (line.startsWith("#EXTGRP:")) {
@@ -385,12 +394,16 @@ function parsePlaylist(text, base, mode) {
     const entry = playlistEntry(line, title, artwork, group, id, base, mode);
     if (entry && !seen.has(entry.key)) {
       seen.add(entry.key);
+      entry.genres = describedGenres;
+      entry.year = year;
       entries.push(entry);
     }
     title = "";
     group = "";
     artwork = "";
     id = "";
+    describedGenres = [];
+    year = "";
     if (entries.length >= SOURCE_LIMIT) break;
   }
   return entries;
@@ -416,7 +429,10 @@ function setMode(mode) {
 
 function showLibrary(view) {
   const changed = libraryView !== view;
-  if (changed) search.value = "";
+  if (changed) {
+    search.value = "";
+    resetRefinements();
+  }
   libraryView = view;
   libraryTabs.forEach(tab => tab.setAttribute("aria-pressed", String(tab.dataset.library === view)));
   saveLibraryView();
@@ -665,6 +681,85 @@ function nextAddonPage() {
   return libraryView === "mine" && list?.addon?.next && addonQuery() === list.addon.query ? list : null;
 }
 
+function hasRefinements() {
+  return refinements.some(field => field.value);
+}
+
+function resetRefinements() {
+  for (const field of refinements) field.value = "";
+}
+
+const catalogCollator = new Intl.Collator(PLAYER_LOCALE, { numeric: true, sensitivity: "base" });
+const catalogMetadata = new WeakMap();
+
+function discoveryMetadata(entry) {
+  let metadata = catalogMetadata.get(entry);
+  if (!metadata) {
+    const theme = addonText(entry.theme || entry.group || entry.genre || (entry.addon ? entry.note : ""), 160);
+    const place = addonText(entry.region, 80);
+    const genres = Array.isArray(entry.genres) ? entry.genres.map(genreName).filter(Boolean) : [];
+    const year = Number(/^(\d{4})(?!\d)/u.exec(String(entry.year ?? ""))?.[1]) || 0;
+    metadata = { theme, place, genres, year, decade: Math.floor(year / 10) * 10,
+      themeKey: searchKey(theme), regionKey: searchKey(place), genreKeys: genres.map(searchKey),
+      searchIndex: searchKey([entry.title, entry.note, theme, place, ...genres, year || ""].join(" ")) };
+    catalogMetadata.set(entry, metadata);
+  }
+  return metadata;
+}
+
+function facetChoices(values) {
+  const distinct = new Map();
+  for (const value of values) {
+    if (value) {
+      const key = searchKey(value);
+      if (!distinct.has(key)) distinct.set(key, value);
+    }
+  }
+  return [...distinct].sort((a, b) => catalogCollator.compare(a[1], b[1]));
+}
+
+function updateFacet(select, choices) {
+  const selected = select.value;
+  select.closest("label").hidden = !choices.length && !selected;
+  select.dataset.active = String(Boolean(selected));
+  if (selected && !choices.some(([value]) => value === selected)) {
+    choices.push([selected, select.selectedOptions[0].textContent]);
+  }
+  const signature = JSON.stringify(choices);
+  if (select.facetOptions === signature) return;
+  const options = [select.options[0]];
+  let group;
+  for (const [value, label, section] of choices) {
+    if (!section) options.push(option(value, label));
+    else {
+      if (group?.label !== section) {
+        group = document.createElement("optgroup");
+        group.label = section;
+        options.push(group);
+      }
+      group.append(option(value, label));
+    }
+  }
+  select.replaceChildren(...options);
+  select.value = selected;
+  select.facetOptions = signature;
+}
+
+function updateRefinements(entries) {
+  const metadata = entries.map(discoveryMetadata);
+  const years = [...new Set(metadata.map(data => data.year).filter(Boolean))].sort((a, b) => b - a);
+  const decades = [...new Set(metadata.map(data => data.decade).filter(Boolean))].sort((a, b) => b - a);
+  updateFacet(topic, facetChoices(metadata.map(data => data.theme)));
+  updateFacet(genre, facetChoices(metadata.flatMap(data => data.genres)));
+  updateFacet(region, facetChoices(metadata.map(data => data.place)));
+  updateFacet(period, [...decades.map(year => [`d${year}`, `Década de ${year}`, "Décadas"]),
+    ...years.map(year => [String(year), String(year), "Anos"])]);
+  catalogOrder.closest("label").hidden = entries.length < 2 && !catalogOrder.value;
+  catalogOrder.querySelector('[value="recent"]').disabled = !years.length;
+  catalogOrder.dataset.active = String(Boolean(catalogOrder.value));
+  get("library-refinements").hidden = refinements.every(field => field.closest("label").hidden);
+}
+
 function appendListBatch(limit = LIST_BATCH_SIZE) {
   if (!listFeed) return;
   const { grid, available, builtIn } = listFeed;
@@ -692,7 +787,10 @@ function appendListBatch(limit = LIST_BATCH_SIZE) {
 
 if ("IntersectionObserver" in window) {
   new IntersectionObserver(changes => {
-    if (!moreItems.hidden && changes.at(-1)?.isIntersecting) appendListBatch();
+    if (!moreItems.hidden && changes.at(-1)?.isIntersecting && listFeed
+        && (listFeed.grid.childElementCount < listFeed.available.length || !hasRefinements() && listFeed.available.length)) {
+      appendListBatch();
+    }
   }, { rootMargin: "0px 0px 240px" }).observe(moreItems);
 }
 moreItems.addEventListener("click", () => appendListBatch());
@@ -702,54 +800,71 @@ function renderList(reset = false) {
   const builtIn = libraryView !== "mine";
   const serviceView = libraryView === "services";
   const byTheme = libraryView === "catalog" && themeToggle.getAttribute("aria-pressed") === "true";
-  const chosen = playlists.get(playlistFilter.value);
+  const chosen = builtIn ? null : playlists.get(playlistFilter.value);
   const term = searchKey(search.value.trim());
   const remotelySearched = !builtIn && chosen?.addon?.query === addonQuery();
-  region.closest("label").hidden = !builtIn;
-  genre.closest("label").hidden = !builtIn;
   themeToggle.hidden = libraryView !== "catalog";
   playlistFilter.closest("label").hidden = builtIn || !playlists.size;
   get("source-tools").hidden = builtIn || !chosen;
   get("refresh-list").hidden = Boolean(chosen?.configurationRequired) || !chosen?.url && !chosen?.local;
   renderAddonSetup(builtIn ? null : chosen);
-  get("addon-catalog-label").hidden = !chosen?.addon?.catalogs.length;
+  get("addon-catalog-label").hidden = builtIn || !chosen?.addon?.catalogs.length;
   if (chosen?.addon && addonCatalog.catalogs !== chosen.addon.catalogs) {
     addonCatalog.replaceChildren(...chosen.addon.catalogs.map((entry, index) => option(index, entry.title)));
     addonCatalog.catalogs = chosen.addon.catalogs;
   }
   if (chosen?.addon) addonCatalog.value = String(chosen.addon.index);
+  const activeFilters = Boolean(term || hasRefinements() || filterMode !== "all");
   get("featured").hidden = !featured || libraryView !== "catalog" || Boolean(
-    term || region.value || genre.value || filterMode !== "all" || session);
+    activeFilters || session);
+  clearFilters.hidden = !activeFilters;
   const library = builtIn ? catalog.filter(entry => (entry.kind === "site") === serviceView) : sources.values();
-  const available = [];
+  const inScope = [];
   for (const entry of library) {
     if (filterMode !== "all" && entry.mode !== filterMode) continue;
-    if (builtIn && (region.value && entry.region !== region.value || genre.value && entry.genre !== genre.value)) continue;
     if (!builtIn && chosen && !entry.playlists?.has(chosen.key)) continue;
-    if (term && !remotelySearched && !entry.searchIndex?.includes(term)) {
-      entry.searchIndex ??= searchKey([entry.title, entry.note, entry.genre, entry.region, entry.group].join(" "));
-      if (!entry.searchIndex.includes(term)) continue;
-    }
-    available.push(entry);
+    inScope.push(entry);
   }
+  updateRefinements(inScope);
+  const selectedPeriod = period.value;
+  const selectedTopic = topic.value;
+  const selectedGenre = genre.value;
+  const selectedRegion = region.value;
+  const available = inScope.filter(entry => {
+    const data = discoveryMetadata(entry);
+    return (!term || remotelySearched || data.searchIndex.includes(term))
+      && (!selectedTopic || data.themeKey === selectedTopic)
+      && (!selectedGenre || data.genreKeys.includes(selectedGenre))
+      && (!selectedRegion || data.regionKey === selectedRegion)
+      && (!selectedPeriod || selectedPeriod === String(data.year) || selectedPeriod === `d${data.decade}`);
+  });
+  if (catalogOrder.value === "title") available.sort((a, b) => catalogCollator.compare(a.title, b.title));
+  if (catalogOrder.value === "recent") available.sort((a, b) => discoveryMetadata(b).year - discoveryMetadata(a).year
+    || catalogCollator.compare(a.title, b.title));
+  const hasNext = Boolean(nextAddonPage());
   emptyList.hidden = available.length > 0 || !builtIn && Boolean(chosen?.configurationRequired);
   emptyList.textContent = !catalogLoaded && builtIn ? "Carregando catálogo…"
     : chosen?.addon?.providerOnly ? "Este complemento oferece fontes. Abra um título em outro catálogo para consultá-lo."
-    : term || builtIn ? "Nenhum item encontrado. Tente mudar a busca ou os filtros."
+    : chosen?.addon?.catalogs[chosen.addon.index]?.requiresSearch && !term ? "Digite o nome de um título para buscar neste catálogo."
+    : hasNext ? "Nenhum item encontrado nesta parte do catálogo. Carregue mais itens para continuar."
+    : activeFilters || builtIn ? "Nenhum item encontrado. Ajuste a busca ou limpe os filtros."
     : chosen?.url ? "Carregue esta lista para ver os canais disponíveis."
     : "Importe uma lista M3U, adicione um complemento ou abra um vídeo.";
-  get("catalog-results").textContent = available.length === 1 ? "1 resultado" : `${available.length} resultados`;
+  const resultCount = get("catalog-results");
+  const amount = available.length === 1 ? "1 resultado" : `${available.length} resultados`;
+  const countText = available.length || activeFilters ? amount + (hasNext ? " nos itens carregados" : "") : "";
+  if (resultCount.textContent !== countText) resultCount.textContent = countText;
   shelfObserver.disconnect();
   previewObserver.disconnect();
   renderResume();
   listFeed = null;
   moreItems.hidden = true;
   items.replaceChildren();
-  if (!available.length) return;
+  if (!available.length && !hasNext) return;
   if (byTheme) {
     const groups = new Map();
     for (const entry of available) {
-      const label = entry.genre || "Outros";
+      const label = discoveryMetadata(entry).theme || "Outros";
       if (!groups.has(label)) groups.set(label, []);
       groups.get(label).push(entry);
     }
@@ -762,7 +877,8 @@ function renderList(reset = false) {
   grid.className = "shelf-grid";
   items.append(grid);
   listFeed = { grid, available, builtIn };
-  appendListBatch(listLimit);
+  if (available.length) appendListBatch(listLimit);
+  else moreItems.hidden = false;
 }
 
 function detach() {
@@ -1610,7 +1726,8 @@ function addonDetails(meta) {
     descriptionPt,
     year: addonText(String(meta?.releaseInfo ?? meta?.year ?? ""), 30),
     rating: rating > 0 && rating <= 10 ? rating : null,
-    genres: Array.isArray(meta?.genres) ? meta.genres.slice(0, 5).map(value => addonText(value, 40)).filter(Boolean) : [],
+    genres: (Array.isArray(meta?.genres) ? meta.genres.slice(0, 5) : [meta?.genre])
+      .map(value => addonText(value, 40)).filter(Boolean),
   };
 }
 
@@ -1714,6 +1831,11 @@ const knownGenres = new Map(Object.entries({
   sport: "Esporte", sports: "Esportes", thriller: "Suspense", war: "Guerra", western: "Faroeste",
   "reality-tv": "Reality show", "film-noir": "Cinema noir", "short": "Curta-metragem",
 }));
+function genreName(value) {
+  const label = addonText(value, 40);
+  return knownGenres.get(searchKey(label)) ?? label;
+}
+
 const translationRequests = new Map();
 const translatedText = new Map();
 let translationId = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -1809,8 +1931,7 @@ closePreview.addEventListener("click", () => {
 });
 
 function showAddonDetails(entry) {
-  const genres = (entry.genres ?? []).map(genre => addonText(genre, 40))
-    .map(genre => knownGenres.get(searchKey(genre)) ?? genre);
+  const genres = (entry.genres ?? []).map(genreName);
   const parts = [addonText(entry.year, 30), ...genres].filter(Boolean);
   const meta = document.createElement("div");
   meta.className = "title-meta";
@@ -1975,6 +2096,7 @@ async function openAddonEntry(entry) {
       for (const [field, value] of Object.entries(addonDetails(meta))) {
         if (value && (!Array.isArray(value) || value.length) && (field !== "art" || !entry.art)) entry[field] = value;
       }
+      catalogMetadata.delete(entry);
       if (!artworkStage.hidden) setArtwork(stageImage, entry.art);
       showAddonDetails(entry);
     }
@@ -2085,6 +2207,7 @@ function importEntries(entries, list, append = false) {
   const retryTitle = selectedAddonEntry && !list.configurationRequired && isBestCine(makeSource(list.url))
     ? selectedAddonEntry : null;
   const previousList = playlists.has(playlistFilter.value) ? playlistFilter.value : list.key;
+  if (!retryTitle && playlistFilter.value !== list.key) resetRefinements();
   updatePlaylistOptions(retryTitle ? previousList : list.key);
   showLibrary("mine");
   if (!retryTitle) setMode(list.mode);
@@ -2217,7 +2340,9 @@ addonCatalog.addEventListener("change", () => {
   if (url && list.addon) {
     clearTimeout(addonSearchTimer);
     search.value = "";
-    void importRemote(url, list.mode, list, Number(addonCatalog.value));
+    const index = Number(addonCatalog.value);
+    resetRefinements();
+    void importRemote(url, list.mode, list, index);
   }
 });
 get("remove-list").addEventListener("click", async () => {
@@ -2305,12 +2430,22 @@ libraryTabs.forEach(tab => tab.addEventListener("click", () => {
   if (list?.addon?.query) void importRemote(new URL(list.url), list.mode, list, list.addon.index);
   else void openSavedPlaylist(list);
 }));
-for (const field of [region, genre, playlistFilter]) field.addEventListener("change", () => renderList(true));
+for (const field of refinements) field.addEventListener("change", () => renderList(true));
 playlistFilter.addEventListener("change", () => {
   ++loadTicket;
   activeImport?.abort();
+  resetRefinements();
   saveLibraryView();
+  renderList(true);
   void openSavedPlaylist(playlists.get(playlistFilter.value));
+});
+clearFilters.addEventListener("click", () => {
+  const queryChanged = Boolean(search.value);
+  search.value = "";
+  resetRefinements();
+  setMode("all");
+  if (queryChanged) updateAddonSearch();
+  search.focus();
 });
 themeToggle.addEventListener("click", () => {
   themeToggle.setAttribute("aria-pressed", String(themeToggle.getAttribute("aria-pressed") !== "true"));
@@ -2508,8 +2643,7 @@ document.addEventListener("keydown", event => {
     void toggleFullscreen();
   }
 });
-search.addEventListener("input", () => {
-  renderList(true);
+function updateAddonSearch() {
   clearTimeout(addonSearchTimer);
   const list = libraryView === "mine" ? playlists.get(playlistFilter.value) : null;
   const addon = list?.addon;
@@ -2523,6 +2657,10 @@ search.addEventListener("input", () => {
       void importRemote(new URL(list.url), list.mode, list, addon.index, 0, query);
     }
   }, 350);
+}
+search.addEventListener("input", () => {
+  renderList(true);
+  updateAddonSearch();
 });
 retryButton.addEventListener("click", () => {
   if (session?.entry.reloadAddonSource && !session.fromRoom) {

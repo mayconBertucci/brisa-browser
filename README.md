@@ -1,4 +1,4 @@
-# Brisa 1.0.13
+# Brisa 1.0.14
 
 O Brisa é um navegador gratuito para Windows e macOS. A versão Windows usa Rust e Microsoft Edge WebView2. A versão Mac usa Swift, AppKit e WebKit.
 
@@ -16,7 +16,7 @@ Quando o WebView2 Evergreen está ausente, o instalador baixa o runtime da Micro
 
 Se aparecer **Este perfil do Brisa já está aberto**, localize as janelas de versões anteriores pelo menu da barra de tarefas e feche-as antes de abrir a versão nova. O arquivo de bloqueio protege os favoritos, as configurações e os dados da sessão contra atualizações de duas versões ao mesmo tempo.
 
-O instalador da versão 1.0.13 é distribuído sem assinatura Authenticode. O SmartScreen pode sinalizar um aplicativo cuja reputação ainda é desconhecida. Compare o resultado do comando abaixo com a soma SHA-256 publicada na release. [Soma SHA-256 da versão mais recente](https://github.com/mayconBertucci/brisa-browser/releases/latest/download/SHA256SUMS.txt) · [Reputação no SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+O instalador da versão 1.0.14 é distribuído sem assinatura Authenticode. O SmartScreen pode sinalizar um aplicativo cuja reputação ainda é desconhecida. Compare o resultado do comando abaixo com a soma SHA-256 publicada na release. [Soma SHA-256 da versão mais recente](https://github.com/mayconBertucci/brisa-browser/releases/latest/download/SHA256SUMS.txt) · [Reputação no SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 
 ```powershell
 Get-FileHash -LiteralPath .\Brisa-Windows-x64.exe -Algorithm SHA256
@@ -77,7 +77,7 @@ O visualizador de Markdown processa arquivos localmente. A prévia inclui tabela
 
 ### Brisa Play
 
-Em **Ferramentas › Brisa Play › Catálogo Brisa**, explore vídeos e sinais públicos do Brasil e da Espanha que abrem no player. Busque pelo nome ou filtre por país, tipo e categoria. **Minhas listas** reúne seus links e listas importadas. **Sites oficiais** reúne os atalhos dos serviços com conta, DRM ou regras regionais.
+Em **Ferramentas › Brisa Play › Catálogo Brisa**, explore vídeos e sinais públicos do Brasil e da Espanha. Combine a busca com filtros de tipo, tema, gênero, ano, década e região. Ordene por título ou lançamento. **Minhas listas** reúne os links importados e mostra os filtros disponíveis para os dados da fonte. Em complementos paginados, a contagem se refere aos itens já carregados. **Sites oficiais** reúne os atalhos dos serviços com conta, DRM ou regras regionais.
 
 Importe arquivos M3U, PLS ou XSPF ou cole o endereço HTTPS da lista. Uma lista pode ter até 16 MiB. A biblioteca suporta 20.000 fontes e carrega mais itens ao rolar para baixo. No catálogo, **Por temas** reúne os vídeos em faixas por categoria. O player aceita HLS, MPEG-DASH, MPEG-TS, FLV e formatos de mídia cujo codec o aparelho consegue decodificar. O player de desktop também lê HLS e MPEG-TS ao vivo por HTTP quando a fonte usa IPv4 público. No caso de HLS por HTTP, a playlist, as chaves e os segmentos HTTP precisam usar o mesmo endereço e porta. Outros links HTTP dependem de a origem oferecer HTTPS.
 
@@ -89,7 +89,7 @@ Ao entrar na área visível, os cartões carregam as capas, os logotipos e as no
 
 A barra do player reúne reprodução, posição, volume, sala e tela cheia. Use **←** ou **→** para voltar ou avançar dez segundos, **Espaço** ou **K** para pausar e reproduzir, **M** para silenciar e **F** para tela cheia. Abra as configurações de reprodução para escolher qualidade, áudio ou legenda disponíveis para a fonte.
 
-O modo automático ajusta a qualidade quando as opções HLS permitem. Após uma falha temporária de rede, o player tenta reconectar até três vezes. **Continuar assistindo** guarda a posição de vídeos sob demanda compatíveis no perfil. Para arquivos locais, escolha o mesmo arquivo novamente.
+O modo automático ajusta a qualidade quando as opções HLS permitem. Após uma falha temporária de rede, o player tenta reconectar até uma vez ao vivo e até três vezes sob demanda. **Continuar assistindo** guarda a posição de vídeos sob demanda compatíveis no perfil. Para arquivos locais, escolha o mesmo arquivo novamente.
 
 Abra um vídeo e clique em **Sala** na barra de controles do player. O painel permite criar uma sala com o vídeo atual ou entrar com um código de convite. No primeiro acesso, o Brisa abre um pop-up de login. Confirme o código mostrado no player para autorizar sua conta. O perfil mantém a sessão e **Sair da conta** encerra o acesso neste Brisa. O painel se recolhe ao começar a assistir em grupo. Use **Chat da sala** para ver as mensagens ou copiar um convite. Em **Meu perfil**, edite o nome usado no chat e a foto por link HTTPS. O login Google fornece o nome e a foto iniciais. A voz precisa de TURN quando as redes dos participantes impedem a conexão direta. [Configuração do servidor gratuito](party/README.md)
 
@@ -135,4 +135,4 @@ Em macOS com Xcode, Rust e Node.js, use `bash macos/package.sh`. A compilação 
 
 ## Página de lançamento
 
-Abra [a página local do Brisa](docs/index.html). O site é estático e pode ser publicado no GitHub Pages de um repositório público dedicado ao Brisa. Use o [kit de publicação](target/distribution/Brisa-1.0.13-GitHub-Pages.zip) e siga o [guia de publicação](installer/PUBLICAR.md).
+Abra [a página local do Brisa](docs/index.html). O site é estático e pode ser publicado no GitHub Pages de um repositório público dedicado ao Brisa. Use o [kit de publicação](target/distribution/Brisa-1.0.14-GitHub-Pages.zip) e siga o [guia de publicação](installer/PUBLICAR.md).

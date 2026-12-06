@@ -1,6 +1,7 @@
 import AppKit
 import AuthenticationServices
 import CoreFoundation
+import Network
 import WebKit
 import UniformTypeIdentifiers
 
@@ -15,18 +16,59 @@ func webURL(_ string: String) -> URL? {
 }
 
 private func localHost(_ url: URL) -> Bool {
-    let host = (url.host ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".[]"))
-    if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") { return true }
-    if host.contains(":") {
-        return host == "::" || host == "::1" || host.hasPrefix("fc") || host.hasPrefix("fd")
-            || host.hasPrefix("fe8") || host.hasPrefix("fe9") || host.hasPrefix("fea") || host.hasPrefix("feb")
-            || host.hasPrefix("::ffff:")
+    guard let hostname = url.host?.lowercased() else { return false }
+    let host: String
+    if hostname.hasPrefix("[") && hostname.hasSuffix("]") {
+        host = String(hostname.dropFirst().dropLast())
+    } else {
+        host = hostname.hasSuffix(".") ? String(hostname.dropLast()) : hostname
     }
-    let parts = host.split(separator: ".").compactMap { UInt8($0) }
-    guard parts.count == 4 else { return false }
-    return [0, 10, 127].contains(parts[0]) || (parts[0] == 169 && parts[1] == 254)
-        || (parts[0] == 172 && (16...31).contains(parts[1])) || (parts[0] == 192 && parts[1] == 168)
-        || (parts[0] == 100 && (64...127).contains(parts[1]))
+    if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") { return true }
+    if let ipv4 = IPv4Address(host) { return localIPv4(ipv4) }
+    guard let ipv6 = IPv6Address(host) else { return false }
+    if ipv6.isIPv4Mapped, let mapped = ipv6.asIPv4 { return localIPv4(mapped) }
+    let uniqueLocal = ipv6.rawValue[0] & 0xfe == 0xfc
+    return ipv6.isAny || ipv6.isLoopback || uniqueLocal || ipv6.isLinkLocal
+}
+
+private func localIPv4(_ address: IPv4Address) -> Bool {
+    let octets = address.rawValue
+    let first = octets[0]
+    let second = octets[1]
+    return first == 0 || first == 10 || first == 127 || address.isLinkLocal
+        || (first == 172 && (16...31).contains(second)) || (first == 192 && second == 168)
+        || (first == 100 && (64...127).contains(second))
+}
+
+private final class PlayerTabViewItem: NSTabViewItem {
+    private let icon = Bundle.main.url(forResource: "play-icon", withExtension: "png")
+        .flatMap { NSImage(contentsOf: $0) }
+    private let iconSize: CGFloat = 14
+    private let gap: CGFloat = 5
+
+    override func sizeOfLabel(_ computeMin: Bool) -> NSSize {
+        var size = super.sizeOfLabel(computeMin)
+        if icon != nil {
+            size.width += iconSize + gap
+            size.height = max(size.height, iconSize)
+        }
+        return size
+    }
+
+    override func drawLabel(_ shouldTruncateLabel: Bool, in labelRect: NSRect) {
+        guard let icon, labelRect.width > iconSize + gap else {
+            super.drawLabel(shouldTruncateLabel, in: labelRect)
+            return
+        }
+        let iconRect = NSRect(x: labelRect.minX, y: labelRect.midY - iconSize / 2,
+                              width: iconSize, height: iconSize)
+        icon.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1,
+                  respectFlipped: true, hints: nil)
+        var textRect = labelRect
+        textRect.origin.x += iconSize + gap
+        textRect.size.width -= iconSize + gap
+        super.drawLabel(shouldTruncateLabel, in: textRect)
+    }
 }
 
 final class InternalPages: NSObject, WKURLSchemeHandler {
@@ -345,9 +387,9 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
         web.allowsBackForwardNavigationGestures = true
         let tab = BrowserTab(web, player: player)
         tab.pendingAddress = url
-        let item = NSTabViewItem(identifier: tab)
+        let item = player ? PlayerTabViewItem(identifier: tab) : NSTabViewItem(identifier: tab)
         item.view = web
-        item.label = player ? "▶ Brisa Play" : "Nova aba"
+        item.label = player ? "Brisa Play" : "Nova aba"
         tabView.addTabViewItem(item)
         tabView.selectTabViewItem(item)
         web.load(URLRequest(url: url))
@@ -503,7 +545,7 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
     func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
         let item = tabView.tabViewItems.first { ($0.identifier as? BrowserTab)?.web === web }
         let title = web.title.flatMap { $0.isEmpty ? nil : $0 } ?? web.url?.host ?? "Nova aba"
-        item?.label = web.url == playerURL ? "▶ Brisa Play" : String(title.prefix(28))
+        item?.label = web.url == playerURL ? "Brisa Play" : String(title.prefix(28))
         if web === selectedWeb { refreshAddress() }
         if !privateMode, let url = web.url, webURL(url.absoluteString) != nil, url != previousAddress {
             previousAddress = url

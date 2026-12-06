@@ -809,6 +809,8 @@ impl Browser {
                 self.active += 1;
             }
         }
+        self.toolbar
+            .tab_icon(index, tab.page.borrow().favicon.clone());
         self.tabs.insert(index, tab);
         self.next_tab = self.next_tab.wrapping_add(1);
         self.select(index)

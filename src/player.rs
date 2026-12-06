@@ -83,11 +83,10 @@ pub fn response(uri: &str, method: &str) -> Option<WebResourceResponse> {
     if host != "brisa.invalid" {
         return (url.scheme() != "https"
             || protection::is_local_network(&url)
-            || host.ends_with(".local")
             || host.ends_with(".internal")
             || !url.username().is_empty()
             || url.password().is_some()
-            || (method != "GET"
+            || (!matches!(method, "GET" | "HEAD")
                 && !(matches!(method, "POST" | "OPTIONS")
                     && url.path().starts_with("/api/desktop/")
                     && url.query().is_none())))
@@ -151,6 +150,17 @@ pub fn response(uri: &str, method: &str) -> Option<WebResourceResponse> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn allows_head_diagnostics_only_for_permitted_external_destinations() {
+        let media = "https://media.example.org/stream.m3u8";
+        assert!(response(media, "GET").is_none());
+        assert!(response(media, "HEAD").is_none());
+        assert!(response(media, "POST").is_some());
+        assert!(response(URL, "HEAD").is_some());
+        assert!(response("http://media.example.org/stream.m3u8", "HEAD").is_some());
+        assert!(response("https://media.local/stream.m3u8", "HEAD").is_some());
+    }
 
     #[test]
     fn party_login_opens_only_the_official_pairing_page() {

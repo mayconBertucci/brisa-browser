@@ -153,9 +153,23 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 .featured-actions a { display: inline-flex; gap: .45rem; align-items: center; padding: .57rem .8rem; border-radius: .55rem; text-decoration: none }
 .featured-actions button:where(:not(.primary)) { background: #10251f; border-color: #63917b }
 .featured-actions button:where(:not(.primary)):hover { background: #213d33 }
-.filter-bar { margin: 1rem 0 }
+.filter-bar { margin: 1rem 0 .75rem }
+.filter-bar label { min-width: 0; max-width: min(100%, 22rem) }
 .filter-bar select { max-width: 100%; font-size: .92rem; padding-block: .48rem }
 .filter-bar > button { font-size: .92rem; padding-block: .48rem }
+.library-refinements {
+  display: flex; flex-wrap: wrap; align-items: end; gap: .55rem .8rem;
+  padding: .8rem 0 .45rem; border-block-start: 1px solid var(--border);
+}
+.library-refinements label {
+  display: grid; min-width: 0; flex: 0 1 11rem; gap: .22rem;
+  color: var(--muted); font-size: .79rem; font-weight: 600;
+}
+.library-refinements select { width: 100%; min-width: 0; font-size: .9rem; padding-block: .5rem; text-overflow: ellipsis }
+.library-refinements select[data-active=true] { border-color: var(--mint); background: var(--selected); color: var(--mint) }
+.library-results { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .75rem; min-width: 0 }
+.library-results p { margin: 0; color: var(--muted); font-size: .84rem }
+#clear-catalog-filters { padding: .3rem .6rem; font-size: .84rem }
 .shelf { margin: 1.5rem 0 1rem; min-width: 0 }
 .shelf header { margin-bottom: .55rem }
 .shelf h2 { margin: 0; font-size: 1.22rem }
@@ -208,6 +222,7 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
   .source-form { grid-template-columns: minmax(0,1fr) auto }
   .source-form label { grid-column: 1 / -1 }
   .library-search { flex-basis: 100% }
+  .library-refinements { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,8.6rem),1fr)) }
   .featured { background: linear-gradient(100deg,#172834 35%,#245368) }
   .featured::before { opacity: .46 }
 }

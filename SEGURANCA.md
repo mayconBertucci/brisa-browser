@@ -1,5 +1,17 @@
 # Revisão de segurança do Brisa
 
+## Verificação do Brisa 1.0.14
+
+Em 6 de dezembro de 2026, a compilação Windows x64 passou em 28 testes automatizados. Os dois testes do atualizador que dependem do GitHub público ficaram fora dessa execução. O Clippy passou com todos os alvos e recursos habilitados e com avisos tratados como erros.
+
+| Área | Resultado observado |
+| --- | --- |
+| Navegação e player | Os testes verificaram limites de origem, permissões, endereços de rede local, redirecionamentos da ponte HLS e diagnóstico HTTPS por `HEAD`. |
+| Salas e perfis | Oito verificações passaram em SQLite local com duas contas de teste. A bateria cobriu origem da requisição, sessão, isolamento do perfil, convite, chat, logout e cabeçalhos de segurança. |
+| Dependências | O OSV retornou zero alertas para 77 versões Rust de registro e quatro versões npm, incluindo as bibliotecas de reprodução distribuídas. |
+
+A revisão levou a ajustes na classificação de endereços e nomes locais e na distinção entre o bloqueio do Brisa e a resposta da origem de mídia. As mudanças do macOS foram revisadas estaticamente. A bateria local não mediu login Google ou Firebase em produção, áudio WebRTC ou a expiração de sessões pelo tempo. [OSV](https://osv.dev/)
+
 ## Verificação do Brisa 1.0.10
 
 Em 3 de dezembro de 2026, 23 testes automatizados passaram na compilação Windows x64. Dois testes adicionais que dependem do GitHub público ficam fora da execução padrão. A auditoria das 79 entradas de dependências em `Cargo.lock` no RustSec, revisão `181bf75`, não encontrou avisos.
