@@ -1,4 +1,4 @@
-# Brisa 1.0.14
+# Brisa 1.0.15
 
 O Brisa é um navegador gratuito para Windows e macOS. A versão Windows usa Rust e Microsoft Edge WebView2. A versão Mac usa Swift, AppKit e WebKit.
 
@@ -16,7 +16,7 @@ Quando o WebView2 Evergreen está ausente, o instalador baixa o runtime da Micro
 
 Se aparecer **Este perfil do Brisa já está aberto**, localize as janelas de versões anteriores pelo menu da barra de tarefas e feche-as antes de abrir a versão nova. O arquivo de bloqueio protege os favoritos, as configurações e os dados da sessão contra atualizações de duas versões ao mesmo tempo.
 
-O instalador da versão 1.0.14 é distribuído sem assinatura Authenticode. O SmartScreen pode sinalizar um aplicativo cuja reputação ainda é desconhecida. Compare o resultado do comando abaixo com a soma SHA-256 publicada na release. [Soma SHA-256 da versão mais recente](https://github.com/mayconBertucci/brisa-browser/releases/latest/download/SHA256SUMS.txt) · [Reputação no SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+O instalador da versão 1.0.15 é distribuído sem assinatura Authenticode. O SmartScreen pode sinalizar um aplicativo cuja reputação ainda é desconhecida. Compare o resultado do comando abaixo com a soma SHA-256 publicada na release. [Soma SHA-256 da versão mais recente](https://github.com/mayconBertucci/brisa-browser/releases/latest/download/SHA256SUMS.txt) · [Reputação no SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 
 ```powershell
 Get-FileHash -LiteralPath .\Brisa-Windows-x64.exe -Algorithm SHA256
@@ -83,7 +83,7 @@ Importe arquivos M3U, PLS ou XSPF ou cole o endereço HTTPS da lista. Uma lista 
 
 Use **Minhas listas** para importar e gerenciar suas próprias listas e complementos. O Brisa Play não instala listas nem complementos de terceiros por padrão e não hospeda nem distribui a mídia importada. A disponibilidade depende do fornecedor. Quem importa ou reproduz conteúdo é responsável por verificar se tem autorização.
 
-Para instalar um complemento Stremio ou Nuvio, cole o endereço HTTPS do `manifest.json` ou um link `stremio://`. Se o complemento indicar **Configuração pendente**, conclua a configuração no site do fornecedor e cole o link que ele gerar em **Adicionar link configurado**. A lista e sua configuração ficam no perfil em que foram adicionadas.
+Para instalar um complemento Stremio ou Nuvio, cole o endereço HTTPS do `manifest.json` ou um link `stremio://`. O Brisa lê os catálogos declarados pelo complemento, inclusive esportes e outros tipos personalizados. A busca e a opção de carregar mais itens seguem o manifesto. Se o complemento indicar **Configuração pendente**, conclua a configuração no site do fornecedor e cole o link que ele gerar em **Adicionar link configurado**. A lista e sua configuração ficam no perfil em que foram adicionadas.
 
 Ao entrar na área visível, os cartões carregam as capas, os logotipos e as notas IMDb disponíveis. O Brisa consulta o complemento, o Cinemeta e o diretório IPTV-org para preencher dados ausentes. A sinopse e as fontes aparecem abaixo do player. O tradutor local pode complementar as sinopses quando o catálogo não oferece português. Alguns itens fornecem uma ficha ou um link externo e não incluem vídeo.
 
@@ -135,4 +135,4 @@ Em macOS com Xcode, Rust e Node.js, use `bash macos/package.sh`. A compilação 
 
 ## Página de lançamento
 
-Abra [a página local do Brisa](docs/index.html). O site é estático e pode ser publicado no GitHub Pages de um repositório público dedicado ao Brisa. Use o [kit de publicação](target/distribution/Brisa-1.0.14-GitHub-Pages.zip) e siga o [guia de publicação](installer/PUBLICAR.md).
+Abra [a página local do Brisa](docs/index.html). O site é estático e pode ser publicado no GitHub Pages de um repositório público dedicado ao Brisa. Use o [kit de publicação](target/distribution/Brisa-1.0.15-GitHub-Pages.zip) e siga o [guia de publicação](installer/PUBLICAR.md).

@@ -57,7 +57,7 @@ let catalogLoaded = false;
 
 const LIST_BYTES = 16 * 1024 * 1024;
 const ADDON_BYTES = 4 * 1024 * 1024;
-const ADDON_TYPES = new Set(["tv", "channel", "movie", "series"]);
+const ADDON_STREAM_SPEC_VERSION = 2;
 const CINEMETA = new URL("https://v3-cinemeta.strem.io/manifest.json");
 const SOURCE_LIMIT = 20_000;
 const LIST_BATCH_SIZE = 84;
@@ -228,7 +228,8 @@ try {
         const info = mode === "all" ? {
           providerId: addonId(entry.providerId) ? entry.providerId : undefined,
           configurationRequired: entry.configurationRequired === true,
-          streamSpecs: storedStreamSpecs(entry.streamSpecs),
+          streamSpecs: entry.streamSpecVersion === ADDON_STREAM_SPEC_VERSION
+            ? storedStreamSpecs(entry.streamSpecs) : undefined,
         } : {};
         playlists.set(key, { key, url: url.href, mode, title, catalog: entry.catalog, ...info });
       }
@@ -248,7 +249,8 @@ function savePlaylists() {
     localStorage.setItem(PLAYLISTS_KEY, JSON.stringify([...playlists.values()].map(list => {
       const { key, title, url, mode, local, catalog, providerId, configurationRequired, streamSpecs } = list;
       return local ? { key, title, mode, local }
-        : { title, url, mode, catalog, providerId, configurationRequired, streamSpecs };
+        : { title, url, mode, catalog, providerId, configurationRequired, streamSpecs,
+          streamSpecVersion: streamSpecs ? ADDON_STREAM_SPEC_VERSION : undefined };
     })));
     localStorage.removeItem(LEGACY_PLAYLISTS_KEY);
     return true;
@@ -278,7 +280,7 @@ function storedPlaylistFile(action, key, text) {
 }
 
 async function openSavedPlaylist(list, refresh = false) {
-  if (!list || ((list.loaded || list.configurationRequired) && !refresh)) return;
+  if (!list || (!refresh && (list.loaded || list.configurationRequired && list.streamSpecs !== undefined))) return;
   const url = makeSource(list.url);
   if (url) {
     void importRemote(url, list.mode, list, undefined, 0, list.addon?.query);
@@ -487,7 +489,7 @@ function pumpMetadataQueue() {
     const { url, resolve } = imdbQueue.shift();
     imdbActive++;
     const abort = AbortSignal.timeout(7000);
-    loadAddonJson(url, abort)
+    loadAddonJson(url, abort, "meta")
       .then(result => resolve(result?.meta ?? null), () => resolve(null))
       .finally(() => { imdbActive--; pumpMetadataQueue(); });
   }
@@ -848,6 +850,7 @@ function renderList(reset = false) {
     : chosen?.addon?.catalogs[chosen.addon.index]?.requiresSearch && !term ? "Digite o nome de um título para buscar neste catálogo."
     : hasNext ? "Nenhum item encontrado nesta parte do catálogo. Carregue mais itens para continuar."
     : activeFilters || builtIn ? "Nenhum item encontrado. Ajuste a busca ou limpe os filtros."
+    : chosen?.addon ? "Este catálogo ainda não tem itens. Escolha outro catálogo ou atualize a lista."
     : chosen?.url ? "Carregue esta lista para ver os canais disponíveis."
     : "Importe uma lista M3U, adicione um complemento ou abra um vídeo.";
   const resultCount = get("catalog-results");
@@ -1360,6 +1363,7 @@ function nativeHlsLoader(root) {
             stat.loading.end = performance.now();
             const data = context.responseType === "arraybuffer" ? bytes.buffer : new TextDecoder().decode(bytes);
             const resolved = makeSource(reply.headers.get("X-Brisa-Hls-Url"), url, true);
+            this.close(id);
             callbacks.onSuccess({ data, url: resolved?.origin === origin ? resolved.href : url.href, code: 200 }, stat, context, null);
             return;
           }
@@ -1377,12 +1381,15 @@ function nativeHlsLoader(root) {
         if (deadline.aborted) callbacks.onTimeout(stat, context, null);
         else callbacks.onError({ code, text: "Conexão HTTP interrompida" }, context, null, stat);
       } finally {
-        if (this.id === id) {
-          this.id = null;
-          this.request = null;
-          bridge.postMessage({ brisaTransport: "hlsclose", id });
-        }
+        this.close(id);
       }
+    }
+
+    close(id) {
+      if (this.id !== id) return;
+      this.id = null;
+      this.request = null;
+      bridge.postMessage({ brisaTransport: "hlsclose", id });
     }
 
     abort() {
@@ -1627,26 +1634,47 @@ function addonId(value) {
     && !/[\u0000-\u001f\u007f\p{Surrogate}]/u.test(value);
 }
 
+function addonType(value) {
+  return addonId(value) && value.length <= 64 && value.trim() === value && ![".", ".."].includes(value);
+}
+
 function addonResource(manifest, resource, type, id, extra = "") {
-  const url = new URL(`${resource}/${type}/${encodeURIComponent(id)}${extra ? "/" + extra : ""}.json`, manifest);
+  const url = new URL(`${resource}/${encodeURIComponent(type)}/${encodeURIComponent(id)}${extra ? "/" + extra : ""}.json`, manifest);
   url.search = manifest.search;
   return url;
 }
 
-async function loadAddonJson(url, signal) {
-  const { text } = await loadPlaylist(url, signal, true);
-  try { return JSON.parse(text); }
-  catch { throw new Error("O complemento retornou um JSON inválido."); }
+function addonDiagnostic(event, details) {
+  if (globalThis.brisaAddonDiagnostics === true) console.debug(`Brisa Play / complementos / ${event}`, details);
+}
+
+async function loadAddonJson(url, signal, resource = "manifest") {
+  try {
+    const { text } = await loadPlaylist(url, signal, true);
+    try { return JSON.parse(text); }
+    catch { throw new Error("O complemento retornou um JSON inválido."); }
+  } catch (error) {
+    const http = /respondeu HTTP (\d{3})\.$/u.exec(error?.message)?.[1];
+    if (!signal.aborted || signal.reason?.name === "TimeoutError") {
+      addonDiagnostic("falha no recurso", { resource, http: http ? Number(http) : undefined,
+        timeout: error.name === "TimeoutError" });
+    }
+    throw error;
+  }
 }
 
 function addonCatalogs(manifest) {
   return (Array.isArray(manifest?.catalogs) ? manifest.catalogs : []).slice(0, 64).flatMap(entry => {
-    if (!ADDON_TYPES.has(entry?.type) || !addonId(entry.id)) return [];
-    const filters = Array.isArray(entry.extra) ? entry.extra : [];
-    if (filters.some(filter => filter?.isRequired && filter.name !== "search")) return [];
+    if (!addonType(entry?.type) || !addonId(entry.id) || [".", ".."].includes(entry.id)) return [];
+    const required = Array.isArray(entry.extraRequired) ? entry.extraRequired : [];
+    const filters = Array.isArray(entry.extra) ? entry.extra : [
+      ...(Array.isArray(entry.extraSupported) ? entry.extraSupported : []), ...required,
+    ].map(name => ({ name, isRequired: required.includes(name) }));
+    if (filters.some(filter => filter?.isRequired && !["search", "skip"].includes(filter.name))) return [];
     return [{ type: entry.type, id: entry.id, title: addonText(entry.name) || entry.id,
       searchable: filters.some(filter => filter?.name === "search"),
       requiresSearch: filters.some(filter => filter?.name === "search" && filter.isRequired),
+      requiresSkip: filters.some(filter => filter?.name === "skip" && filter.isRequired),
       paged: filters.some(filter => filter?.name === "skip") || Number(entry.pageSize) > 0 }];
   });
 }
@@ -1654,10 +1682,11 @@ function addonCatalogs(manifest) {
 function addonResourceSpecs(manifest, name) {
   return (Array.isArray(manifest?.resources) ? manifest.resources : []).slice(0, 32).flatMap(resource => {
     if (resource !== name && resource?.name !== name) return [];
-    const types = resource?.types ?? manifest.types;
-    const prefixes = resource?.idPrefixes ?? manifest.idPrefixes;
+    const declaration = typeof resource === "string" ? manifest : resource;
+    const types = declaration.types ?? manifest.types;
+    const prefixes = declaration.idPrefixes;
     return [{
-      types: Array.isArray(types) ? types.filter(type => ADDON_TYPES.has(type)) : null,
+      types: Array.isArray(types) ? types.filter(addonType) : null,
       prefixes: Array.isArray(prefixes) ? prefixes.filter(addonId).slice(0, 32) : null,
     }];
   });
@@ -1666,7 +1695,7 @@ function addonResourceSpecs(manifest, name) {
 function storedStreamSpecs(value) {
   if (!Array.isArray(value)) return undefined;
   return value.slice(0, 32).flatMap(spec => spec && typeof spec === "object" ? [{
-    types: Array.isArray(spec.types) ? spec.types.filter(type => ADDON_TYPES.has(type)) : null,
+    types: Array.isArray(spec.types) ? spec.types.filter(addonType) : null,
     prefixes: Array.isArray(spec.prefixes) ? spec.prefixes.filter(addonId).slice(0, 32) : null,
   }] : []);
 }
@@ -1745,8 +1774,10 @@ async function loadAddonCatalog(manifestUrl, signal, saved, index, offset, query
     streams = addonResourceSpecs(manifest, "stream");
     metadata = addonResourceSpecs(manifest, "meta");
     catalogs = addonCatalogs(manifest);
-    if (title && manifest?.behaviorHints?.configurationRequired === true
-        && (!streams.length && !catalogs.length || !manifestUrl.search && manifestUrl.pathname === "/manifest.json")) {
+    addonDiagnostic("manifesto lido", { declaredCatalogs: Array.isArray(manifest?.catalogs) ? manifest.catalogs.length : 0,
+      acceptedCatalogs: catalogs.length, streamResources: streams.length, metaResources: metadata.length });
+    if (title && manifest?.behaviorHints?.configurationRequired === true && !catalogs.length
+        && (!streams.length || !manifestUrl.search && manifestUrl.pathname === "/manifest.json")) {
       return { entries: [], list: { key: `all ${manifestUrl.href}`, title, mode: "all", url: manifestUrl.href,
         providerId, configurationRequired: true, streamSpecs: [],
         addon: { catalogs: [], index: -1, catalogUrl: manifestUrl, streams: [], metadata } } };
@@ -1774,29 +1805,34 @@ async function loadAddonCatalog(manifestUrl, signal, saved, index, offset, query
   }
   const extra = [];
   if (query && category.searchable) extra.push("search=" + encodeURIComponent(query));
-  if (offset) extra.push("skip=" + offset);
+  if (category.paged && (offset || category.requiresSkip)) extra.push("skip=" + offset);
   const url = addonResource(catalogUrl, "catalog", category.type, category.id, extra.join("&"));
-  const result = category.requiresSearch && !query ? null : await loadAddonJson(url, signal);
+  const result = category.requiresSearch && !query ? null : await loadAddonJson(url, signal, "catalog");
   const titles = Array.isArray(result?.metas) ? result.metas : [];
   const seen = new Set();
   const entries = [];
   for (const item of titles) {
     const name = addonTitle(item);
     const type = item?.type ?? category.type;
-    if (!name || !ADDON_TYPES.has(type) || !addonId(item.id)) continue;
+    if (!name || !addonType(type) || !addonId(item.id)) continue;
     const key = JSON.stringify([manifestUrl.href, type, item.id]);
     if (seen.has(key)) continue;
     seen.add(key);
-    const mode = ["tv", "channel"].includes(type) ? "live" : "vod";
+    const isLive = ["tv", "channel"].includes(type)
+      || (!["movie", "series"].includes(type) && (item.behaviorHints?.isLive ?? (type === "sport")) === true);
+    const mode = isLive ? "live" : "vod";
+    const defaultVideoId = addonId(item.behaviorHints?.defaultVideoId) ? item.behaviorHints.defaultVideoId : undefined;
     entries.push({ key, title: name, mode, note: category.title, ...addonDetails(item),
       channelId: mode === "live" ? item.tvgId ?? item.channelId ?? item.id : undefined,
-      addon: { manifestUrl, catalogUrl, type, id: item.id, declaration: category.id, streams, metadata } });
+      addon: { manifestUrl, catalogUrl, type, id: item.id, declaration: category.id, streams, metadata, defaultVideoId } });
     if (entries.length >= SOURCE_LIMIT) break;
   }
+  addonDiagnostic("catálogo lido", { offset, search: Boolean(query && category.searchable),
+    receivedItems: titles.length, acceptedItems: entries.length });
   return { entries, list: { key: `all ${manifestUrl.href}`, title, mode: "all", url: manifestUrl.href,
     catalog: { type: category.type, id: category.id }, providerId, streamSpecs: streams,
     addon: { catalogs, index, query, catalogUrl, streams, metadata,
-      next: category.paged && entries.length ? offset + titles.length : null } } };
+      next: category.paged && entries.length && offset + titles.length < SOURCE_LIMIT ? offset + titles.length : null } } };
 }
 
 function addonSources(streams, entry) {
@@ -1971,13 +2007,17 @@ function showAddonDetails(entry) {
 
 async function loadAddonStreams(entry, id, request, inline) {
   const { manifestUrl, type, streams: ownSpecs } = entry.addon;
-  const providerUrls = new Map([[manifestUrl.href, { url: manifestUrl, specs: ownSpecs }]]);
-  const otherProviders = [...playlists.values()]
-    .map(list => ({ list, url: makeSource(list.url) }))
-    .filter(({ list, url }) => url && isAddonManifest(url) && !list.configurationRequired);
-  for (const { list, url } of otherProviders) {
-    if (!providerUrls.has(url.href) && providerUrls.size < 8) {
-      providerUrls.set(url.href, { url, specs: list.streamSpecs });
+  const inlineStreams = Array.isArray(inline) && inline.length ? inline : null;
+  const providerUrls = new Map();
+  if (!inlineStreams) {
+    if (supportsAddonResource(ownSpecs, type, id)) {
+      providerUrls.set(manifestUrl.href, { url: manifestUrl, specs: ownSpecs });
+    }
+    for (const list of playlists.values()) {
+      if (providerUrls.size >= 8) break;
+      if (list.url === manifestUrl.href || list.configurationRequired || !supportsAddonResource(list.streamSpecs, type, id)) continue;
+      const url = makeSource(list.url);
+      if (url && isAddonManifest(url)) providerUrls.set(url.href, { url, specs: list.streamSpecs });
     }
   }
   addonChoices.replaceChildren();
@@ -1987,8 +2027,7 @@ async function loadAddonStreams(entry, id, request, inline) {
   if (official) addonChoices.append(official);
   addonStatus.textContent = "Buscando fontes de vídeo…";
   try {
-    const sources = [...providerUrls.values()].filter(({ specs }) => supportsAddonResource(specs, type, id));
-    const results = await Promise.allSettled(sources.map(async ({ url, specs }) => {
+    const results = await Promise.allSettled([...providerUrls.values()].map(async ({ url, specs }) => {
       if (!specs) {
         const manifest = await loadAddonJson(url, request.signal);
         const discovered = addonResourceSpecs(manifest, "stream");
@@ -1996,15 +2035,18 @@ async function loadAddonStreams(entry, id, request, inline) {
         if (list) list.streamSpecs = discovered;
         if (!supportsAddonResource(discovered, type, id)) return [];
       }
-      const result = await loadAddonJson(addonResource(url, "stream", type, id), request.signal);
+      const result = await loadAddonJson(addonResource(url, "stream", type, id), request.signal, "stream");
       return Array.isArray(result?.streams) ? result.streams.slice(0, 100).map(stream => ({ ...stream, manifestUrl: url })) : [];
     }));
     if (request.signal.aborted) return;
     const streams = [
-      ...(Array.isArray(inline) ? inline.slice(0, 100).map(stream => ({ ...stream, manifestUrl })) : []),
+      ...(inlineStreams?.slice(0, 100).map(stream => ({ ...stream, manifestUrl })) ?? []),
       ...results.flatMap(result => result.status === "fulfilled" ? result.value : []),
     ];
     const supplied = addonSources(streams, entry);
+    addonDiagnostic("fontes consultadas", { providers: providerUrls.size,
+      failedProviders: results.filter(result => result.status === "rejected").length,
+      receivedSources: streams.length, acceptedSources: supplied.length });
     const isSupport = choice => choice.external && new URL(choice.external).hostname === "livepix.gg";
     const choices = /apoie\s+o\s+canal/iu.test(entry.title) ? supplied : supplied.filter(choice => !isSupport(choice));
     if (!choices.length) {
@@ -2034,7 +2076,7 @@ async function loadAddonStreams(entry, id, request, inline) {
       }
       return;
     }
-    if (!inline) {
+    if (!inlineStreams) {
       const reload = () => loadAddonStreams(entry, id, showAddonSources(entry));
       for (const { media } of choices) if (media) media.reloadAddonSource = reload;
     }
@@ -2076,7 +2118,7 @@ async function loadEntryMetadata(entry, signal) {
   const preview = previewMetadata(entry, true);
   if (!["movie", "series"].includes(type) || !/^tt\d+$/u.test(id) || manifestUrl.href === CINEMETA.href
       || !supportsAddonResource(metadata, type, id)) return preview;
-  const provider = loadAddonJson(addonResource(manifestUrl, "meta", type, id), eitherSignal(signal, AbortSignal.timeout(5000)))
+  const provider = loadAddonJson(addonResource(manifestUrl, "meta", type, id), eitherSignal(signal, AbortSignal.timeout(5000)), "meta")
     .then(result => result?.meta, () => null);
   const [base, extra] = await Promise.all([preview, provider]);
   return extra ? { ...base, ...extra, description: extra.description || base?.description,
@@ -2086,9 +2128,11 @@ async function loadEntryMetadata(entry, signal) {
 
 async function openAddonEntry(entry) {
   const request = showAddonSources(entry);
-  const { type, id } = entry.addon;
+  const { type, id, metadata, defaultVideoId } = entry.addon;
+  const isChannel = ["tv", "channel"].includes(type);
+  const hasVideoList = type === "series" || (!isChannel && type !== "movie" && supportsAddonResource(metadata, type, id));
   addonStatus.textContent = type === "series" ? "Carregando episódios…" : "Buscando fontes de vídeo…";
-  const loadingSources = type === "series" ? null : loadAddonStreams(entry, id, request);
+  const loadingSources = hasVideoList ? null : loadAddonStreams(entry, isChannel ? id : defaultVideoId ?? id, request);
   try {
     const meta = await loadEntryMetadata(entry, request.signal);
     if (request.signal.aborted) return;
@@ -2102,11 +2146,17 @@ async function openAddonEntry(entry) {
     }
     if (loadingSources) { await loadingSources; return; }
     const episodes = Array.isArray(meta?.videos) ? meta.videos.slice(0, 2000).filter(episode => addonId(episode?.id)) : [];
-    if (!episodes.length) { await loadAddonStreams(entry, id, request); return; }
+    const preferredId = addonId(meta?.behaviorHints?.defaultVideoId) ? meta.behaviorHints.defaultVideoId : defaultVideoId;
+    if (!episodes.length) { await loadAddonStreams(entry, type === "series" ? id : preferredId ?? id, request); return; }
+    if (type !== "series" && (preferredId || episodes.length === 1)) {
+      const video = preferredId ? episodes.find(episode => episode.id === preferredId) : episodes[0];
+      await loadAddonStreams(entry, video?.id ?? preferredId, request, video?.streams);
+      return;
+    }
     const select = document.createElement("select");
-    select.setAttribute("aria-label", "Escolher episódio");
+    select.setAttribute("aria-label", type === "series" ? "Escolher episódio" : "Escolher vídeo");
     select.append(...episodes.map((episode, index) => {
-      const name = addonTitle(episode) || `Episódio ${episode.episode ?? index + 1}`;
+      const name = addonTitle(episode) || (type === "series" ? `Episódio ${episode.episode ?? index + 1}` : `Vídeo ${index + 1}`);
       return option(index, Number.isInteger(episode.season) ? `T${episode.season} · ${name}` : name);
     }));
     const confirm = makeButton("Ver fontes");
@@ -2121,9 +2171,10 @@ async function openAddonEntry(entry) {
       select.disabled = false;
     });
     addonEpisodes.append(select, confirm);
-    addonStatus.textContent = "Escolha um episódio.";
+    addonStatus.textContent = type === "series" ? "Escolha um episódio." : "Escolha um vídeo.";
   } catch {
-    if (!request.signal.aborted) addonStatus.textContent = "Não foi possível consultar os episódios.";
+    if (!request.signal.aborted) addonStatus.textContent = type === "series"
+      ? "Não foi possível consultar os episódios." : "Não foi possível consultar as fontes deste item.";
   }
 }
 
@@ -2149,15 +2200,7 @@ function hasPlaylistRoom(list, replacements = []) {
 
 function importEntries(entries, list, append = false) {
   if (append) entries = entries.filter(entry => !sources.get(entry.key)?.playlists?.has(list.key));
-  if (!entries.length && !list.configurationRequired && !list.addon?.providerOnly
-      && !list.addon?.query && !list.addon?.catalogs[list.addon.index]?.requiresSearch) {
-    if (append) {
-      list.addon.next = null;
-      playlists.set(list.key, list);
-      renderList();
-      feedback("");
-      return;
-    }
+  if (!entries.length && !list.addon && !list.configurationRequired) {
     feedback("A lista está vazia ou não contém endereços de mídia compatíveis.", true);
     return;
   }
@@ -2230,7 +2273,7 @@ function importEntries(entries, list, append = false) {
   const suffix = entries.length >= SOURCE_LIMIT || count < entries.length ? " Limite de 20.000 fontes atingido." : "";
   const label = list.addon ? (count === 1 ? "item no catálogo" : "itens no catálogo")
     : (count === 1 ? "fonte disponível" : "fontes disponíveis");
-  feedback(`${count.toLocaleString("pt-BR")} ${label}.${suffix}`, count === 0);
+  feedback(`${count.toLocaleString("pt-BR")} ${label}.${suffix}`, !count && !list.addon);
 }
 
 async function importRemote(url, mode, saved, addonIndex, offset = 0, query = "") {
@@ -2244,10 +2287,6 @@ async function importRemote(url, mode, saved, addonIndex, offset = 0, query = ""
     if (addon) {
       const { entries, list } = await loadAddonCatalog(url, request.signal, saved, addonIndex, offset, query);
       if (loadTicket === ticket) {
-        if (!entries.length && !offset && !query && !list.configurationRequired && !list.addon.providerOnly
-            && !list.addon.catalogs[list.addon.index]?.requiresSearch) {
-          throw new Error("Este catálogo do complemento está vazio.");
-        }
         importEntries(entries, list, offset > 0);
         const typedUrl = makeSource(address.value.trim().replace(/^stremio:\/\//iu, "https://"));
         if (typedUrl?.href === url.href) address.value = "";

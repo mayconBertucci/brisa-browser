@@ -75,8 +75,11 @@ Em um Windows x64 com Rust, ferramentas de compilação C/C++ e Node.js, execute
 powershell.exe -NoProfile -File .\build.ps1 -Test -Translation
 .\target\release\brisa.exe
 node .\verify-browser.mjs .\target\release\brisa.exe
+node .\verify-stremio-addons.mjs .\target\release\brisa.exe
 python .\benchmark.py --brisa .\target\release\brisa.exe --runs 3 --output .\evidence\benchmark-v1.0.json
 ```
+
+O teste de complementos usa um perfil temporário e manifestos simulados. Em uma sessão de depuração do Brisa Play, defina `globalThis.brisaAddonDiagnostics = true` para ver os totais de catálogos, itens e fontes, além dos códigos HTTP quando disponíveis. Os registros omitem endereços, IDs e termos pesquisados.
 
 Para gerar o instalador, use [Inno Setup 6](https://jrsoftware.org/inno-setup/downloads) e informe o caminho do compilador quando ele estiver fora do `PATH` ou da `.toolchain`.
 
