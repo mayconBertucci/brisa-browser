@@ -81,6 +81,7 @@ input[type=checkbox] { accent-color:var(--mint);width:1.15rem;height:1.15rem;fle
 .history-visit:has(> input:checked) { background:var(--selected) }
 .date { color:var(--muted);font-size:.9rem;min-width:3.6rem }
 dialog { max-width:min(32rem,92vw);width:100%;background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:1rem;padding:1.35rem }
+#dialog-copy,.name strong { overflow-wrap:anywhere }
 dialog::backdrop { background:#071211b5 }
 dialog label { margin:.75rem 0;display:grid;gap:.35rem }
 [hidden] { display:none !important }
@@ -89,7 +90,10 @@ dialog label { margin:.75rem 0;display:grid;gap:.35rem }
  body { display:block }
  aside { border-right:0;border-bottom:1px solid var(--border);padding:.75rem 1rem }
  .brand { display:none }
- nav { display:flex;overflow:auto;padding:.22rem;scroll-padding:.22rem }
+ nav { grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem }
+ nav button { min-width:0;padding:.5rem .35rem;gap:.35rem;font-size:.92rem;overflow-wrap:anywhere }
+ nav button:only-child { grid-column:1/-1 }
+ .row .name { flex-basis:10rem }
  .row { flex-wrap:wrap;gap:.35rem }
  .tools { margin-left:auto }
 }

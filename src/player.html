@@ -37,6 +37,8 @@
     <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></symbol>
     <symbol id="icon-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h1m-1 6h1m-1 6h1"/></symbol>
     <symbol id="icon-pip" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM13 11h6v6h-6z"/></symbol>
+    <symbol id="icon-cast" viewBox="0 0 24 24"><path d="M3 7V5h18v14h-6M3 10a9 9 0 0 1 9 9m-9-5a5 5 0 0 1 5 5m-5-1v1h1"/></symbol>
+    <symbol id="icon-next" viewBox="0 0 24 24"><path d="M5 5v14l11-7zM19 5v14"/></symbol>
   </defs></svg>
   <main>
     <header class="player-header">
@@ -72,11 +74,19 @@
     <section class="watch-layout" id="watch-layout" aria-label="Reprodutor">
       <div id="screen" class="screen" hidden>
         <div class="picture">
-          <video id="video" playsinline preload="none" aria-label="Mídia" tabindex="0" hidden></video>
+          <video id="video" playsinline disableremoteplayback preload="none" aria-label="Mídia" tabindex="0" hidden></video>
           <div class="media-preview" id="media-preview" aria-hidden="true" hidden>
             <img id="media-preview-art" alt="" hidden>
           </div>
           <div class="audio-cover" id="audio-cover" hidden><img alt="" hidden><span aria-hidden="true"><svg aria-hidden="true" focusable="false"><use href="#icon-headphones"/></svg></span></div>
+          <button type="button" class="next-episode-prompt" id="skip-intro" hidden>Pular abertura</button>
+          <div class="next-episode-prompt" id="next-episode-prompt" role="group" aria-label="Próximo episódio" hidden>
+            <p role="status">A seguir <strong id="next-episode-title"></strong></p>
+            <div class="room-actions">
+              <button type="button" class="primary" id="next-episode-now">Assistir agora <span aria-hidden="true" id="next-episode-time"></span></button>
+              <button type="button" id="cancel-next-episode">Cancelar</button>
+            </div>
+          </div>
           <div class="playback-actions" id="video-actions" role="group" aria-label="Controles do Brisa Play">
             <div class="timeline" id="timeline" hidden>
               <span id="current-time">0:00</span>
@@ -109,6 +119,12 @@
               </div>
             </details>
             <button type="button" class="icon-button" id="pip" aria-label="Imagem sobre imagem" title="Imagem sobre imagem" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-pip"/></svg></button>
+            <button type="button" class="icon-button" id="cast-video" aria-label="Transmitir vídeo" title="Transmitir vídeo" aria-pressed="false" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-cast"/></svg></button>
+            <details id="episode-menu" hidden>
+              <summary title="Temporadas e episódios">Episódios</summary>
+            </details>
+            <button type="button" class="icon-button" id="restart-episode" aria-label="Reiniciar episódio" title="Reiniciar episódio" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-reload"/></svg></button>
+            <button type="button" class="icon-button" id="next-episode" aria-label="Próximo episódio" title="Próximo episódio" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-next"/></svg></button>
             <button type="button" class="icon-button" id="retry" aria-label="Tentar novamente" title="Tentar novamente" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-reload"/></svg></button>
             <button type="button" class="icon-button" id="stop" aria-label="Parar" title="Parar" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-stop"/></svg></button>
             <button type="button" class="fullscreen-toggle" id="fullscreen" aria-label="Tela cheia" title="Tela cheia" aria-pressed="false">
@@ -128,12 +144,18 @@
             <p id="playback-status" role="status"></p>
             <small id="playing-credit" class="subtle" hidden></small>
             <a id="open-official-media" target="_blank" rel="noopener noreferrer" hidden>Abrir na Pluto TV</a>
-            <div id="addon-details" class="addon-details" hidden></div>
             <section id="addon-stream-panel" aria-label="Fontes e episódios" hidden>
-              <div id="addon-episodes"></div>
+              <div id="episode-controls">
+                <div id="addon-episodes"></div>
+                <label class="episode-autoplay" hidden><input type="checkbox" id="autoplay-next-episode" checked> Reproduzir o próximo episódio automaticamente</label>
+              </div>
               <p id="addon-stream-status" role="status"></p>
-              <div id="addon-stream-choices"></div>
+              <details id="source-options">
+                <summary>Fontes disponíveis</summary>
+                <div id="addon-stream-choices"></div>
+              </details>
             </section>
+            <div id="addon-details" class="addon-details" hidden></div>
           </div>
         </div>
       </div>
@@ -201,12 +223,39 @@
       </aside>
     </section>
 
+    <dialog id="tv-dialog" aria-labelledby="tv-heading">
+      <h2 id="tv-heading">Transmitir vídeo para a TV</h2>
+      <p id="tv-message" role="status"></p>
+      <div class="source-tools" id="tv-devices"></div>
+      <p>Escolha apenas uma TV de confiança. Mantenha o Brisa aberto. Em transmissões HLS, a TV recebe o link da mídia, que pode incluir uma chave temporária. Sua tela não será compartilhada.</p>
+      <div class="source-tools">
+        <button id="tv-close" type="button" autofocus>Fechar</button>
+        <button id="tv-system" type="button">Usar seletor do sistema</button>
+      </div>
+    </dialog>
+    <dialog id="list-dialog" aria-labelledby="list-heading" aria-describedby="list-message">
+      <h2 id="list-heading"></h2>
+      <p id="list-message"></p>
+      <section id="list-address">
+        <p>O link pode conter dados de acesso. Guarde-o em um lugar seguro.</p>
+        <div class="source-tools">
+          <button type="button" id="reveal-list" aria-controls="list-url" aria-expanded="false">Mostrar URL</button>
+          <button type="button" id="copy-list">Copiar URL</button>
+        </div>
+        <input id="list-url" aria-label="URL de instalação" dir="ltr" autocomplete="off" readonly hidden>
+        <span id="copy-result" role="status"></span>
+      </section>
+      <div class="source-tools">
+        <button type="button" id="cancel-list" autofocus>Cancelar</button>
+        <button type="button" id="confirm-list">Remover lista</button>
+      </div>
+    </dialog>
     <dialog id="profile-dialog" aria-labelledby="profile-title">
       <header><h2 id="profile-title">Meu perfil</h2><form method="dialog"><button type="submit" class="icon-button" id="close-profile" aria-label="Fechar perfil" title="Fechar perfil"><svg aria-hidden="true" focusable="false"><use href="#icon-close"/></svg></button></form></header>
       <form id="profile-form">
         <div id="profile-preview"></div>
         <label for="profile-name">Nome no chat <input id="profile-name" required maxlength="48" autocomplete="nickname"></label>
-        <label for="profile-photo">Link HTTPS da foto <input id="profile-photo" type="url" maxlength="1600" placeholder="https://…" autocomplete="off"></label>
+        <label for="profile-photo">Escolher foto do computador <input id="profile-photo" type="file" accept="image/png,image/jpeg,image/webp"></label>
         <p id="profile-status" role="status"></p>
         <div class="room-actions">
           <button type="submit" class="primary">Salvar perfil</button>
@@ -258,7 +307,8 @@
       </div>
       <div class="source-tools" id="source-tools" hidden>
         <button type="button" id="refresh-list">Carregar ou atualizar lista</button>
-        <button type="button" id="remove-list">Remover lista</button>
+        <button type="button" id="list-info" aria-haspopup="dialog">URL da lista</button>
+        <button type="button" id="remove-list" aria-haspopup="dialog">Remover lista</button>
       </div>
       <div class="library-refinements" id="library-refinements" role="group" aria-label="Refinar e ordenar catálogo" hidden>
         <label hidden><span>Tema</span><select id="topic"><option value="">Todos os temas</option></select></label>

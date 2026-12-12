@@ -77,9 +77,12 @@ function searchArea(label, draw) {
   return input;
 }
 
+function normalize(text) {
+  return text.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/\p{M}/gu, "");
+}
+
 function matches(link) {
-  const needle = query.trim().toLocaleLowerCase("pt-BR");
-  return (link.title + " " + (link.url ?? "")).toLocaleLowerCase("pt-BR").includes(needle);
+  return normalize(link.title + " " + (link.url ?? "")).includes(normalize(query.trim()));
 }
 
 function row(name, subtitle, open, commands, favicon) {
@@ -237,7 +240,11 @@ function showBookmarks() {
         button("Editar ou mover", () => editorDialog({ heading: "Editar marcador",
           titleValue: link.title || link.url, folders, selected: link.folder,
           action: (title, folder) => send("editBookmark", { url: link.url, title, folder }) })),
-        button("Excluir", () => send("removeBookmark", { url: link.url }), "danger"),
+        button("Excluir", () => editorDialog({
+          heading: "Excluir marcador?",
+          copy: link.title || link.url,
+          confirm: "Excluir", action: () => send("removeBookmark", { url: link.url }),
+        }), "danger"),
       ], link.favicon);
       if (!filter) movable(item, { kind: "link", url: link.url });
       items.push({ item, order: link.order ?? 0 });
@@ -359,7 +366,7 @@ function showSettings() {
     ]],
     ["Navegação", [
       ["show_bookmarks", "Mostrar barra de marcadores", "Acesso direto abaixo do endereço."],
-      ["remember_history", "Guardar histórico", "Visitas em abas normais ficam no perfil local."],
+      ["remember_history", "Guardar histórico", "Guarda as visitas e restaura as abas comuns ao reabrir o Brisa. Abas privadas ficam de fora."],
       ["google_suggestions", "Sugestões do Google ao digitar", "Envia termos parciais ao Google em abas normais quando ele é o buscador selecionado."],
     ]],
   ];
@@ -480,7 +487,7 @@ function showSettings() {
   });
   const empty = create("p", "Nenhuma configuração encontrada.", "subtle");
   empty.setAttribute("role", "status");
-  const normalize = text => text.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/\p{M}/gu, "");
+
   const draw = () => {
     const needle = normalize(query.trim());
     let found = false;
@@ -506,6 +513,7 @@ function showSettings() {
 
 function showProtection() {
   actions.replaceChildren(button("Atualizar", () => send("ready")));
+  if (model.source) actions.append(button("Voltar à aba", () => send("returnToSource", { source: model.source })));
   const host = create("h2", model.host || "Proteção da página");
   const description = create("p", model.connection || "Abra os detalhes pelo escudo da aba que deseja verificar.", "subtle");
   const requests = model.requests ?? 0;
@@ -516,7 +524,19 @@ function showProtection() {
     list.replaceChildren();
     const entries = model.entries.filter(entry => matches({ title: entry.target, url: entry.kind }));
     for (const entry of entries) {
-      list.append(row(entry.target, entry.kind, null, [create("span", `×${entry.count}`, "subtle")]));
+      const controls = [create("span", `×${entry.count}`, "subtle")];
+      if (entry.allowTarget) {
+        controls.push(button("Permitir uma vez", () => {
+          const { source, navigation } = model;
+          editorDialog({
+            heading: "Permitir uma vez?",
+            copy: `Autorizar ${entry.allowTarget} nesta aba de ${model.host} por até um minuto? A permissão substitui a anterior e vale para a próxima tentativa nesse caminho.`,
+            confirm: "Permitir uma vez",
+            action: () => send("allowOnce", { source, navigation, index: entry.index }),
+          });
+        }));
+      }
+      list.append(row(entry.target, entry.kind, null, controls));
     }
     if (!entries.length) list.append(create("p", "Nenhum bloqueio encontrado.", "empty"));
   };

@@ -7,7 +7,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::protection;
+use crate::{center, chrome::MAX_TABS, protection};
 
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_BOOKMARKS: usize = 150;
@@ -201,9 +201,118 @@ pub struct Data {
     pub history: Vec<Link>,
     pub shelf: Vec<Link>,
     pub pinned_tabs: Vec<String>,
+    #[serde(
+        deserialize_with = "read_session",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub session: Option<Session>,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Session {
+    pub tabs: Vec<SessionTab>,
+    pub active: Option<usize>,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SessionTab {
+    pub target: SessionTarget,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionTarget {
+    Home,
+    Web(String),
+    Center(center::Page),
+}
+
+impl SessionTarget {
+    pub fn from_web(address: &str) -> Option<Self> {
+        let url = protection::web_url(address)?;
+        (url.as_str().len() <= MAX_SAVED_URL
+            && url.host_str() != Some("brisa.invalid")
+            && !authentication_url(&url))
+        .then(|| Self::Web(url.into()))
+    }
+}
+
+fn read_session<'de, D>(deserializer: D) -> Result<Option<Session>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    // A bad or newer session record must not prevent opening the rest of the profile.
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let Some(entries) = value.get("tabs").and_then(serde_json::Value::as_array) else {
+        return Ok(None);
+    };
+    let saved = value
+        .get("active")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|index| usize::try_from(index).ok());
+    let mut tabs = Vec::new();
+    let mut active = None;
+    for (index, entry) in entries.iter().enumerate() {
+        if let Ok(tab) = SessionTab::deserialize(entry) {
+            if saved == Some(index) {
+                active = Some(tabs.len());
+            }
+            tabs.push(tab);
+        }
+    }
+    Ok(Some(Session { tabs, active }))
+}
+
+impl Session {
+    fn sanitize(self) -> Self {
+        let mut tabs: Vec<_> = self
+            .tabs
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, mut tab)| {
+                if let SessionTarget::Web(address) = &tab.target {
+                    tab.target = SessionTarget::from_web(address)?;
+                }
+                Some((index, tab))
+            })
+            .collect();
+        tabs.sort_by_key(|(_, tab)| !tab.pinned);
+        tabs.truncate(MAX_TABS);
+        if let Some((_, tab)) = tabs.get_mut(MAX_TABS - 1) {
+            tab.pinned = false;
+        }
+        let active = self
+            .active
+            .and_then(|saved| tabs.iter().position(|(index, _)| *index == saved));
+        Self {
+            tabs: tabs.into_iter().map(|(_, tab)| tab).collect(),
+            active,
+        }
+    }
 }
 
 impl Data {
+    pub fn append_bookmark(
+        &mut self,
+        title: &str,
+        url: &str,
+        favicon: Option<String>,
+    ) -> Result<(), &'static str> {
+        remember(&mut self.bookmarks, title, url, false);
+        let link = self
+            .bookmarks
+            .first_mut()
+            .filter(|link| link.url == url)
+            .ok_or("O endereço é longo demais para salvar.")?;
+        link.favicon = favicon;
+        self.move_bookmark(
+            &BookmarkKey::Link { url: url.into() },
+            &BookmarkPlacement::Into { folder: 0 },
+        )
+    }
+
     pub fn bookmark_items(&self, folder: u64) -> Vec<BookmarkItem<'_>> {
         let mut items: Vec<_> = self
             .folders
@@ -486,9 +595,16 @@ impl Store {
         }
         sanitize_links(&mut data.bookmarks, MAX_BOOKMARKS);
         sanitize_links(&mut data.history, MAX_HISTORY);
+        data.history
+            .retain(|link| !is_authentication_address(&link.url));
         sanitize_links(&mut data.shelf, MAX_BOOKMARKS);
         data.pinned_tabs.retain(|address| pinned_address(address));
-        data.pinned_tabs.truncate(crate::chrome::MAX_TABS - 1);
+        data.pinned_tabs.truncate(MAX_TABS - 1);
+        data.session = data
+            .session
+            .take()
+            .filter(|_| data.preferences.remember_history)
+            .map(Session::sanitize);
         data.folders.truncate(128);
         let mut ids = HashSet::new();
         data.folders.retain(|folder| {
@@ -574,8 +690,52 @@ fn sanitize_links(links: &mut Vec<Link>, limit: usize) {
 }
 
 pub fn pinned_address(address: &str) -> bool {
-    address.len() <= MAX_SAVED_URL
-        && protection::web_url(address).is_some_and(|url| url.host_str() != Some("brisa.invalid"))
+    SessionTarget::from_web(address).is_some()
+}
+
+pub fn is_authentication_address(address: &str) -> bool {
+    protection::web_url(address).is_some_and(|url| authentication_url(&url))
+}
+
+fn authentication_url(url: &url::Url) -> bool {
+    fn sensitive_key(key: &str) -> bool {
+        let key = key.to_ascii_lowercase();
+        key.ends_with("_token")
+            || matches!(
+                key.as_str(),
+                "code"
+                    | "token"
+                    | "ticket"
+                    | "password"
+                    | "client_secret"
+                    | "code_verifier"
+                    | "code_challenge"
+                    | "redirect_uri"
+                    | "assertion"
+                    | "samlrequest"
+                    | "samlresponse"
+                    | "relaystate"
+                    | "oauth_verifier"
+                    | "session_state"
+            )
+    }
+
+    url.query_pairs().any(|(key, _)| sensitive_key(&key))
+        || url.fragment().is_some_and(|fragment| {
+            let parameters = fragment
+                .split_once('?')
+                .map_or(fragment, |(_, query)| query);
+            url::form_urlencoded::parse(parameters.as_bytes()).any(|(key, _)| sensitive_key(&key))
+        })
+        || {
+            let path = url.path().trim_end_matches('/').to_ascii_lowercase();
+            path.ends_with("/authorize")
+                || path.ends_with("/signin-oidc")
+                || path.ends_with("/oauth/callback")
+                || path.ends_with("/oauth2/callback")
+                || path.ends_with("/saml/acs")
+                || path.ends_with("/oauth2/v2/auth")
+        }
 }
 
 pub fn bookmark_title<'a>(title: &'a str, address: &str) -> &'a str {
@@ -604,6 +764,9 @@ pub fn display_title(title: &str, limit: usize) -> String {
 
 pub fn remember(links: &mut Vec<Link>, title: &str, url: &str, history: bool) {
     if url.len() > MAX_SAVED_URL || protection::web_url(url).is_none() {
+        return;
+    }
+    if history && is_authentication_address(url) {
         return;
     }
     if history {
@@ -636,6 +799,95 @@ pub fn remember(links: &mut Vec<Link>, title: &str, url: &str, history: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_load_keeps_order_and_remaps_active_after_dropping_unsafe_entries() {
+        let data: Data = serde_json::from_str(
+            r#"{
+                "pinned_tabs":["https://legacy.example/"],
+                "session":{
+                    "tabs":[
+                        {"target":{"web":"https://pin.example/"},"pinned":true},
+                        {"target":{"web":"file:///local.txt"}},
+                        {"target":{"future_kind":"future page"}},
+                        {"target":"home"},
+                        {"target":{"web":"https://open.example/article#paragraph"}},
+                        {"target":{"web":"https://open.example/article#paragraph"}},
+                        {"target":{"center":"marcadores"}}
+                    ],
+                    "active":5
+                }
+            }"#,
+        )
+        .unwrap();
+        let session = data.session.unwrap().sanitize();
+        assert_eq!(session.active, Some(3));
+        assert_eq!(session.tabs.len(), 5);
+        assert!(session.tabs[0].pinned);
+        assert!(session.tabs[1].target == SessionTarget::Home);
+        assert!(session.tabs[2] == session.tabs[3]);
+        assert!(session.tabs[4].target == SessionTarget::Center(center::Page::Bookmarks));
+        assert_eq!(data.pinned_tabs, ["https://legacy.example/"]);
+    }
+
+    #[test]
+    fn session_and_history_do_not_record_authentication_urls() {
+        let mut history = Vec::new();
+        for address in [
+            "https://login.example/callback?Code=secret",
+            "https://login.example/callback?ticket=ST-secret",
+            "https://login.example/app#/callback?%61ccess_token=secret",
+            "https://login.example/sso?SAMLResponse=secret",
+            "https://login.example/oauth2/authorize",
+        ] {
+            assert!(SessionTarget::from_web(address).is_none());
+            assert!(!pinned_address(address));
+            remember(&mut history, "Login", address, true);
+        }
+        assert!(history.is_empty());
+        assert!(pinned_address("https://open.example/docs/oauth/overview"));
+        assert!(SessionTarget::from_web("https://open.example/article#section-2").is_some());
+        assert!(SessionTarget::from_web("https://user:secret@open.example/").is_none());
+    }
+
+    #[test]
+    fn legacy_and_malformed_sessions_leave_profile_fields_available() {
+        let legacy: Data =
+            serde_json::from_str(r#"{"pinned_tabs":["https://pin.example/"]}"#).unwrap();
+        assert!(legacy.session.is_none());
+        assert_eq!(legacy.pinned_tabs, ["https://pin.example/"]);
+        let malformed: Data = serde_json::from_str(
+            r#"{"pinned_tabs":["https://pin.example/"],"session":{"tabs":"invalid"}}"#,
+        )
+        .unwrap();
+        assert!(malformed.session.is_none());
+        assert_eq!(malformed.pinned_tabs, legacy.pinned_tabs);
+    }
+
+    #[test]
+    fn new_bookmarks_follow_legacy_links_and_manually_sorted_folders() {
+        let mut data: Data = serde_json::from_str(
+            r#"{
+            "folders":[{"id":1,"parent":0,"title":"Pasta","order":65535}],
+            "bookmarks":[{"title":"Antigo","url":"https://old.example/"}]
+        }"#,
+        )
+        .unwrap();
+        data.append_bookmark("A", "https://a.example/", None)
+            .unwrap();
+        data.append_bookmark("B", "https://b.example/", None)
+            .unwrap();
+        let restored: Data = serde_json::from_str(&serde_json::to_string(&data).unwrap()).unwrap();
+        let titles: Vec<_> = restored
+            .bookmark_items(0)
+            .into_iter()
+            .map(|item| match item {
+                BookmarkItem::Folder(folder) => folder.title.as_str(),
+                BookmarkItem::Link(link) => link.title.as_str(),
+            })
+            .collect();
+        assert_eq!(titles, ["Antigo", "Pasta", "A", "B"]);
+    }
 
     #[test]
     fn moves_bookmarks_across_folders_and_rejects_folder_cycles() {

@@ -116,13 +116,125 @@ enum Message {
         id: u32,
     },
     HlsStop,
+    Discover {
+        id: u32,
+    },
+    Cast {
+        id: u32,
+        index: u8,
+        url: String,
+        seconds: u32,
+        hls: bool,
+        token: String,
+    },
+    Cancelcast {
+        id: u32,
+    },
 }
 
 #[derive(Default)]
 pub struct Playback {
     active: Option<(u32, Receiver<Packet>)>,
+    cast: Option<CastSession>,
     hls_origin: Option<url::Origin>,
     hls: HashMap<u32, Receiver<Packet>>,
+}
+
+struct CastSession {
+    id: u32,
+    commands: std::sync::mpsc::SyncSender<String>,
+    events: Receiver<String>,
+}
+
+impl CastSession {
+    fn discover(id: u32) -> Option<Self> {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            os::windows::process::CommandExt,
+            process::{Command, Stdio},
+            time::Duration,
+        };
+        let slot = Slot::acquire()?;
+        let (commands, input) = sync_channel::<String>(1);
+        let (output, events) = sync_channel(2);
+        let system = std::path::PathBuf::from(std::env::var_os("SystemRoot")?);
+        thread::Builder::new()
+            .name("brisa-tv".into())
+            .spawn(move || {
+                let _slot = slot;
+                // All executable code is fixed. Media URLs travel only over standard input.
+                let Ok(mut child) =
+                    Command::new(system.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
+                        .args([
+                            "-NoLogo",
+                            "-NoProfile",
+                            "-NonInteractive",
+                            "-Command",
+                            include_str!("player_cast.ps1"),
+                        ])
+                        .creation_flags(0x08000000)
+                        .stdin(Stdio::piped())
+                        .stdout(Stdio::piped())
+                        .stderr(Stdio::null())
+                        .spawn()
+                else {
+                    return;
+                };
+                let mut reader = BufReader::new(child.stdout.take().unwrap()).lines();
+                let mut relay = None;
+                if let Some(Ok(line)) = reader.next()
+                    && let Ok(devices) = serde_json::from_str::<Vec<serde_json::Value>>(&line)
+                    && output
+                        .send(
+                            serde_json::json!(
+                                devices.iter().map(|d| &d["name"]).collect::<Vec<_>>()
+                            )
+                            .to_string(),
+                        )
+                        .is_ok()
+                    && !devices.is_empty()
+                    && let Ok(data) = input.recv_timeout(Duration::from_secs(90))
+                    && let Ok(mut command) = serde_json::from_str::<serde_json::Value>(&data)
+                    && let Some(index) = command["index"].as_u64()
+                    && let Some(device) = devices.get(index as usize)
+                    && (command["hls"] == true || {
+                        relay = device["ip"].as_str().and_then(|ip| {
+                            crate::http::tv_relay::start(
+                                ip.parse().ok()?,
+                                command["token"].as_str()?,
+                                Url::parse(command["url"].as_str()?).ok()?,
+                            )
+                            .ok()
+                        });
+                        if let Some((_, address)) = &relay {
+                            command["url"] = serde_json::json!(address);
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    && writeln!(child.stdin.take().unwrap(), "{command}").is_ok()
+                    && let Some(Ok(result)) = reader.next()
+                    && result == r#""playing""#
+                {
+                    if output.send(result).is_ok() && relay.is_some() {
+                        let _ = input.recv_timeout(Duration::from_secs(6 * 3600));
+                    }
+                } else if let Some((relay, _)) = &relay {
+                    let _ = output.send(
+                        serde_json::json!({"stage":relay.1.load(Ordering::Relaxed)}).to_string(),
+                    );
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+            })
+            .ok()?;
+        Some(Self {
+            id,
+            commands,
+            events,
+        })
+    }
 }
 
 impl Playback {
@@ -134,6 +246,34 @@ impl Playback {
             return false;
         };
         match message {
+            Message::Discover { id } => self.cast = CastSession::discover(id),
+            Message::Cancelcast { id } => {
+                if self.cast.as_ref().is_some_and(|cast| cast.id == id) {
+                    self.cast = None;
+                }
+            }
+            Message::Cast {
+                id,
+                index,
+                url,
+                seconds,
+                hls,
+                token,
+            } => {
+                if let Some(cast) = &self.cast
+                    && cast.id == id
+                    && index < 16
+                    && let Ok(uri) = Url::parse(&url)
+                    && uri.scheme() == "https"
+                    && uri.username().is_empty()
+                    && uri.password().is_none()
+                    && matches!(uri.host(), Some(Host::Domain(host)) if host.contains('.') && !host.ends_with(".local") && !host.ends_with(".invalid"))
+                {
+                    let _ = cast.commands.try_send(serde_json::json!({
+                        "index":index, "token":token, "url":uri.as_str(), "seconds":seconds.min(86399), "hls":hls
+                    }).to_string());
+                }
+            }
             Message::Open { id, url } => self.open(id, Source::parse(&url)),
             Message::Close { id } => {
                 if self
@@ -223,6 +363,23 @@ impl Playback {
     }
 
     pub fn response(&self, uri: &str, method: &str) -> Option<WebResourceResponse> {
+        if let Some(raw) = uri.strip_prefix("https://brisa.invalid/player-tv?id=") {
+            let result = self
+                .cast
+                .as_ref()
+                .filter(|cast| method == "GET" && Some(cast.id) == raw.parse().ok())
+                .map(|cast| cast.events.try_recv());
+            let data = match result {
+                Some(Ok(data)) => data,
+                Some(Err(TryRecvError::Empty)) => "null".into(),
+                _ => "false".into(),
+            };
+            return Some(
+                WebResourceResponse::new(data.into_bytes())
+                    .content_type("application/json")
+                    .header("Cache-Control", "no-store"),
+            );
+        }
         let (raw_id, hls) =
             if let Some(id) = uri.strip_prefix("https://brisa.invalid/player-hls?id=") {
                 (id, true)

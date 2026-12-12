@@ -128,6 +128,14 @@ fn denied() -> WebResourceResponse {
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum Command {
     Ready,
+    ReturnToSource {
+        source: usize,
+    },
+    AllowOnce {
+        source: usize,
+        navigation: String,
+        index: usize,
+    },
     Show {
         page: Page,
     },
@@ -193,6 +201,7 @@ impl Command {
         use Command::*;
         match self {
             Ready => true,
+            AllowOnce { .. } | ReturnToSource { .. } => page == Page::Protection,
             Show { page: target } => *target != Page::Player,
             Open { .. } => matches!(page, Page::Bookmarks | Page::History),
             RenderMarkdown { .. } | OpenMarkdownLink { .. } => page == Page::Markdown,

@@ -62,6 +62,10 @@ function jsonResponse(payload) {
 function fixture(url) {
   const parsed = new URL(url);
   const path = parsed.pathname;
+  if (parsed.hostname === legacyHost && path.endsWith(".mp4")) {
+    requests.push({ kind: "media-attempt", path });
+    return null; // Simulate unavailable media without contacting the provider.
+  }
   if (parsed.hostname === fixtureHost && path === "/manifest.json") {
     requests.push({ host: parsed.hostname, kind: "manifest" });
     return {
@@ -77,7 +81,8 @@ function fixture(url) {
     types: ["movie", "series", "tv", "custom_event"], idPrefixes: ["tt", "tv:"],
     resources: [{ name: "catalog", types: ["movie", "series", "tv", "custom_event"] },
       { name: "meta", types: ["movie", "series", "tv", "custom_event"] }, "stream"],
-    catalogs: ["movie", "series", "tv", "custom_event"].map(type => ({ type, id: `${type}-catalog`, name: `Catálogo ${type}` })),
+    catalogs: ["movie", "series", "tv", "custom_event"].map(type => ({ type, id: `${type}-catalog`, name: `Catálogo ${type}`, extra: ["movie", "series"].includes(type) ? ["search"] : [] }))
+      .concat({ type: "series", id: "globoplay", name: "Globoplay · Séries", extra: [{name:"skip"}] }),
   };
   if (parsed.hostname === fixtureHost && path.startsWith("/catalog/")) {
     const [, , , rawCatalogId, rawExtras] = path.split("/");
@@ -106,6 +111,11 @@ function fixture(url) {
     const [, , type, rawCatalogId] = path.split("/");
     const catalogId = rawCatalogId?.replace(/\.json$/u, "");
     const ids = { movie: "ttmovie/opaque", series: "ttseries/opaque", tv: "tv:channel/opaque", custom_event: "event-id/no-prefix" };
+    if (catalogId === "globoplay") return { metas: path.includes("skip=92")
+      ? [{ id: "ttnovela", name: "O Rei do Gado" }]
+      : Array.from({length:127}, (_, i) => ({ id: "tt" + (i % 92), name: "Novela " + (i % 92) })) };
+    if (path.includes("search=")) return { metas: type === "series"
+      ? [{ id: "ttfixture", type, name: "O Rei do Gado" }] : [] };
     const safeId = ids[type];
     requests.push({ host: parsed.hostname, path, kind: "legacy-catalog" });
     return { metas: [{ type, id: safeId, name: `${catalogId} item` }] };
@@ -115,12 +125,19 @@ function fixture(url) {
     const id = decodeURIComponent(rawId.replace(/\.json$/u, ""));
     requests.push({ host: parsed.hostname, path, kind: "legacy-meta", type, id });
     return { meta: { type, id, name: `${type} metadata`, ...(type === "series"
-      ? { videos: [{ id: "ttEpisode/season-1", title: "Episódio um", season: 1, episode: 1 }] } : {}) } };
+      ? { videos: [{ id: "ttEpisode/season-1", title: "Episódio um", season: 1, episode: 1 },
+        { id: "ttEpisode/season-2", title: "Nova temporada", season: 2, episode: 1 }] } : {}) } };
   }
   if (parsed.hostname === legacyHost && path.startsWith("/stream/")) {
     const [, , type, rawId] = path.split("/");
     requests.push({ host: parsed.hostname, path, kind: "legacy-stream", type,
       id: decodeURIComponent(rawId.replace(/\.json$/u, "")) });
+    if (type === "series" && requests.filter(r => r.id === "ttEpisode/season-2").length > 1)
+      return { streams: [{ name: "Retomar", url: `https://${legacyHost}/resume.mp4?token=temporary` }] };
+    if (type === "movie") return { streams: [
+      { name: "720p", url: `https://${legacyHost}/low.mp4` },
+      { name: "1080p", url: `https://${legacyHost}/high.mp4` },
+    ] };
     return { streams: [{ name: `Fonte de ${type}`, externalUrl: "https://video.example/watch" }] };
   }
   return null;
@@ -153,6 +170,22 @@ try {
   await send("Fetch.enable", { patterns: [{ urlPattern: `https://${fixtureHost}/*` }, { urlPattern: `https://${legacyHost}/*` }] });
   await until(() => run("typeof playlists !== 'undefined' && catalog.length>10"), "Brisa Play ready");
 
+  // Test more than one renderer without contacting real network devices.
+  assert.deepEqual(await run(`(async () => {
+    const original = window.fetch;
+    try {
+      tvDialog.showModal();
+      tvRequest = {id: 42, state: session};
+      window.fetch = async () => ({json: async () => ["Sala", "Quarto"]});
+      await pollTv(tvRequest);
+      return Array.from(tvDevices.children, button => button.textContent);
+    } finally {
+      window.fetch = original;
+      tvRequest = null;
+      tvDevices.replaceChildren();
+      tvDialog.close();
+    }
+  })()`), ["Sala", "Quarto"]);
   // Sports Streams is catalog-capable even with configurationRequired, and catalog data is type-driven.
   await importAddon(fixtureHost);
   await until(async () => (await optionLabels()).includes("Ao vivo"), "sport manifest imported");
@@ -186,6 +219,14 @@ try {
   await until(async () => (await optionLabels()).includes("Catálogo custom_event"), "legacy manifest imported");
   const legacyOptions = await optionLabels();
   for (const type of ["movie", "series", "tv", "custom_event"]) assert.ok(legacyOptions.includes(`Catálogo ${type}`));
+  await select("addon-catalog", "0");
+  await until(async () => (await titles()).includes("movie-catalog item"), "movie catalog ready");
+  await run("get('search').value='O Rei do Gado';get('search').dispatchEvent(new Event('input'))");
+  await until(async () => (await titles()).includes("O Rei do Gado"), "search across series and movies");
+  assert.deepEqual(await run("episodeMarkers({chapters:[{title:'Abertura',start:20,end:88},{title:'Créditos',start:2200}]})"),
+    { intro: { start: 20, end: 88 }, credits: 2200 });
+  await run("get('search').value='';get('search').dispatchEvent(new Event('input'))");
+  await until(async () => (await titles()).includes("movie-catalog item"), "restore catalog after search");
   await select("addon-catalog", "3");
   await until(async () => (await titles()).includes("custom_event-catalog item"), "custom type catalog rendered");
 
@@ -202,7 +243,12 @@ try {
     await until(async () => (await titles()).includes(label), `${name} catalog loaded`);
     await click("button.catalog-entry");
     await until(() => requests.some(predicate), `${name} stream request`);
-    await click("#close-preview");
+    if (name === "movie") {
+      await until(() => run("get('source-options').open && session?.failed"), "manual recovery after failed sources");
+      const attempts = requests.filter(r => r.kind === "media-attempt").map(r => r.path);
+      assert.deepEqual([...new Set(attempts)], ["/high.mp4", "/low.mp4"]);
+      await click("#stop");
+    } else await click("#close-preview");
   };
   await openLegacyItem(0, "movie-catalog item",
     request => request.kind === "legacy-stream" && request.type === "movie" && request.id === "ttmovie/opaque", "movie");
@@ -211,13 +257,36 @@ try {
   await click("button.catalog-entry");
   await until(() => requests.some(request => request.kind === "legacy-meta" && request.type === "series"), "series metadata");
   await until(() => run("get('addon-episodes').querySelector('button') !== null"), "series episode selector");
-  await click("#addon-episodes button");
+  assert.equal(await run("get('addon-episodes').querySelector('select').options.length"), 2);
   await until(() => requests.some(request => request.kind === "legacy-stream" && request.type === "series"
     && request.id === "ttEpisode/season-1"), "series episode stream uses episode id");
+  await run("const seasons=get('addon-episodes').querySelector('select');seasons.selectedIndex=1;seasons.dispatchEvent(new Event('change'))");
+  await click("#addon-episodes button");
+  await until(() => requests.some(request => request.kind === "legacy-stream" && request.id === "ttEpisode/season-2"), "season change");
   await click("#close-preview");
   await openLegacyItem(2, "tv-catalog item",
     request => request.kind === "legacy-stream" && request.type === "tv" && request.id === "tv:channel/opaque", "tv channel");
 
+  await select("addon-catalog", "4");
+  await until(async () => (await titles()).includes("Novela 0"), "first 92 series");
+  await run("get('search').value='o rei';get('search').dispatchEvent(new Event('input'))");
+  await until(async () => (await titles()).includes("O Rei do Gado"), "partial search on page two");
+  assert.equal(await run("get('addon-catalog').value"), "4");
+  // Simulate a saved timestamp, then reload while a different catalog is selected.
+  await run(`(() => {
+    const id = "ttseries/opaque", episodeId = "ttEpisode/season-2";
+    const series = { id, episodeId, title: "Test", origin: "https://${legacyHost}", providerId: "legacy.compat.fixture" };
+    const historyKey = "series:" + JSON.stringify([id, episodeId]);
+    Object.defineProperties(video, {currentTime:{value:754},duration:{value:2700}});
+    rememberPosition({historyKey, entry:{title:"Test T2",mediaInfo:{episodeContext:{resume:series}}}}, true);
+  })()`);
+  await send("Page.reload", { ignoreCache: true });
+  await until(() => run("get('resume-shelf').textContent.includes('12:34')"), "saved episode after reload");
+  await click("#resume-shelf button.catalog-entry");
+  await until(() => run("session?.position === 754"), "resume at 12:34");
+  assert.equal(await run("session.entry.mediaInfo.episodeContext.episode.id"), "ttEpisode/season-2");
+  assert.equal(await run("localStorage.getItem(HISTORY_KEY).includes('temporary')"), false);
+  await click("#stop");
   // An old saved profile has configurationRequired=true and unversioned streamSpecs.
   // Restarting the WebView must re-read its catalog instead of leaving it permanently pending.
   const sportsKey = `all https://${fixtureHost}/manifest.json`;
@@ -239,6 +308,20 @@ try {
   assert.ok(addonLogs.length > 0);
   assert.ok(addonLogs.every(line => !line.includes(fixtureHost) && !line.includes(opaqueId) && !line.includes(encodedId)),
     "diagnostics must omit URLs and content IDs");
+  await click("#list-info");
+  assert.equal(await run("get('list-dialog').open && get('list-url').value === '' && get('confirm-list').hidden"), true);
+  await click("#reveal-list");
+  assert.equal(await run("get('list-url').value"), `https://${fixtureHost}/manifest.json`);
+  await click("#cancel-list");
+  await until(() => run("get('list-url').value === ''"), "clear revealed URL");
+  await click("#remove-list");
+  assert.equal(await run("document.activeElement.id"), "cancel-list");
+  await click("#cancel-list");
+  assert.equal(await run("get('playlist-filter').options.length"), 2);
+  await click("#remove-list");
+  await click("#confirm-list");
+  assert.equal(await run("get('playlist-filter').options.length"), 1);
+  assert.equal(await run("localStorage.getItem('brisa-play-playlists-v2')"), "[]");
   assert.deepEqual(failures, []);
   console.log("OK — sport/custom catalogs, opaque IDs, meta/stream, search/skip, movie/series-episode/tv streams, idPrefixes semantics, legacy profile recovery, and redacted diagnostics.");
 } finally {

@@ -281,6 +281,12 @@ impl Panel {
                 self.target = None;
                 return true;
             }
+            // Chromium can hide its child after the asynchronous first resize.
+            // Reapply the layout only for a panel intended to be visible.
+            if self.dock && self.area.get().is_some() && !window.visible() {
+                self.area.set(None);
+                return true;
+            }
             return false;
         }
         let Some(search) = &self.search else {
@@ -358,17 +364,19 @@ impl Panel {
                 (area.bottom - area.top).max(0),
             )
         });
-        if self.area.get() == bounds {
-            return Ok(());
-        }
         if let Some((left, top, width, height)) = bounds {
             self.host.position(left, top, width, height)?;
             // The async resize must reach Chromium with a visible parent.
             self.host.show(true)?;
-            if let Some(window) = &self.target {
+            if self.area.get() != bounds
+                && let Some(window) = &self.target
+            {
                 resize_content(window.hwnd, width, height)?;
             }
         } else {
+            if self.area.get() == bounds {
+                return Ok(());
+            }
             self.host.show(false)?;
         }
         self.area.set(bounds);
@@ -634,6 +642,12 @@ impl DevToolsWindow {
 
     fn alive(&self) -> bool {
         process_for(self.hwnd) == self.pid && chromium_window(self.hwnd)
+    }
+
+    fn visible(&self) -> bool {
+        // SAFETY: Windows checks the retained handle. Check the child's own
+        // style so a hidden ancestor does not trigger a resize loop.
+        unsafe { GetWindowLongPtrW(self.hwnd, GWL_STYLE) & WS_VISIBLE as isize != 0 }
     }
 
     fn brand(&self) {

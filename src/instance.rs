@@ -7,9 +7,10 @@ use std::{
 
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM},
+    System::DataExchange::COPYDATASTRUCT,
     UI::WindowsAndMessaging::{
-        EnumWindows, FlashWindow, GetPropW, IsIconic, RemovePropW, SW_RESTORE, SetForegroundWindow,
-        SetPropW, ShowWindowAsync,
+        EnumWindows, FlashWindow, GetPropW, IsIconic, RemovePropW, SW_RESTORE, SendMessageW,
+        SetForegroundWindow, SetPropW, ShowWindowAsync, WM_COPYDATA,
     },
 };
 
@@ -53,7 +54,7 @@ impl ProfileWindow {
         }
     }
 
-    pub fn activate(&self, check_updates: bool) -> bool {
+    pub fn activate(&self, check_updates: bool, url: Option<&str>) -> bool {
         let mut search = WindowSearch {
             property: self.property.as_ptr(),
             found: null_mut(),
@@ -75,6 +76,33 @@ impl ProfileWindow {
                     self.property.as_ptr(),
                     without_provenance_mut(UPDATE_REQUESTED),
                 );
+            }
+            if let Some(url) = url {
+                let mut payload: Vec<u16> = url.encode_utf16().collect();
+                payload.push(0);
+                let Some(byte_length) = payload
+                    .len()
+                    .checked_mul(std::mem::size_of::<u16>())
+                    .filter(|length| *length <= 128 * 1024)
+                else {
+                    return false;
+                };
+                let data = COPYDATASTRUCT {
+                    dwData: 1,
+                    cbData: byte_length as u32,
+                    lpData: payload.as_mut_ptr().cast(),
+                };
+                // SendMessageW is synchronous, keeping the payload alive until
+                // the receiving window has copied it into its request queue.
+                let accepted = SendMessageW(
+                    search.found,
+                    WM_COPYDATA,
+                    0,
+                    (&data as *const COPYDATASTRUCT) as LPARAM,
+                );
+                if accepted != 1 {
+                    return false;
+                }
             }
             if IsIconic(search.found) != 0 {
                 ShowWindowAsync(search.found, SW_RESTORE);
@@ -173,12 +201,12 @@ mod tests {
         let launcher = ProfileWindow::new(&path)?;
         running.register(window.0);
 
-        assert!(launcher.activate(false));
+        assert!(launcher.activate(false, None));
         assert!(!running.take_update_request());
-        assert!(launcher.activate(true));
+        assert!(launcher.activate(true, None));
         assert!(running.take_update_request());
         assert!(!running.take_update_request());
-        assert!(launcher.activate(true));
+        assert!(launcher.activate(true, None));
         assert!(running.take_update_request());
         Ok(())
     }

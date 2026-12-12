@@ -68,10 +68,11 @@ async function confirmAccount(idToken, refresh, google = false) {
   const { users } = await googleIdentity("lookup", { idToken }, google);
   const account = users?.[0];
   if (!account?.localId || !account.emailVerified || account.disabled) return null;
+  const provider = account.providerUserInfo?.find(item => item.providerId === "google.com");
   return {
     id: account.localId,
-    username: account.displayName?.replace(/[\p{C}]/gu, "").trim().slice(0, 48) || "Participante " + account.localId.slice(-5),
-    photo: typeof account.photoUrl === "string" ? account.photoUrl : "",
+    username: (account.displayName || provider?.displayName)?.replace(/[\p{C}]/gu, "").trim().slice(0, 48) || "Participante " + account.localId.slice(-5),
+    photo: account.photoUrl || provider?.photoUrl || "",
     refresh,
     idToken,
   };

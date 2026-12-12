@@ -8,6 +8,9 @@ use std::{
 
 use windows_sys::{Win32::Networking::WinHttp::*, w};
 
+#[path = "tv_relay.rs"]
+pub mod tv_relay;
+
 struct Handle(*mut c_void);
 
 impl Handle {
@@ -192,13 +195,16 @@ impl Connection {
     }
 
     fn location(&self) -> io::Result<String> {
+        self.header(WINHTTP_QUERY_LOCATION)
+    }
+    fn header(&self, field: u32) -> io::Result<String> {
         let mut location = [0u16; 8193];
         let mut length = size_of::<[u16; 8193]>() as u32;
         // SAFETY: The response owns the request and location has the stated capacity.
         unsafe {
             succeeded(WinHttpQueryHeaders(
                 self.request.0,
-                WINHTTP_QUERY_LOCATION,
+                field,
                 null(),
                 location.as_mut_ptr().cast(),
                 &mut length,

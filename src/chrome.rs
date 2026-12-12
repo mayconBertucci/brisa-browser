@@ -18,8 +18,9 @@ use windows_sys::Win32::{
         HiDpi::GetDpiForWindow,
         Input::KeyboardAndMouse::{
             EnableWindow, GetCapture, GetKeyState, IsWindowEnabled, ReleaseCapture, SetFocus,
-            TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F12,
-            VK_HOME, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
+            TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F6,
+            VK_F12, VK_HOME, VK_LEFT, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT,
+            VK_TAB, VK_UP,
         },
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::*,
@@ -2220,7 +2221,15 @@ impl Drop for PopupMenu {
 
 pub const ZOOM_RESET: u16 = 213;
 
-const SHORTCUTS: [(u16, u8, u16); 20] = [
+pub const SELECT_TAB_FIRST: u16 = 410;
+pub const SELECT_TAB_LAST: u16 = SELECT_TAB_FIRST + 8;
+
+const SHORTCUTS: &[(u16, u8, u16)] = &[
+    (VK_F6, 0, FOCUS_ADDRESS),
+    (0x44, FALT, FOCUS_ADDRESS),
+    (VK_PRIOR, FCONTROL, PREVIOUS_TAB),
+    (VK_NEXT, FCONTROL, NEXT_TAB),
+    (0x41, FCONTROL | FSHIFT, TAB_LIST),
     (0x46, FALT, MENU),
     (VK_F12, 0, INSPECT),
     (0x49, FCONTROL | FSHIFT, INSPECT),
@@ -2253,6 +2262,9 @@ pub fn shortcut(key: u32) -> Option<u16> {
         )
     };
     let modifiers = u8::from(control) * FCONTROL + u8::from(shift) * FSHIFT + u8::from(alt) * FALT;
+    if modifiers == FCONTROL && (0x31..=0x39).contains(&key) {
+        return Some(SELECT_TAB_FIRST + (key - 0x31) as u16);
+    }
     SHORTCUTS.iter().find_map(|&(virtual_key, flags, command)| {
         (u32::from(virtual_key) == key && flags == modifiers).then_some(command)
     })
@@ -2317,6 +2329,15 @@ unsafe extern "system" fn child_keys(
         let tab = [TAB_LABEL_FIRST, TAB_CLOSE_FIRST]
             .into_iter()
             .any(|first| (i32::from(first)..i32::from(first) + MAX_TABS as i32).contains(&id));
+        if tab && msg == WM_MBUTTONUP {
+            let close = if tab_label {
+                TAB_CLOSE_FIRST + (id as u16 - TAB_LABEL_FIRST)
+            } else {
+                id as u16
+            };
+            PostMessageW(parent as HWND, WM_COMMAND, close as usize, 0);
+            return 0;
+        }
         if bookmark || tab {
             let screen_position = match msg {
                 WM_CONTEXTMENU => Some(lparam),

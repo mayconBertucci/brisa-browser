@@ -425,15 +425,47 @@
     initials.textContent = name.trim().split(/\s+/u).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase() || "?";
     const image = document.createElement("img");
     image.alt = "";
-    setArtwork(image, photo);
+    if (photo?.startsWith("data:image/webp;base64,")) image.src = photo;
+    else setArtwork(image, photo);
     badge.append(initials, image);
     return badge;
   }
 
+  let chosenPhoto = "";
+  profilePhoto.addEventListener("change", async () => {
+    const file = profilePhoto.files[0];
+    if (!file) return;
+    const submit = profileForm.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 8388608) throw Error();
+      const bitmap = await createImageBitmap(file);
+      if (profilePhoto.files[0] !== file) { bitmap.close(); return; }
+      const canvas = document.createElement("canvas");
+      const size = Math.min(bitmap.width, bitmap.height);
+      canvas.width = canvas.height = 64;
+      canvas.getContext("2d").drawImage(bitmap, (bitmap.width-size)/2, (bitmap.height-size)/2, size, size, 0, 0, 64, 64);
+      bitmap.close();
+      for (const quality of [.86, .65, .45, .25, .1]) {
+        const url = canvas.toDataURL("image/webp", quality);
+        if (url.length > 1600 || !url.startsWith("data:image/webp;")) continue;
+        chosenPhoto = url;
+        get("profile-preview").replaceChildren(avatar(profileName.value, url));
+        profileStatus.textContent = "Salve para usar esta foto nas salas.";
+        return;
+      }
+      throw Error();
+    } catch {
+      profilePhoto.value = "";
+      profileStatus.textContent = "Escolha outra imagem JPG, PNG ou WebP de até 8 MB.";
+    } finally { submit.disabled = false; }
+  });
+
   function showProfile() {
     if (!user) { void openDialog(true); return; }
     profileName.value = user;
-    profilePhoto.value = userPhoto;
+    profilePhoto.value = "";
+    chosenPhoto = userPhoto;
     profileStatus.textContent = "";
     get("profile-preview").replaceChildren(avatar(user, userPhoto));
     if (!profileDialog.open) profileDialog.showModal();
@@ -454,7 +486,7 @@
     submit.disabled = true;
     profileStatus.textContent = "Salvando…";
     try {
-      const updated = await api("profile", { username: profileName.value, photo: profilePhoto.value.trim() });
+      const updated = await api("profile", { username: profileName.value, photo: chosenPhoto });
       if (!user || !profileDialog.open) return;
       account(updated);
       get("profile-preview").replaceChildren(avatar(user, userPhoto));

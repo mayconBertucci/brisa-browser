@@ -83,6 +83,7 @@ export async function auditCenter({ page, targets, inspect, until, auditDirector
   }, "edição e movimentação de marcador");
   await typeIn(".search", "referencia");
   const bookmarks_search_accepts_unaccented_query = await evaluate(`Boolean(${rowFor("Página de referência")})`);
+  assert.ok(bookmarks_search_accepts_unaccented_query, "Pesquisa sem acentos");
   await typeIn(".search", "referência");
   assert.ok(await evaluate(`Boolean(${rowFor("Página de referência")})`));
   await saveScreenshot("marcadores-escuro");
@@ -173,9 +174,8 @@ export async function auditCenter({ page, targets, inspect, until, auditDirector
   await until(async () => (await targets()).some(({ url }) => url === testSite + "/session"), "abrir marcador");
   await button("Excluir", rowFor("Página de referência"));
   const bookmark_delete_opens_confirmation = await evaluate("document.querySelector('#editor').open");
-  if (bookmark_delete_opens_confirmation) {
-    await evaluate("document.querySelector('#confirm').click()");
-  }
+  assert.ok(bookmark_delete_opens_confirmation, "Excluir marcador exige confirmação");
+  await evaluate("document.querySelector('#confirm').click()");
   await check(`!Boolean(${rowFor("Página de referência")})`, "excluir marcador");
   await typeIn(".search", "");
   await button("Excluir", rowFor("Referências"));

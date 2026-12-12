@@ -48,6 +48,13 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 .screen { min-width: 0; overflow: hidden }
 .picture { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 65vh; background: #000 }
 .picture video { position: absolute; inset: 0; width: 100%; height: 100% }
+.next-episode-prompt {
+  position: absolute; z-index: 3; inset-block-start: .65rem; inset-inline-end: .65rem;
+  width: max-content; max-width: calc(100% - 1.3rem); padding: .65rem .8rem;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: .65rem;
+}
+.next-episode-prompt p { margin: 0 0 .45rem; overflow-wrap: anywhere }
+.next-episode-prompt strong { display: block }
 #watch-party {
   border-color: #5b8072; background: #142a24f2; color: var(--mint); font-weight: 650;
 }
@@ -250,6 +257,7 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 .media-preview { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 64%,#263d55,#101823 67%) }
 .media-preview img { width: 100%; height: 100%; min-height: 0; object-fit: contain; padding: clamp(.35rem,2vw,1.35rem) }
 #addon-episodes select { min-width: 0; max-width: 100% }
+.episode-autoplay { display: flex; align-items: center; gap: .45rem; margin-block: .55rem; }
 #addon-stream-choices:not(:empty) { margin-top: .75rem }
 .icon-sprite { position: absolute; overflow: hidden; pointer-events: none }
 button.icon-button, summary.icon-button {
@@ -300,6 +308,7 @@ summary.icon-button::-webkit-details-marker { display: none }
 #addon-stream-status { margin: .2rem 0; }
 #addon-stream-status:empty { display: none }
 #addon-stream-choices a { color: var(--mint); padding: .45rem .65rem }
+#addon-stream-choices button[aria-pressed="true"],#cast-video[aria-pressed="true"] { border-color: var(--mint); color: var(--mint) }
 .avatar { position: relative; display: inline-grid; place-items: center; inline-size: 1.85rem; block-size: 1.85rem; flex: none; overflow: hidden; border-radius: 50%; color: var(--mint); background: #304858; font-size: .73rem; font-weight: 700 }
 .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
 #profile-form { display: grid; gap: .7rem }
@@ -338,3 +347,30 @@ summary.icon-button::-webkit-details-marker { display: none }
 
 body:has(.native-fullscreen) { overflow: hidden }
 .watch-layout.native-fullscreen { position: fixed; inset: 0; z-index: 20 }
+
+#source-options:not(:has(#addon-stream-choices > *)), #episode-controls:not(:has(#addon-episodes > *)) { display: none }
+#source-options summary, #episode-menu summary { cursor: pointer; color: var(--mint); font-weight: 600; padding: .5rem .3rem }
+#source-options summary:focus-visible, #episode-menu summary:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px }
+#addon-stream-choices { max-height: 16rem; overflow: auto; padding: .25rem }
+#addon-stream-choices > * { max-width: 100%; overflow-wrap: anywhere }
+#episode-menu #episode-controls {
+  position: absolute; bottom: calc(100% + .45rem); right: 0; width: min(30rem,100%);
+  max-height: 55vh; overflow: auto; padding: 1rem; border-radius: .75rem;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: 0 .4rem 1.5rem #0005;
+}
+#episode-menu #addon-episodes select { flex: 1 1 100%; max-width: 100% }
+#episode-menu .episode-autoplay { margin-bottom: 0 }
+#addon-episodes select { text-overflow: ellipsis }
+
+#tv-dialog, #list-dialog {
+  box-sizing: border-box; width: min(28rem, 94vw); padding: 1.25rem; overflow-wrap: anywhere;
+  color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 1rem;
+}
+#tv-dialog::backdrop, #list-dialog::backdrop { background: rgb(0 0 0 / .65) }
+#list-dialog h2, #list-address p { margin-top: 0 }
+#list-dialog > .source-tools { justify-content: flex-end }
+#list-address { background: var(--field); padding: .9rem; margin-bottom: 1rem; border-radius: .65rem; color: var(--muted) }
+#list-url { width: 100%; box-sizing: border-box; margin-top: .65rem }
+#copy-result:not(:empty) { display: block; margin-top: .5rem; color: var(--mint) }
+#remove-list, #confirm-list { color: var(--danger) }
+#confirm-list { border-color: currentColor }

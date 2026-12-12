@@ -6,7 +6,7 @@ use crate::protection;
 
 pub const URL: &str = "https://brisa.invalid/player";
 const CATALOG: &str = include_str!("player-catalog.json");
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https:; media-src https: blob:; img-src 'self' https:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https:; media-src https: blob:; img-src 'self' https: data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 pub fn party_page(uri: &str) -> Option<url::Url> {
     let target = protection::web_url(uri)?;

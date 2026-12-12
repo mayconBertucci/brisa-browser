@@ -157,6 +157,7 @@ async function authenticate(req, res, data, register) {
 
 function profilePhoto(value) {
   if (typeof value !== "string" || value.length > 1600) return "";
+  if (/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+={0,2}$/u.test(value)) return value;
   try {
     const url = new URL(value);
     const host = url.hostname.replace(/\.$/u, "");
@@ -178,7 +179,7 @@ async function changeProfile(account, data) {
   const username = typeof data.username === "string" ? data.username.replace(/[\p{C}]/gu, "").trim() : "";
   const requestedPhoto = typeof data.photo === "string" ? data.photo.trim() : "";
   const photo = profilePhoto(requestedPhoto);
-  if (!username || username.length > 48 || (requestedPhoto && !photo)) fail(400, "Informe um nome e um link HTTPS válido para a foto.");
+  if (!username || username.length > 48 || (requestedPhoto && !photo)) fail(400, "Informe um nome e uma foto válida.");
   if (firebaseEnabled && !account.refresh) fail(401, "Entre novamente para editar seu perfil.");
   const profile = firebaseEnabled
     ? await updateFirebaseProfile(account.refresh, account.id, { username, photo })

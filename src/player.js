@@ -42,6 +42,14 @@ const stageImage = get("media-preview-art");
 const mediaActions = get("video-actions");
 const playingTitle = get("playing-title");
 const closePreview = get("close-preview");
+const restartEpisode = get("restart-episode");
+const nextEpisode = get("next-episode");
+const skipIntro = get("skip-intro");
+const nextEpisodePrompt = get("next-episode-prompt");
+const nextEpisodeTime = get("next-episode-time");
+const autoplayNextSetting = get("autoplay-next-episode");
+const autoplayNextLabel = autoplayNextSetting.parentElement;
+const castVideo = get("cast-video");
 const themeToggle = get("group-by-theme");
 const moreItems = get("more-items");
 const playlists = new Map();
@@ -66,6 +74,10 @@ let listFeed = null;
 const PLAYLIST_LIMIT = 24;
 const STORED_PLAYLIST_LIMIT = 26; // Inclui os dois espaços extras das compilações de teste anteriores.
 const RETRY_DELAY = [1500, 3500, 7000];
+const ADDON_PROVIDER_TIMEOUT = 10_000;
+const ADDON_START_TIMEOUT = 15_000;
+const NEXT_EPISODE_DELAY = 8000;
+const NEXT_EPISODE_KEY = "brisa-play-next-episode-v1";
 const MEDIA_ACCESS_ERRORS = new Map([
   [401, "O servidor da transmissão exige autenticação (HTTP 401)."],
   [403, "A origem recusou a transmissão (HTTP 403). Confira a sessão, a validade do link e a disponibilidade na sua região."],
@@ -80,9 +92,11 @@ let catalog = [];
 let libraryView = "catalog";
 let filterMode = "all";
 let session = null;
+let tvRequest = null;
 let loadTicket = 0;
 let addonPlayback = null;
 let selectedAddonEntry = null;
+let addonStreamRequest = null;
 let addonSearchTimer = null;
 let playlistDatabase;
 
@@ -135,13 +149,14 @@ const HISTORY_KEY = "brisa-play-progress-v1";
 const HISTORY_LIMIT = 24;
 let viewing = new Map();
 let reopenFile = null;
+try { autoplayNextSetting.checked = localStorage.getItem(NEXT_EPISODE_KEY) !== "off"; } catch {}
 try {
   const saved = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]");
   if (Array.isArray(saved)) {
     viewing = new Map(saved.slice(0, HISTORY_LIMIT).flatMap(item => {
       if (!item || typeof item.key !== "string" || typeof item.title !== "string"
           || !Number.isFinite(item.position) || item.position < 3 || !Number.isFinite(item.updated)
-          || (!item.local && !makeSource(item.url))) return [];
+          || (!item.local && !makeSource(item.url) && !item.key.startsWith("series:"))) return [];
       return [[item.key, item]];
     }));
   }
@@ -154,6 +169,7 @@ function persistViewing() {
 
 function historyKey(entry) {
   if (entry.mode !== "vod") return null;
+  if (entry.mediaInfo?.episodeContext) return entry.mediaInfo.episodeContext.historyKey;
   if (entry.local) return entry.fileKey;
   const url = makeSource(entry.url);
   // A URL with query parameters can be signed or contain personal credentials.
@@ -166,17 +182,24 @@ function rememberPosition(state, force = false) {
   const duration = video.duration;
   if (!Number.isFinite(duration) || !Number.isFinite(position)) return;
   const now = Date.now();
-  if (!force && now - (state.savedAt ?? 0) < 4000) return;
+  if (!force && now - (state.savedAt ?? 0) < 1500) return;
   state.savedAt = now;
   const key = state.historyKey;
-  if (video.ended || duration - position < Math.min(20, duration * .04)) {
+  const series = state.entry.mediaInfo?.episodeContext?.resume;
+  if (video.ended || (!series && duration - position < Math.min(20, duration * .04))) {
     if (viewing.delete(key)) persistViewing();
     return;
   }
   if (position < 3) return;
   const { entry } = state;
-  viewing.set(key, { key, title: entry.title, position, duration, updated: now, local: !!entry.local,
-    ...(entry.local ? {} : { url: entry.url, hls: entry.hls }) });
+  if (series && !state.prunedSeries) {
+    for (const [otherKey, item] of viewing) {
+      if (item.series?.id === series.id && item.series.origin === series.origin) viewing.delete(otherKey);
+    }
+    state.prunedSeries = true;
+  }
+  viewing.set(key, { key, title: entry.title, position, duration, updated: now, local: !!entry.local, series,
+    ...(entry.local || entry.mediaInfo?.episodeContext ? {} : { url: entry.url, hls: entry.hls }) });
   persistViewing();
 }
 
@@ -185,15 +208,37 @@ function formatTime(seconds) {
   return [Math.floor(i / 60), String(i % 60).padStart(2, "0")].join(":");
 }
 
+// Resolve against installed lists only. Never persist a manifest token or a temporary video URL.
+function resumeProvider(series) {
+  if (!series || !addonId(series.id) || !addonId(series.episodeId)) return;
+  return [...playlists.values()].find(list => list.mode === "all" && !list.configurationRequired
+    && list.providerId === series.providerId && makeSource(list.url)?.origin === series.origin);
+}
+
+function resumeSeries(item) {
+  const series = item.series;
+  const list = resumeProvider(series);
+  if (!list) return feedback("A lista desta série não está mais disponível.", true);
+  const manifestUrl = makeSource(list.url);
+  const key = JSON.stringify([manifestUrl.href, "series", series.id]);
+  const entry = sources.get(key) ?? { key, title: series.title, mode: "vod",
+    addon: { manifestUrl, type: "series", id: series.id, streams: list.streamSpecs,
+      metadata: list.addon?.metadata, defaultVideoId: series.episodeId } };
+  void openAddonEntry(entry);
+}
+
 function renderResume() {
   const area = get("resume-shelf");
   area.replaceChildren();
-  area.hidden = libraryView !== "catalog" || Boolean(session || search.value.trim() || hasRefinements()
-    || filterMode === "live" || !viewing.size);
+  const saved = [...viewing.values()].filter(item => item.series
+    ? Boolean(resumeProvider(item.series)) : libraryView === "catalog" && (item.local || item.url));
+  area.hidden = libraryView === "services" || Boolean(session || search.value.trim() || hasRefinements()
+    || filterMode === "live" || !saved.length);
   if (area.hidden) return;
-  const entries = [...viewing.values()].map(item => ({ ...item, mode: "vod",
+  const entries = saved.map(item => ({ ...item, mode: "vod",
     note: `Retomar em ${formatTime(item.position)}`, mark: "▶" }));
   area.append(makeShelf("Continuar assistindo", entries, true, item => {
+    if (item.series) return resumeSeries(item);
     if (item.local) {
       reopenFile = item;
       get("video-file").click();
@@ -499,8 +544,9 @@ function previewMetadata(entry, priority = false) {
   const { type, id, metadata, manifestUrl } = entry.addon ?? {};
   if (!manifestUrl) return Promise.resolve(null);
   const usesImdb = ["movie", "series"].includes(type) && /^tt\d+$/u.test(id);
-  if (!usesImdb && !supportsAddonResource(metadata, type, id)) return Promise.resolve(null);
-  const url = addonResource(usesImdb ? CINEMETA : manifestUrl, "meta", type, id);
+  const requestedType = usesImdb ? type : addonResourceType(metadata, type, id);
+  if (!requestedType) return Promise.resolve(null);
+  const url = addonResource(usesImdb ? CINEMETA : manifestUrl, "meta", requestedType, id);
   const key = url.href;
   if (!imdbCache.has(key)) {
     if (imdbCache.size >= 700) imdbCache.delete(imdbCache.keys().next().value);
@@ -680,7 +726,7 @@ const shelfObserver = new ResizeObserver(changes => changes.forEach(change => ch
 
 function nextAddonPage() {
   const list = playlists.get(playlistFilter.value);
-  return libraryView === "mine" && list?.addon?.next && addonQuery() === list.addon.query ? list : null;
+  return libraryView === "mine" && list?.addon?.next && (addonQuery() === list.addon.query || list.addon.manualSearch === addonQuery()) ? list : null;
 }
 
 function hasRefinements() {
@@ -807,6 +853,7 @@ function renderList(reset = false) {
   const remotelySearched = !builtIn && chosen?.addon?.query === addonQuery();
   themeToggle.hidden = libraryView !== "catalog";
   playlistFilter.closest("label").hidden = builtIn || !playlists.size;
+  get("list-info").hidden = !chosen?.url || Boolean(chosen.local);
   get("source-tools").hidden = builtIn || !chosen;
   get("refresh-list").hidden = Boolean(chosen?.configurationRequired) || !chosen?.url && !chosen?.local;
   renderAddonSetup(builtIn ? null : chosen);
@@ -886,11 +933,16 @@ function renderList(reset = false) {
 
 function detach() {
   const old = session;
+  if (tvDialog.open) tvDialog.close();
+  cancelTvSearch();
+  skipIntro.hidden = true;
+  cancelNextEpisode(old);
   rememberPosition(old, true);
   session = null;
   if (old) {
     old.events.abort();
     clearTimeout(old.stall);
+    clearTimeout(old.startup);
     clearTimeout(old.retry);
     old.hls?.destroy();
     if (old.entry.nativeHls) transportBridge()?.postMessage({ brisaTransport: "hlsstop" });
@@ -926,13 +978,28 @@ function stop() {
 function fail(state, message, transient) {
   if (session !== state || state.retry || state.failed) return;
   clearStall(state);
+  clearTimeout(state.startup);
+  cancelNextEpisode(state);
+  skipIntro.hidden = true;
   state.failed = true;
-  refreshPlaybackButtons();
   state.hls?.stopLoad();
   state.transport?.unload();
   video.pause();
   const currentTime = video.currentTime || state.position;
   state.position = state.entry.mode === "vod" ? currentTime : 0;
+  if (state.automaticSources && addonStreamRequest === state.automaticSources.request) {
+    const queue = state.automaticSources;
+    const next = queue.choices[queue.index + 1];
+    if (next) {
+      queue.index++;
+      playAddonSource(next, queue, state.position);
+      return;
+    }
+    sourceOptions.open = true;
+    addonStatus.textContent = "As fontes automáticas falharam. Tente novamente ou selecione uma fonte.";
+    transient = false;
+  }
+  refreshPlaybackButtons();
   const maxRetries = state.entry.mode === "live" ? 1 : RETRY_DELAY.length;
   const wait = transient && state.attempt < maxRetries && RETRY_DELAY[state.attempt];
   if (wait) {
@@ -1065,17 +1132,23 @@ function beginPlayback(state) {
   video.play().catch(error => {
     if (session !== state || state.failed || error.name !== "NotAllowedError") return;
     clearStall(state);
+    clearTimeout(state.startup);
     status("Pressione Play para iniciar.");
   });
 }
 
-function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, hlsFallbackError = "") {
+function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, hlsFallbackError = "", automaticSources = null) {
   detach();
   if (!entry.mediaInfo) clearAddonSelection();
   const key = fromRoom ? null : historyKey(entry);
   position ??= viewing.get(key)?.position ?? 0;
-  const state = { entry, attempt, position, historyKey: key, restoring: position > 0, fromRoom, hlsFallbackError, events: new AbortController() };
+  const state = { entry, attempt, position, historyKey: key, restoring: position > 0, fromRoom, hlsFallbackError,
+    automaticSources, events: new AbortController() };
   session = state;
+  video.disableRemotePlayback = true;
+  if (automaticSources) {
+    state.startup = setTimeout(() => fail(state, "A fonte demorou demais para iniciar.", false), ADDON_START_TIMEOUT);
+  }
   refreshPlaybackButtons();
   playingTitle.textContent = entry.title;
   artworkStage.hidden = true;
@@ -1112,6 +1185,9 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
       video.currentTime = Math.min(position, Number.isFinite(video.duration) ? video.duration : position);
     }
     state.restoring = false;
+    video.disableRemotePlayback = !video.videoWidth;
+    watchCastAvailability(state);
+    refreshEpisodeButtons();
     showResolution();
     audioCover.hidden = Boolean(video.videoWidth);
     displaySubtitles(state);
@@ -1122,14 +1198,27 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
       audioLabel.hidden = false;
     }
   });
-  on("resize", () => { showResolution(); audioCover.hidden = Boolean(video.videoWidth); });
+  on("resize", () => {
+    video.disableRemotePlayback = !video.videoWidth;
+    showResolution();
+    audioCover.hidden = Boolean(video.videoWidth);
+    watchCastAvailability(state);
+    refreshCastButton();
+  });
   on("playing", () => {
     if (state.failed) return;
     clearStall(state);
+    clearTimeout(state.startup);
     state.started = true;
+    if (automaticSources) addonStatus.textContent = "";
     status(entry.mode === "live" ? "Ao vivo" : "Sob demanda");
   });
-  on("timeupdate", () => rememberPosition(state));
+  on("timeupdate", () => {
+    rememberPosition(state);
+    updateEpisodePrompts(state);
+  });
+  on("seeking", () => updateEpisodePrompts(state));
+  on("seeked", () => rememberPosition(state, true));
   on("play", () => {
     armStall(state, state.started ? 14_000 : 25_000);
   });
@@ -1141,12 +1230,16 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
   on("pause", () => {
     rememberPosition(state, true);
     clearStall(state);
+    if (!video.ended && state.nextEpisodeTimer) cancelNextEpisode(state);
     if (!state.failed && !video.ended && video.currentTime > 0) status("Pausado");
   });
   on("ended", () => {
     rememberPosition(state, true);
     if (entry.mode === "live") fail(state, "O sinal ao vivo terminou ou foi interrompido.", true);
-    else status("Vídeo concluído.");
+    else {
+      status("Vídeo concluído.");
+      scheduleNextEpisode(state);
+    }
   });
   on("error", async () => {
     const code = video.error?.code;
@@ -1176,7 +1269,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     if (!entry.local && !entry.hls && !state.metadataLoaded && code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
       const flags = revealedFormat(result?.type, entry);
       if (flags) {
-        start({ ...entry, ...flags }, state.position, state.attempt, autoplay, fromRoom);
+        start({ ...entry, ...flags }, state.position, state.attempt, autoplay, fromRoom, "", automaticSources);
         return;
       }
     }
@@ -1190,7 +1283,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
       const type = result?.type;
       const message = type?.startsWith("text/html")
         ? "O endereço aponta para uma página. Use o link direto da mídia ou abra a página do provedor."
-        : type ? `O formato da fonte (${type}) não iniciou neste aparelho. Escolha outra fonte.`
+        : type ? `O formato da fonte (${type}) não é compatível com este aparelho. Escolha outra fonte.`
           : "O aparelho não reconheceu a fonte de mídia. O servidor pode ter bloqueado a leitura ou enviado um formato incompatível.";
       fail(state, message, false);
     } else {
@@ -1287,7 +1380,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
       if (!code && manifestError && !entry.nativeHls && !entry.upgraded
           && globalThis.chrome?.webview && entry.url.startsWith("https:")
           && video.canPlayType("application/vnd.apple.mpegurl")) {
-        start(entry, state.position, state.attempt, autoplay, fromRoom, message);
+        start(entry, state.position, state.attempt, autoplay, fromRoom, message, automaticSources);
         return;
       }
       fail(state, bridgeError || accessError || (entry.upgraded && !code
@@ -1308,7 +1401,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
 function nativeHlsLoader(root) {
   const bridge = transportBridge();
   const DefaultLoader = Hls.DefaultConfig.loader;
-  const origin = new URL(root).origin;
+  let origin = new URL(root).origin;
   bridge.postMessage({ brisaTransport: "hlsstart", url: root });
   return class {
     constructor(config) {
@@ -1325,7 +1418,7 @@ function nativeHlsLoader(root) {
         return;
       }
       if (!url || url.origin !== origin) {
-        queueMicrotask(() => callbacks.onError({ code: 422, text: "Origem HTTP incompatível" }, context, null, this.stats));
+        queueMicrotask(() => callbacks.onError({ code: 422, text: "A playlist pediu um recurso HTTP em outro endereço ou porta." }, context, null, this.stats));
         return;
       }
       const request = new AbortController();
@@ -1364,7 +1457,9 @@ function nativeHlsLoader(root) {
             const data = context.responseType === "arraybuffer" ? bytes.buffer : new TextDecoder().decode(bytes);
             const resolved = makeSource(reply.headers.get("X-Brisa-Hls-Url"), url, true);
             this.close(id);
-            callbacks.onSuccess({ data, url: resolved?.origin === origin ? resolved.href : url.href, code: 200 }, stat, context, null);
+            // Update origin for subsequent segment loads
+            if (resolved) origin = resolved.origin;
+            callbacks.onSuccess({ data, url: resolved?.href ?? url.href, code: 200 }, stat, context, null);
             return;
           }
           if (reply.status !== 200) { code = reply.status; break; }
@@ -1664,18 +1759,19 @@ async function loadAddonJson(url, signal, resource = "manifest") {
 }
 
 function addonCatalogs(manifest) {
-  return (Array.isArray(manifest?.catalogs) ? manifest.catalogs : []).slice(0, 64).flatMap(entry => {
+  return (Array.isArray(manifest?.catalogs) ? manifest.catalogs : []).slice(0, 512).flatMap(entry => {
     if (!addonType(entry?.type) || !addonId(entry.id) || [".", ".."].includes(entry.id)) return [];
     const required = Array.isArray(entry.extraRequired) ? entry.extraRequired : [];
     const filters = Array.isArray(entry.extra) ? entry.extra : [
       ...(Array.isArray(entry.extraSupported) ? entry.extraSupported : []), ...required,
     ].map(name => ({ name, isRequired: required.includes(name) }));
-    if (filters.some(filter => filter?.isRequired && !["search", "skip"].includes(filter.name))) return [];
+    const normalized = filters.map(filter => typeof filter === "string" ? { name: filter, isRequired: required.includes(filter) } : filter);
+    if (normalized.some(filter => filter?.isRequired && !["search", "skip"].includes(filter.name))) return [];
     return [{ type: entry.type, id: entry.id, title: addonText(entry.name) || entry.id,
-      searchable: filters.some(filter => filter?.name === "search"),
-      requiresSearch: filters.some(filter => filter?.name === "search" && filter.isRequired),
-      requiresSkip: filters.some(filter => filter?.name === "skip" && filter.isRequired),
-      paged: filters.some(filter => filter?.name === "skip") || Number(entry.pageSize) > 0 }];
+      searchable: normalized.some(filter => filter?.name === "search"),
+      requiresSearch: normalized.some(filter => filter?.name === "search" && filter.isRequired),
+      requiresSkip: normalized.some(filter => filter?.name === "skip" && filter.isRequired),
+      paged: normalized.some(filter => filter?.name === "skip") || Number(entry.pageSize) > 0 }];
   });
 }
 
@@ -1730,8 +1826,24 @@ function renderAddonSetup(list) {
 get("enter-addon-link").addEventListener("click", showConfiguredLinkForm);
 
 function supportsAddonResource(specs, type, id) {
-  return !specs || specs.some(spec => (!spec.types || spec.types.includes(type))
-    && (!spec.prefixes?.length || spec.prefixes.some(prefix => id.startsWith(prefix))));
+  return Boolean(addonResourceType(specs, type, id));
+}
+
+function isSeriesType(type) {
+  return typeof type === "string" && /^(?:series?|tvseries|tv_series|tv-show|tvshow|show|anime)$/iu.test(type);
+}
+
+function addonResourceType(specs, type, id) {
+  if (!specs) return type;
+  for (const spec of specs) {
+    if (spec.prefixes?.length && !spec.prefixes.some(prefix => id.startsWith(prefix))) continue;
+    if (!spec.types || spec.types.includes(type)) return type;
+    if (isSeriesType(type)) {
+      const alias = spec.types.find(isSeriesType);
+      if (alias) return alias;
+    }
+  }
+  return null;
 }
 
 function portugueseField(value) {
@@ -1813,7 +1925,8 @@ async function loadAddonCatalog(manifestUrl, signal, saved, index, offset, query
   const entries = [];
   for (const item of titles) {
     const name = addonTitle(item);
-    const type = item?.type ?? category.type;
+    const rawType = item?.type ?? category.type;
+    const type = isSeriesType(rawType) || isSeriesType(category.type) ? "series" : rawType;
     if (!name || !addonType(type) || !addonId(item.id)) continue;
     const key = JSON.stringify([manifestUrl.href, type, item.id]);
     if (seen.has(key)) continue;
@@ -1824,7 +1937,8 @@ async function loadAddonCatalog(manifestUrl, signal, saved, index, offset, query
     const defaultVideoId = addonId(item.behaviorHints?.defaultVideoId) ? item.behaviorHints.defaultVideoId : undefined;
     entries.push({ key, title: name, mode, note: category.title, ...addonDetails(item),
       channelId: mode === "live" ? item.tvgId ?? item.channelId ?? item.id : undefined,
-      addon: { manifestUrl, catalogUrl, type, id: item.id, declaration: category.id, streams, metadata, defaultVideoId } });
+      addon: { manifestUrl, catalogUrl, type, id: item.id, declaration: category.id, streams, metadata, defaultVideoId,
+        videos: Array.isArray(item.videos) ? item.videos.slice(0, 2000) : [] } });
     if (entries.length >= SOURCE_LIMIT) break;
   }
   addonDiagnostic("catálogo lido", { offset, search: Boolean(query && category.searchable),
@@ -1832,7 +1946,8 @@ async function loadAddonCatalog(manifestUrl, signal, saved, index, offset, query
   return { entries, list: { key: `all ${manifestUrl.href}`, title, mode: "all", url: manifestUrl.href,
     catalog: { type: category.type, id: category.id }, providerId, streamSpecs: streams,
     addon: { catalogs, index, query, catalogUrl, streams, metadata,
-      next: category.paged && entries.length && offset + titles.length < SOURCE_LIMIT ? offset + titles.length : null } } };
+      // Some providers repeat titles within a page. Overlap is safer than skipping unseen titles.
+      next: category.paged && entries.length && offset + entries.length < SOURCE_LIMIT ? offset + entries.length : null } } };
 }
 
 function addonSources(streams, entry) {
@@ -1842,20 +1957,43 @@ function addonSources(streams, entry) {
     const base = stream?.manifestUrl;
     const direct = makeSource(stream?.url, base, true);
     const external = makeSource(stream?.externalUrl, base);
-    if ((!direct && !external) || stream?.behaviorHints?.proxyHeaders?.request
+    if ((!direct && !external) || stream?.behaviorHints?.proxyHeaders?.request || stream?.behaviorHints?.proxyHeaders?.response
         || seen.has((direct ?? external).href)) return [];
     const url = direct ?? external;
     seen.add(url.href);
     const label = addonText(stream.description, 100) || addonText(stream.title, 100) || addonText(stream.name, 100) || url.hostname;
     if (!direct) return [{ name: label, external: url.href }];
     const media = { ...remoteEntry(url, entry.mode, entry.title), note: entry.note, art: entry.art, mediaInfo: entry };
+    if (entry.episodeContext) media.markers = episodeMarkers(stream);
     if (media.officialPage) return [{ name: "Abrir na Pluto TV", external: media.officialPage, official: true }];
-    return [{ name: media.transport === "native" || media.nativeHls ? `${label} · HTTP` : label, media }];
+    return [{ name: media.transport === "native" || media.nativeHls ? `${label} · HTTP` : label, media,
+      rank: addonStreamRank(media, [stream.name, stream.title, stream.description, stream.behaviorHints?.filename, url.pathname]
+        .map(value => addonText(value, 200)).join(" ")) }];
   });
+}
+
+function addonStreamRank(media, hint) {
+  const path = new URL(media.url).pathname;
+  const mediaType = /\.(?:mp4|m4v|mov)$/iu.test(path) ? "video/mp4"
+    : /\.webm$/iu.test(path) ? "video/webm"
+      : /\.ogv$/iu.test(path) ? "video/ogg" : "";
+  const nativeHls = video.canPlayType("application/vnd.apple.mpegurl");
+  if (media.hls && !globalThis.Hls?.isSupported() && (!nativeHls || media.nativeHls)) return null;
+  if ((media.dash || media.transport) && !globalThis.MediaSource && !globalThis.ManagedMediaSource) return null;
+  if (mediaType && !video.canPlayType(mediaType)) return null;
+  const codec = /\b(?:hevc|[xh][. ]?265)\b/iu.test(hint) ? "hvc1.1.6.L93.B0"
+    : /\bav1\b/iu.test(hint) ? "av01.0.08M.08"
+      : /\b(?:avc|[xh][. ]?264)\b/iu.test(hint) ? "avc1.640028" : "";
+  const codecSupport = codec && video.canPlayType(`${mediaType || "video/mp4"}; codecs="${codec}"`);
+  const height = Number(/\b(2160|1440|1080|720|576|480|360)p\b/iu.exec(hint)?.[1]) || (/\b4k\b/iu.test(hint) ? 2160 : 0);
+  return Number(!media.upgraded && !media.nativeHls && media.transport !== "native") * 10_000
+    + (codec && !codecSupport ? -5000 : 0) + height;
 }
 
 const addonEpisodes = get("addon-episodes");
 const addonChoices = get("addon-stream-choices");
+const sourceOptions = get("source-options");
+const episodeMenu = get("episode-menu");
 const addonStatus = get("addon-stream-status");
 const addonPanel = get("addon-stream-panel");
 const addonDetailsPanel = get("addon-details");
@@ -1921,17 +2059,29 @@ async function translateInBrowser(text) {
 function clearAddonSelection() {
   addonPlayback?.abort();
   addonPlayback = null;
+  addonStreamRequest?.abort();
+  addonStreamRequest = null;
   selectedAddonEntry = null;
+  refreshEpisodeButtons();
   artworkStage.hidden = true;
   closePreview.hidden = true;
   addonPanel.hidden = true;
   addonDetailsPanel.hidden = true;
 }
 
-function playAddonSource(media) {
-  start(media);
-  screen.scrollIntoView({ block: "nearest" });
-  mediaPlay.focus({ preventScroll: true });
+function playAddonSource(choice, queue = null, position) {
+  start(choice.media, position, 0, true, false, "", queue);
+  if (session?.entry.mediaInfo !== choice.media.mediaInfo || (queue && queue.choices[queue.index] !== choice)) return;
+  for (const button of addonChoices.querySelectorAll("button[aria-pressed]")) {
+    button.setAttribute("aria-pressed", String(button === choice.button));
+  }
+  if (queue) {
+    addonStatus.textContent = `Testando fonte ${queue.index + 1} de ${queue.choices.length}…`;
+  } else {
+    addonStatus.textContent = "";
+    screen.scrollIntoView({ block: "nearest" });
+    mediaPlay.focus({ preventScroll: true });
+  }
 }
 
 function showAddonSources(entry) {
@@ -1940,6 +2090,7 @@ function showAddonSources(entry) {
   const request = new AbortController();
   addonPlayback = request;
   selectedAddonEntry = entry;
+  autoplayNextLabel.hidden = true;
   addonEpisodes.replaceChildren();
   addonChoices.replaceChildren();
   playingTitle.textContent = entry.title;
@@ -1968,7 +2119,8 @@ closePreview.addEventListener("click", () => {
 
 function showAddonDetails(entry) {
   const genres = (entry.genres ?? []).map(genreName);
-  const parts = [addonText(entry.year, 30), ...genres].filter(Boolean);
+  const year = addonText(entry.year, 30);
+  const parts = [year, ...genres].filter(Boolean);
   const meta = document.createElement("div");
   meta.className = "title-meta";
   if (entry.rating) {
@@ -2005,22 +2157,25 @@ function showAddonDetails(entry) {
   addonDetailsPanel.hidden = !meta.childElementCount && !description && !descriptionPt;
 }
 
-async function loadAddonStreams(entry, id, request, inline) {
+async function loadAddonStreams(entry, id, selection, inline, position, autoplay = true) {
+  addonStreamRequest?.abort();
+  const request = new AbortController();
+  addonStreamRequest = request;
+  const signal = eitherSignal(selection.signal, request.signal);
   const { manifestUrl, type, streams: ownSpecs } = entry.addon;
   const inlineStreams = Array.isArray(inline) && inline.length ? inline : null;
   const providerUrls = new Map();
-  if (!inlineStreams) {
-    if (supportsAddonResource(ownSpecs, type, id)) {
-      providerUrls.set(manifestUrl.href, { url: manifestUrl, specs: ownSpecs });
-    }
-    for (const list of playlists.values()) {
-      if (providerUrls.size >= 8) break;
-      if (list.url === manifestUrl.href || list.configurationRequired || !supportsAddonResource(list.streamSpecs, type, id)) continue;
-      const url = makeSource(list.url);
-      if (url && isAddonManifest(url)) providerUrls.set(url.href, { url, specs: list.streamSpecs });
-    }
+  if (supportsAddonResource(ownSpecs, type, id)) {
+    providerUrls.set(manifestUrl.href, { url: manifestUrl, specs: ownSpecs });
+  }
+  for (const list of playlists.values()) {
+    if (providerUrls.size >= 8) break;
+    if (list.url === manifestUrl.href || list.configurationRequired || !supportsAddonResource(list.streamSpecs, type, id)) continue;
+    const url = makeSource(list.url);
+    if (url && isAddonManifest(url)) providerUrls.set(url.href, { url, specs: list.streamSpecs });
   }
   addonChoices.replaceChildren();
+  sourceOptions.open = true;
   const official = entry.mode === "live" && /^espn(?:$|[\s\d(])/iu.test(entry.title)
     ? makeExternalSource("Abrir ESPN no Disney+", "https://www.disneyplus.com/pt-br")
     : null;
@@ -2028,17 +2183,19 @@ async function loadAddonStreams(entry, id, request, inline) {
   addonStatus.textContent = "Buscando fontes de vídeo…";
   try {
     const results = await Promise.allSettled([...providerUrls.values()].map(async ({ url, specs }) => {
+      const providerSignal = eitherSignal(signal, AbortSignal.timeout(ADDON_PROVIDER_TIMEOUT));
       if (!specs) {
-        const manifest = await loadAddonJson(url, request.signal);
-        const discovered = addonResourceSpecs(manifest, "stream");
+        const manifest = await loadAddonJson(url, providerSignal);
+        specs = addonResourceSpecs(manifest, "stream");
         const list = playlists.get(`all ${url.href}`);
-        if (list) list.streamSpecs = discovered;
-        if (!supportsAddonResource(discovered, type, id)) return [];
+        if (list) list.streamSpecs = specs;
       }
-      const result = await loadAddonJson(addonResource(url, "stream", type, id), request.signal, "stream");
+      const requestType = addonResourceType(specs, type, id);
+      if (!requestType) return [];
+      const result = await loadAddonJson(addonResource(url, "stream", requestType, id), providerSignal, "stream");
       return Array.isArray(result?.streams) ? result.streams.slice(0, 100).map(stream => ({ ...stream, manifestUrl: url })) : [];
     }));
-    if (request.signal.aborted) return;
+    if (signal.aborted) return;
     const streams = [
       ...(inlineStreams?.slice(0, 100).map(stream => ({ ...stream, manifestUrl })) ?? []),
       ...results.flatMap(result => result.status === "fulfilled" ? result.value : []),
@@ -2051,7 +2208,7 @@ async function loadAddonStreams(entry, id, request, inline) {
     const choices = /apoie\s+o\s+canal/iu.test(entry.title) ? supplied : supplied.filter(choice => !isSupport(choice));
     if (!choices.length) {
       const error = results.find(result => result.status === "rejected")?.reason;
-      const incompatible = streams.some(stream => stream.infoHash || stream.ytId || stream.behaviorHints?.proxyHeaders?.request);
+      const incompatible = streams.some(stream => stream?.infoHash || stream?.ytId || stream?.behaviorHints?.proxyHeaders);
       addonStatus.textContent = incompatible
         ? "As fontes disponíveis exigem torrent, YouTube ou cabeçalhos do provedor. Procure uma fonte de mídia direta."
         : error?.message && results.every(result => result.status === "rejected")
@@ -2059,7 +2216,7 @@ async function loadAddonStreams(entry, id, request, inline) {
           : supplied.some(isSupport) ? "O catálogo enviou a ficha e um link de apoio. A fonte de vídeo está indisponível."
           : "Os complementos instalados não enviaram uma fonte de vídeo para este título.";
       if (entry.mode === "vod") {
-        const pending = [...playlists.values()].find(list => list.configurationRequired);
+        const pending = [...playlists.values()].find(list => list.configurationRequired && list.url === manifestUrl.href);
         const setup = addonSetupUrl(pending);
         if (setup) {
           addonStatus.textContent = `Os complementos ativos não enviaram vídeo. Conclua a configuração de ${pending.title} para consultar outras fontes.`;
@@ -2076,30 +2233,34 @@ async function loadAddonStreams(entry, id, request, inline) {
       }
       return;
     }
-    if (!inlineStreams) {
-      const reload = () => loadAddonStreams(entry, id, showAddonSources(entry));
-      for (const { media } of choices) if (media) media.reloadAddonSource = reload;
-    }
+    const reload = () => loadAddonStreams(entry, id, selection, inline, session?.position, autoplay);
     const playable = choices.filter(choice => choice.media);
-    const usesHttp = playable.some(({ media }) => media.transport === "native" || media.nativeHls);
-    const visible = playable.length ? playable : choices;
-    const buttons = visible.map(({ name, media, external, official }) => {
+    const automatic = playable.filter(choice => choice.rank !== null).sort((a, b) => b.rank - a.rank);
+    const buttons = choices.map(choice => {
+      const { name, media, external, official } = choice;
       if (external) return makeExternalSource(official ? name
         : new URL(external).hostname === "livepix.gg" ? "Abrir página de apoio" : `${name} (abrir site)`, external);
       const button = makeButton(name === entry.title ? "Reproduzir" : name);
-      button.addEventListener("click", () => playAddonSource(media));
+      media.reloadAddonSource = reload;
+      choice.button = button;
+      button.setAttribute("aria-pressed", "false");
+      button.addEventListener("click", () => playAddonSource(choice, null,
+        session?.entry.mediaInfo === entry && !video.ended ? video.currentTime || session.position : undefined));
       return button;
     });
     addonChoices.replaceChildren(...buttons);
     if (official) addonChoices.append(official);
-    addonStatus.textContent = usesHttp ? "A fonte marcada como HTTP usa uma conexão sem criptografia."
-      : playable.length > 1 ? "Escolha uma fonte."
-        : playable.length ? "" : visible.some(choice => choice.official)
-          ? "Este canal é exibido no player oficial do provedor."
+    sourceOptions.open = !autoplay || !automatic.length;
+    if (autoplay && automatic.length) {
+      const queue = { request, choices: automatic, index: 0 };
+      playAddonSource(automatic[0], queue, position);
+    } else {
+      addonStatus.textContent = playable.length ? "Selecione uma fonte para reproduzir."
+        : choices.some(choice => choice.official) ? "Este canal é exibido no player oficial do provedor."
           : "O complemento enviou apenas links externos para este item.";
-    if (playable.length === 1 && !usesHttp) playAddonSource(playable[0].media);
+    }
   } catch (error) {
-    if (!request.signal.aborted) addonStatus.textContent = error.name === "TimeoutError"
+    if (!signal.aborted) addonStatus.textContent = error.name === "TimeoutError"
       ? "A fonte demorou demais para responder." : "Não foi possível consultar as fontes deste item.";
   }
 }
@@ -2116,25 +2277,280 @@ function makeExternalSource(label, url) {
 async function loadEntryMetadata(entry, signal) {
   const { manifestUrl, type, id, metadata } = entry.addon;
   const preview = previewMetadata(entry, true);
-  if (!["movie", "series"].includes(type) || !/^tt\d+$/u.test(id) || manifestUrl.href === CINEMETA.href
-      || !supportsAddonResource(metadata, type, id)) return preview;
-  const provider = loadAddonJson(addonResource(manifestUrl, "meta", type, id), eitherSignal(signal, AbortSignal.timeout(5000)), "meta")
-    .then(result => result?.meta, () => null);
+  const imdbTitle = /^tt\d+$/u.test(id);
+  const lookup = (manifest, requestedType) => requestedType
+    ? loadAddonJson(addonResource(manifest, "meta", requestedType, id),
+      eitherSignal(signal, AbortSignal.timeout(5000)), "meta").then(result => result?.meta, () => null)
+    : Promise.resolve(null);
+  const provider = imdbTitle && ["movie", "series"].includes(type) && manifestUrl.href !== CINEMETA.href
+    ? lookup(manifestUrl, addonResourceType(metadata, type, id)) : null;
   const [base, extra] = await Promise.all([preview, provider]);
-  return extra ? { ...base, ...extra, description: extra.description || base?.description,
+  // Some providers answer any /meta/series request, even for a film. Only
+  // request a second type when the original metadata suggests episodes.
+  const episodeHint = addonEpisodesFor([{ videos: entry.addon.videos }, base, extra], true).length > 0
+    || [base, extra].some(record => isSeriesType(record?.type))
+    || /:\d+:\d+$/u.test(entry.addon.defaultVideoId ?? "");
+  const checkSeries = type === "movie" && (episodeHint || (imdbTitle && !base));
+  const [providerSeriesMeta, seriesMeta] = checkSeries ? await Promise.all([
+    manifestUrl.href !== CINEMETA.href && episodeHint
+      ? lookup(manifestUrl, addonResourceType(metadata, "series", id)) : null,
+    imdbTitle ? lookup(CINEMETA, "series") : null,
+  ]) : [null, null];
+  const details = extra ? { ...base, ...extra, description: extra.description || base?.description,
     descriptionPtBr: addonDetails(extra).descriptionPt || addonDetails(base).descriptionPt,
-    poster: extra.poster || base?.poster, genres: extra.genres?.length ? extra.genres : base?.genres } : base;
+    poster: extra.poster || base?.poster, genres: extra.genres?.length ? extra.genres : base?.genres } : base ?? seriesMeta;
+  return { details: details ?? providerSeriesMeta, records: [extra, base, providerSeriesMeta, seriesMeta] };
 }
+
+function episodeNumber(value) {
+  const number = typeof value === "number" || (typeof value === "string" && /^\d{1,5}$/u.test(value))
+    ? Number(value) : NaN;
+  return Number.isInteger(number) && number >= 0 && number <= 99_999 ? number : null;
+}
+
+// Providers may supply timestamps in seconds on the episode or the individual stream.
+function episodeMarkers(record) {
+  const seconds = value => {
+    if (typeof value === "string" && /^\d+(?:\.\d+)?$/u.test(value)) value = Number(value);
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  };
+  const hints = record.behaviorHints;
+  const chapters = Array.isArray(record.chapters) ? record.chapters.slice(0, 200) : [];
+  const chapter = pattern => chapters.find(item => pattern.test(searchKey(addonText(item?.type ?? item?.title, 60))));
+  const intro = record.intro ?? hints?.intro ?? chapter(/^(intro|opening|abertura)$/u);
+  const outro = record.credits ?? hints?.credits ?? chapter(/^(credits|end credits|creditos|creditos finais|outro)$/u);
+  const start = seconds(record.introStart ?? hints?.introStart ?? intro?.start ?? 0);
+  const end = seconds(record.introEnd ?? hints?.introEnd ?? intro?.end);
+  const credits = seconds(record.creditsStart ?? hints?.creditsStart ?? record.outroStart ?? hints?.outroStart ?? outro?.start ?? outro);
+  return { intro: start !== null && end > start ? { start, end } : null, credits: credits || null };
+}
+
+function addonEpisodesFor(records, requireEpisode = false) {
+  const byId = new Set();
+  const byNumber = new Map();
+  const episodes = [];
+  function add(record, seasonHint) {
+    if (episodes.length >= 2000 || !addonId(record?.id)) return;
+    const numbers = /:(\d{1,5}):(\d{1,5})$/u.exec(record.id);
+    const season = episodeNumber(record.season ?? record.seasonNumber ?? seasonHint ?? numbers?.[1]);
+    const number = episodeNumber(record.episode ?? record.episodeNumber ?? numbers?.[2]);
+    if (requireEpisode && season === null && number === null) return;
+    const coordinate = season !== null && number !== null ? `${season}:${number}` : null;
+    const streams = Array.isArray(record.streams) ? record.streams.slice(0, 100) : [];
+    const existing = byNumber.get(coordinate);
+    if (existing) {
+      if (existing.id === record.id && !existing.streams.length && streams.length) existing.streams = streams;
+      return;
+    }
+    if (byId.has(record.id)) return;
+    const item = { id: record.id, name: addonTitle(record), season, number, streams, ...episodeMarkers(record) };
+    episodes.push(item);
+    byId.add(item.id);
+    if (coordinate !== null) byNumber.set(coordinate, item);
+  }
+  for (const record of records) {
+    for (const videos of [record?.videos, record?.episodes]) {
+      if (Array.isArray(videos)) for (const item of videos.slice(0, 2000)) add(item);
+    }
+    if (Array.isArray(record?.seasons)) {
+      for (const season of record.seasons.slice(0, 200)) {
+        const episodes = season?.episodes ?? season?.videos;
+        if (Array.isArray(episodes)) {
+          for (const item of episodes.slice(0, 2000)) add(item, season.season ?? season.seasonNumber ?? season.number);
+        }
+      }
+    }
+  }
+  return episodes.sort((a, b) => (a.season ?? Infinity) - (b.season ?? Infinity)
+    || (a.number ?? Infinity) - (b.number ?? Infinity) || 0);
+}
+
+function renderEpisodes(entry, episodes, preferredId, request) {
+  const series = isSeriesType(entry.addon.type);
+  const season = document.createElement("select");
+  season.setAttribute("aria-label", "Temporada");
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", series ? "Episódio" : "Vídeo");
+  const confirm = makeButton(series ? "Assistir episódio" : "Assistir vídeo");
+  const seasons = new Map();
+  episodes.forEach((episode, index) => {
+    const key = episode.season;
+    if (!seasons.has(key)) seasons.set(key, []);
+    seasons.get(key).push(index);
+  });
+  const episodeKeys = episodes.map(episode => `series:${JSON.stringify([entry.addon.id, episode.id])}`);
+  const resumeIndex = series ? episodeKeys.reduce((latest, key, index) => {
+    const saved = viewing.get(key);
+    return saved && (latest < 0 || saved.updated > viewing.get(episodeKeys[latest]).updated) ? index : latest;
+  }, -1) : -1;
+  const preferredIndex = episodes.findIndex(episode => episode.id === preferredId);
+  const firstRegular = episodes.findIndex(episode => episode.season > 0);
+  const first = resumeIndex >= 0 ? resumeIndex : firstRegular >= 0 ? firstRegular : Math.max(0, preferredIndex);
+  const seasonKey = value => String(value ?? "unknown");
+  season.append(...[...seasons.keys()].map(value => option(seasonKey(value),
+    value === null ? "Outros episódios" : value === 0 ? "Especiais" : `Temporada ${value}`)));
+  const label = index => {
+    const { name, number } = episodes[index];
+    if (!series) return name || `Vídeo ${index + 1}`;
+    const episodeLabel = `Episódio ${number ?? index + 1}`;
+    return name && name !== episodeLabel ? `${episodeLabel} · ${name}` : episodeLabel;
+  };
+  const syncSelect = index => {
+    const key = episodes[index].season;
+    season.value = seasonKey(key);
+    select.replaceChildren(...seasons.get(key).map(value => option(value, label(value))));
+    select.value = String(index);
+  };
+  season.addEventListener("change", () => syncSelect(seasons.get(season.value === "unknown" ? null : Number(season.value))[0]));
+  const play = (index, position) => {
+    if (request.signal.aborted || !episodes[index]) return;
+    syncSelect(index);
+    episodeMenu.open = false;
+    cancelNextEpisode(session, true);
+    if (session) detach();
+    const episode = episodes[index];
+    const title = episode.season === null ? label(index) : `T${episode.season} · ${label(index)}`;
+    const episodeContext = series ? { episode, historyKey: episodeKeys[index],
+      resume: { title: entry.title, id: entry.addon.id, episodeId: episode.id,
+        origin: entry.addon.manifestUrl.origin, providerId: playlists.get("all " + entry.addon.manifestUrl.href)?.providerId },
+      advance: index + 1 < episodes.length ? () => play(index + 1, 0) : null,
+      nextLabel: index + 1 < episodes.length ? label(index + 1) : "" } : null;
+    const mediaInfo = { ...entry, title: `${entry.title} · ${title}`, episodeContext };
+    playingTitle.textContent = mediaInfo.title;
+    artworkStage.hidden = false;
+    video.hidden = true;
+    mediaActions.hidden = true;
+    closePreview.hidden = false;
+    stopButton.hidden = true;
+    status("");
+    refreshEpisodeButtons();
+    return loadAddonStreams(mediaInfo, episode.id, request, episode.streams, position);
+  };
+  confirm.addEventListener("click", () => void play(Number(select.value)));
+  if (series && (seasons.size > 1 || !seasons.has(null))) addonEpisodes.append(season);
+  addonEpisodes.append(select, confirm);
+  syncSelect(first);
+  autoplayNextLabel.hidden = !series;
+  if (series) void play(first);
+  else addonStatus.textContent = "Escolha um vídeo.";
+}
+
+function introTarget(state) {
+  const episode = state?.entry.mediaInfo?.episodeContext?.episode;
+  if (!episode || state.failed || state.fromRoom || !get("shared-controls").hidden) return null;
+  const intro = state.entry.markers?.intro ?? episode.intro;
+  return intro && intro.end < video.duration && video.currentTime >= intro.start && video.currentTime < intro.end
+    ? intro.end : null;
+}
+
+skipIntro.addEventListener("click", () => {
+  const end = introTarget(session);
+  if (end !== null) video.currentTime = end;
+  skipIntro.hidden = true;
+});
+
+function updateEpisodePrompts(state) {
+  const context = state.entry.mediaInfo?.episodeContext;
+  if (!context) return;
+  const remaining = video.duration - video.currentTime;
+  const credits = state.entry.markers?.credits ?? context.episode.credits;
+  const marked = credits > 0 && credits < video.duration;
+  const nearEnd = marked ? video.currentTime >= credits : remaining <= Math.min(90, video.duration * .05);
+  skipIntro.hidden = nearEnd || introTarget(state) === null;
+  if (!nearEnd && !video.ended) {
+    if (!nextEpisodePrompt.hidden) cancelNextEpisode(state);
+    return;
+  }
+  if (video.paused || !Number.isFinite(video.duration) || !context.advance || context.cancelled
+      || state.failed || state.fromRoom || !get("shared-controls").hidden) return;
+  // Without a cue, offer manual advance early but never skip the ending automatically.
+  if (autoplayNextSetting.checked && (marked || remaining <= NEXT_EPISODE_DELAY / 1000)) {
+    scheduleNextEpisode(state, !marked);
+  } else {
+    if (state.nextEpisodeTimer) cancelNextEpisode(state);
+    get("next-episode-title").textContent = context.nextLabel;
+    nextEpisodeTime.textContent = "";
+    nextEpisodePrompt.hidden = false;
+  }
+}
+
+function refreshEpisodeButtons() {
+  const context = get("shared-controls").hidden ? session?.entry.mediaInfo?.episodeContext : null;
+  if (!context) skipIntro.hidden = true;
+  episodeMenu.hidden = !context || !fullscreenElement();
+  if (episodeMenu.hidden) episodeMenu.open = false;
+  restartEpisode.hidden = !context;
+  restartEpisode.disabled = !session?.metadataLoaded || Boolean(session?.failed);
+  nextEpisode.hidden = !context?.advance;
+}
+
+function cancelNextEpisode(state, keepCancelled = false) {
+  if (state) {
+    clearInterval(state.nextEpisodeTimer);
+    state.nextEpisodeTimer = undefined;
+    const context = state.entry.mediaInfo?.episodeContext;
+    if (keepCancelled && context) context.cancelled = true;
+  }
+  nextEpisodePrompt.hidden = true;
+}
+
+function scheduleNextEpisode(state, waitForEnd = false) {
+  const context = state.entry.mediaInfo?.episodeContext;
+  if (session !== state || state.fromRoom || !get("shared-controls").hidden || state.failed || !context?.advance
+      || !autoplayNextSetting.checked || context.cancelled || state.nextEpisodeTimer) return;
+  const end = performance.now() + NEXT_EPISODE_DELAY;
+  const remainingTime = () => waitForEnd ? video.ended ? 0 : Math.max(1, Math.ceil(video.duration - video.currentTime))
+    : Math.ceil((end - performance.now()) / 1000);
+  state.nextEpisodeWaitsForEnd = waitForEnd;
+  get("next-episode-title").textContent = context.nextLabel;
+  nextEpisodeTime.textContent = String(remainingTime());
+  nextEpisodePrompt.hidden = false;
+  state.nextEpisodeTimer = setInterval(() => {
+    if (session !== state || !get("shared-controls").hidden) {
+      cancelNextEpisode(state, true);
+      return;
+    }
+    const remaining = remainingTime();
+    if (remaining > 0) {
+      nextEpisodeTime.textContent = String(remaining);
+      return;
+    }
+    cancelNextEpisode(state);
+    context.advance();
+  }, 250);
+}
+
+restartEpisode.addEventListener("click", () => {
+  const state = session;
+  if (!state?.entry.mediaInfo?.episodeContext || !get("shared-controls").hidden || state.failed || !state.metadataLoaded) return;
+  cancelNextEpisode(state);
+  state.entry.mediaInfo.episodeContext.cancelled = false;
+  if (state.historyKey && viewing.delete(state.historyKey)) persistViewing();
+  video.currentTime = 0;
+  beginPlayback(state);
+});
+function advanceEpisode() {
+  if (get("shared-controls").hidden) session?.entry.mediaInfo?.episodeContext?.advance?.();
+}
+nextEpisode.addEventListener("click", advanceEpisode);
+get("next-episode-now").addEventListener("click", advanceEpisode);
+get("cancel-next-episode").addEventListener("click", () => {
+  cancelNextEpisode(session, true);
+  (nextEpisode.hidden ? mediaPlay : nextEpisode).focus({ preventScroll: true });
+});
+autoplayNextSetting.addEventListener("change", () => {
+  try { localStorage.setItem(NEXT_EPISODE_KEY, autoplayNextSetting.checked ? "on" : "off"); } catch {}
+  if (!autoplayNextSetting.checked) cancelNextEpisode(session);
+});
 
 async function openAddonEntry(entry) {
   const request = showAddonSources(entry);
-  const { type, id, metadata, defaultVideoId } = entry.addon;
+  const { type, id, defaultVideoId, videos } = entry.addon;
   const isChannel = ["tv", "channel"].includes(type);
-  const hasVideoList = type === "series" || (!isChannel && type !== "movie" && supportsAddonResource(metadata, type, id));
   addonStatus.textContent = type === "series" ? "Carregando episódios…" : "Buscando fontes de vídeo…";
-  const loadingSources = hasVideoList ? null : loadAddonStreams(entry, isChannel ? id : defaultVideoId ?? id, request);
+  const loadingSources = entry.mode === "live" ? loadAddonStreams(entry, isChannel ? id : defaultVideoId ?? id, request) : null;
   try {
-    const meta = await loadEntryMetadata(entry, request.signal);
+    const { details: meta, records } = await loadEntryMetadata(entry, request.signal);
     if (request.signal.aborted) return;
     if (meta) {
       for (const [field, value] of Object.entries(addonDetails(meta))) {
@@ -2145,33 +2561,29 @@ async function openAddonEntry(entry) {
       showAddonDetails(entry);
     }
     if (loadingSources) { await loadingSources; return; }
-    const episodes = Array.isArray(meta?.videos) ? meta.videos.slice(0, 2000).filter(episode => addonId(episode?.id)) : [];
     const preferredId = addonId(meta?.behaviorHints?.defaultVideoId) ? meta.behaviorHints.defaultVideoId : defaultVideoId;
-    if (!episodes.length) { await loadAddonStreams(entry, type === "series" ? id : preferredId ?? id, request); return; }
-    if (type !== "series" && (preferredId || episodes.length === 1)) {
-      const video = preferredId ? episodes.find(episode => episode.id === preferredId) : episodes[0];
-      await loadAddonStreams(entry, video?.id ?? preferredId, request, video?.streams);
+    const allRecords = [{ videos }, ...records];
+    const series = isSeriesType(type) || records.some(record => isSeriesType(record?.type))
+      || addonEpisodesFor(allRecords, true).length > 0;
+    const episodes = addonEpisodesFor(allRecords).filter(episode => !series || episode.id !== id);
+    if (series) {
+      if (!episodes.length && preferredId && preferredId !== id) {
+        episodes.push(...addonEpisodesFor([{ videos: [{ id: preferredId }] }]));
+      }
+      if (!episodes.length) {
+        addonStatus.textContent = "O complemento não enviou episódios para esta série.";
+        return;
+      }
+      const seriesEntry = type === "series" ? entry : { ...entry, addon: { ...entry.addon, type: "series" } };
+      renderEpisodes(seriesEntry, episodes, preferredId, request);
       return;
     }
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", type === "series" ? "Escolher episódio" : "Escolher vídeo");
-    select.append(...episodes.map((episode, index) => {
-      const name = addonTitle(episode) || (type === "series" ? `Episódio ${episode.episode ?? index + 1}` : `Vídeo ${index + 1}`);
-      return option(index, Number.isInteger(episode.season) ? `T${episode.season} · ${name}` : name);
-    }));
-    const confirm = makeButton("Ver fontes");
-    confirm.addEventListener("click", async () => {
-      const episode = episodes[Number(select.value)];
-      const title = `${entry.title} · ${select.selectedOptions[0].textContent}`;
-      confirm.disabled = true;
-      select.disabled = true;
-      await loadAddonStreams({ ...entry, title }, episode.id, request, episode.streams);
-      if (request.signal.aborted) return;
-      confirm.disabled = false;
-      select.disabled = false;
-    });
-    addonEpisodes.append(select, confirm);
-    addonStatus.textContent = type === "series" ? "Escolha um episódio." : "Escolha um vídeo.";
+    const first = episodes.find(episode => episode.id === preferredId) ?? episodes[0];
+    if (type === "movie" || episodes.length < 2) {
+      await loadAddonStreams(entry, first?.id ?? preferredId ?? id, request, first?.streams);
+    } else {
+      renderEpisodes(entry, episodes, preferredId, request);
+    }
   } catch {
     if (!request.signal.aborted) addonStatus.textContent = type === "series"
       ? "Não foi possível consultar os episódios." : "Não foi possível consultar as fontes deste item.";
@@ -2286,6 +2698,19 @@ async function importRemote(url, mode, saved, addonIndex, offset = 0, query = ""
   try {
     if (addon) {
       const { entries, list } = await loadAddonCatalog(url, request.signal, saved, addonIndex, offset, query);
+      if (query && !offset && saved?.addon && loadTicket === ticket) {
+        const catalogs = saved.addon.catalogs;
+        const alternate = catalogs.findIndex((item, i) => i !== addonIndex && item.searchable && isSeriesType(item.type));
+        if (alternate >= 0 && !entries.some(item => isSeriesType(item.addon.type) && searchKey(item.title) === searchKey(query))) {
+          try {
+            const extra = await loadAddonCatalog(url, request.signal, saved, alternate, 0, query);
+            const seen = new Set(entries.map(item => item.key));
+            entries.push(...extra.entries.filter(item => !seen.has(item.key)).slice(0, SOURCE_LIMIT - entries.length));
+          } catch (error) {
+            if (request.signal.aborted) throw error;
+          }
+        }
+      }
       if (loadTicket === ticket) {
         importEntries(entries, list, offset > 0);
         const typedUrl = makeSource(address.value.trim().replace(/^stremio:\/\//iu, "https://"));
@@ -2384,10 +2809,65 @@ addonCatalog.addEventListener("change", () => {
     void importRemote(url, list.mode, list, index);
   }
 });
-get("remove-list").addEventListener("click", async () => {
+const listDialog = get("list-dialog");
+const listUrl = get("list-url");
+let inspectedList = null;
+
+function displayListUrl(show) {
+  listUrl.value = show ? inspectedList.url : "";
+  listUrl.hidden = !show;
+  get("reveal-list").textContent = show ? "Ocultar URL" : "Mostrar URL";
+  get("reveal-list").setAttribute("aria-expanded", String(show));
+}
+
+function inspectList(removing) {
+  const list = playlists.get(playlistFilter.value);
+  if (!list || listDialog.open) return;
+  inspectedList = list;
+  const remote = !list.local && Boolean(list.url);
+  get("list-heading").textContent = removing ? "Remover lista?" : "URL de instalação";
+  get("list-message").textContent = removing
+    ? `Remover “${list.title}” deste perfil? ${remote ? "Copie a URL antes de remover para poder reinstalar a lista." : "O arquivo original será mantido."}`
+    : list.title;
+  get("list-address").hidden = !remote;
+  get("confirm-list").hidden = !removing;
+  get("cancel-list").textContent = removing ? "Cancelar" : "Fechar";
+  get("copy-result").textContent = "";
+  displayListUrl(false);
+  listDialog.showModal();
+}
+
+get("list-info").addEventListener("click", () => inspectList(false));
+get("remove-list").addEventListener("click", () => inspectList(true));
+get("cancel-list").addEventListener("click", () => listDialog.close());
+listDialog.addEventListener("close", () => {
+  if (listDialog.open) return;
+  displayListUrl(false);
+  inspectedList = null;
+});
+get("reveal-list").addEventListener("click", () => displayListUrl(listUrl.hidden));
+get("copy-list").addEventListener("click", async () => {
+  const list = inspectedList;
+  if (!list?.url) return;
+  try {
+    await navigator.clipboard.writeText(list.url);
+    if (inspectedList === list) get("copy-result").textContent = "URL copiada.";
+  } catch {
+    if (inspectedList !== list || !listDialog.open) return;
+    displayListUrl(true);
+    listUrl.select();
+    get("copy-result").textContent = "Pressione Ctrl+C para copiar a URL selecionada.";
+  }
+});
+get("confirm-list").addEventListener("click", async () => {
+  const list = inspectedList;
+  if (!list || !listDialog.open || get("confirm-list").hidden) return;
+  listDialog.close();
   const key = playlistFilter.value;
-  const list = playlists.get(key);
-  if (!list) return;
+  if (playlists.get(key) !== list) {
+    feedback("A lista mudou. Confira a seleção antes de remover.", true);
+    return;
+  }
   ++loadTicket;
   activeImport?.abort();
   try {
@@ -2555,6 +3035,10 @@ async function toggleFullscreen() {
 function refreshFullscreen() {
   const full = !!fullscreenElement();
   if (!full) picture.removeAttribute("data-controls-visible");
+  const controls = get("episode-controls");
+  if (full) episodeMenu.append(controls);
+  else addonPanel.prepend(controls);
+  refreshEpisodeButtons();
   const label = full ? "Sair da tela cheia" : "Tela cheia";
   fullscreenButton.setAttribute("aria-label", label);
   fullscreenButton.title = label;
@@ -2608,6 +3092,136 @@ function togglePlayback() {
   else video.pause();
 }
 
+function refreshCastButton() {
+  const remote = video.remote;
+  const connected = remote?.state === "connected" || Boolean(tvRequest?.playing);
+  const connecting = remote?.state === "connecting";
+  castVideo.hidden = !session || session.failed || !video.videoWidth;
+  castVideo.disabled = connecting;
+  castVideo.setAttribute("aria-pressed", String(connected));
+  iconLabel(castVideo, tvRequest?.playing ? "Encerrar envio à TV" : connected ? "Gerenciar transmissão do vídeo" : connecting ? "Conectando vídeo…" : "Transmitir vídeo");
+}
+
+function watchCastAvailability(state) {
+  const remote = video.remote;
+  if (!video.videoWidth || typeof remote?.watchAvailability !== "function" || state.castWatching) return;
+  state.castWatching = true;
+  const { signal } = state.events;
+  const cancel = id => { if (typeof remote.cancelWatchAvailability === "function") void remote.cancelWatchAvailability(id).catch(() => {}); };
+  void remote.watchAvailability(available => {
+    if (session !== state) return;
+    state.castAvailable = available;
+    refreshCastButton();
+  }).then(id => {
+    if (signal.aborted) cancel(id);
+    else signal.addEventListener("abort", () => cancel(id), { once: true });
+  }).catch(() => {});
+}
+
+const tvDialog = get("tv-dialog");
+const tvMessage = get("tv-message");
+const tvDevices = get("tv-devices");
+const tvSystem = get("tv-system");
+
+function cancelTvSearch() {
+  if (tvRequest) transportBridge()?.postMessage({ brisaTransport: "cancelcast", id: tvRequest.id });
+  tvRequest = null;
+}
+tvDialog.addEventListener("close", () => { if (!tvRequest?.playing && !tvDialog.open) cancelTvSearch(); });
+get("tv-close").addEventListener("click", () => tvDialog.close());
+
+async function pollTv(request, sending = false) {
+  const active = () => tvDialog.open && tvRequest === request && session === request.state;
+  const deadline = performance.now() + 30000;
+  try {
+    while (active() && performance.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 350));
+      if (!active()) return;
+      const result = await (await fetch("/player-tv?id=" + request.id, {cache:"no-store"})).json();
+      if (!active()) return;
+      if (result === null) continue;
+      if (result === "playing" && sending) {
+        request.playing = true;
+        video.pause();
+        tvDialog.close();
+        refreshCastButton();
+        status("Reproduzindo na TV. Use o controle remoto para pausar ou parar.");
+        return;
+      }
+      if (sending && Number.isInteger(result?.stage)) {
+        tvMessage.textContent = [
+          "A TV não alcançou o Brisa. Confira a permissão de rede privada do aplicativo no Windows.",
+          "A TV não solicitou o vídeo no formato esperado.",
+          "O computador não conseguiu acessar a fonte para transmissão.",
+          "A fonte não oferece vídeo direto compatível. Tente outra fonte.",
+          "A TV recebeu os dados do arquivo, mas não iniciou o vídeo.",
+          "A TV recebeu o vídeo, mas não confirmou a reprodução. Verifique o formato."
+        ][result.stage];
+        return;
+      }
+      if (!Array.isArray(result) || sending) break;
+      tvMessage.textContent = result.length ? "Selecione a TV para enviar o vídeo." : "Nenhuma TV DLNA encontrada. Ligue a TV e confira a rede local.";
+      result.forEach((name, index) => {
+        const button = makeButton(name.slice(0, 100) || "TV " + (index + 1));
+        button.addEventListener("click", () => {
+          if (!active()) return;
+          tvDevices.replaceChildren();
+          tvMessage.textContent = "Aguardando a TV. Se ela pedir permissão, confirme no controle remoto.";
+          const entry = session.entry;
+          const token = Array.from(crypto.getRandomValues(new Uint8Array(24)), n => n.toString(16).padStart(2,"0")).join("");
+          transportBridge().postMessage({brisaTransport:"cast", token, id:request.id, index, url:entry.url,
+            seconds:entry.mode === "vod" ? Math.floor(video.currentTime) : 0, hls:Boolean(entry.hls)});
+          void pollTv(request, true);
+        });
+        tvDevices.append(button);
+      });
+      return;
+    }
+  } catch {}
+  if (active()) tvMessage.textContent = sending
+    ? "A TV não confirmou a reprodução. Tente outra fonte de vídeo ou o seletor do sistema."
+    : "O Windows não conseguiu consultar as TVs. Tente o seletor do sistema.";
+}
+
+castVideo.addEventListener("click", () => {
+  if (!session || castVideo.hidden || castVideo.disabled) return;
+  if (tvRequest?.playing) {
+    cancelTvSearch();
+    refreshCastButton();
+    status("Envio pelo computador encerrado. Se necessário, pare o vídeo pelo controle da TV.");
+    return;
+  }
+  if (!globalThis.chrome?.webview || video.remote?.state === "connected") return void systemCast();
+  tvDevices.replaceChildren();
+  tvSystem.hidden = typeof video.remote?.prompt !== "function";
+  tvDialog.showModal();
+  const url = makeSource(session.entry.url);
+  if (!url || url.protocol !== "https:" || session.entry.local || session.entry.dash) {
+    tvMessage.textContent = "Esta fonte não tem um link HTTPS compatível com a TV. Escolha outra fonte ou use o seletor do sistema.";
+    return;
+  }
+  tvMessage.textContent = "Procurando TVs DLNA na rede local…";
+  tvRequest = {id:crypto.getRandomValues(new Uint32Array(1))[0], state:session};
+  transportBridge().postMessage({brisaTransport:"discover", id:tvRequest.id});
+  void pollTv(tvRequest);
+});
+tvSystem.addEventListener("click", () => { tvDialog.close(); void systemCast(); });
+async function systemCast() {
+  const state = session;
+  if (castVideo.hidden || castVideo.disabled || !state) return;
+  try {
+    if (typeof video.remote?.prompt !== "function") {
+      status("Este sistema de reprodução não oferece transmissão direta para a TV.", true);
+      return;
+    }
+    await video.remote.prompt();
+  } catch (error) {
+    if (session !== state || error.name === "NotAllowedError" || error.name === "AbortError") return;
+    status("Não foi possível transmitir. Verifique se a TV é compatível e está na mesma rede Wi-Fi.", true);
+  }
+}
+for (const event of ["connecting", "connect", "disconnect"]) video.remote?.addEventListener(event, refreshCastButton);
+
 function refreshPlaybackButtons() {
   const paused = video.paused || video.ended;
   iconLabel(mediaPlay, paused ? "Reproduzir" : "Pausar", paused ? "play" : "pause");
@@ -2617,6 +3231,8 @@ function refreshPlaybackButtons() {
   mediaMute.setAttribute("aria-pressed", String(muted));
   mediaVolume.value = String(video.muted ? 0 : video.volume);
   get("pip").hidden = !document.pictureInPictureEnabled || !video.videoWidth;
+  refreshEpisodeButtons();
+  refreshCastButton();
 }
 
 mediaPlay.addEventListener("click", togglePlayback);
@@ -2660,6 +3276,13 @@ for (const name of ["emptied", "loadedmetadata", "durationchange", "timeupdate",
 }
 refreshSeek();
 document.addEventListener("keydown", event => {
+  if (listDialog.open || tvDialog.open) return;
+  if (event.key === "Escape" && episodeMenu.open) {
+    episodeMenu.open = false;
+    episodeMenu.querySelector("summary").focus();
+    event.preventDefault();
+    return;
+  }
   if (event.key === "Escape" && playerBox.classList.contains("native-fullscreen") && !get("party-dialog").open) {
     event.preventDefault();
     desktopFullscreen.postMessage(false);
@@ -2668,9 +3291,13 @@ document.addEventListener("keydown", event => {
   if (!session || event.altKey || event.ctrlKey || event.metaKey || get("party-dialog").open
       || event.target.closest("input,textarea,select,button,summary,[contenteditable]")) return;
   if (!playerBox.contains(event.target) && !fullscreenElement()) return;
-  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+  const key = event.key.toLowerCase();
+  if (event.shiftKey && key === "n" && !nextEpisode.hidden) {
     event.preventDefault();
-    skipBy(event.key === "ArrowLeft" ? -10 : 10);
+    if (!event.repeat) advanceEpisode();
+  } else if (["ArrowLeft", "ArrowRight"].includes(event.key) || key === "j" || key === "l") {
+    event.preventDefault();
+    skipBy(event.key === "ArrowLeft" || key === "j" ? -10 : 10);
   } else if (event.code === "Space" || event.key.toLowerCase() === "k") {
     event.preventDefault();
     togglePlayback();
@@ -2682,18 +3309,62 @@ document.addEventListener("keydown", event => {
     void toggleFullscreen();
   }
 });
+async function searchCatalogPages(list, query) {
+  const ticket = ++loadTicket;
+  activeImport?.abort();
+  const request = new AbortController();
+  activeImport = request;
+  const term = searchKey(query);
+  const current = () => ticket === loadTicket && libraryView === "mine" && addonQuery() === query
+    && playlists.get(playlistFilter.value) === list;
+  const matches = () => [...sources.values()].some(item =>
+    item.playlists?.has(list.key) && searchKey(item.title).includes(term));
+  try {
+    for (let page = 0; current() && list.addon.next && page < 12; page++) {
+      if (matches()) return;
+      feedback("Buscando nas próximas páginas do catálogo…");
+      const result = await loadAddonCatalog(new URL(list.url), request.signal, list, list.addon.index, list.addon.next, "");
+      if (!current()) return;
+      if (!result.entries.length) {
+        list.addon.next = null;
+        feedback("");
+        break;
+      }
+      list = result.list;
+      importEntries(result.entries, list, true);
+    }
+    if (current() && !matches() && list.addon.next) {
+      list.addon.manualSearch = query;
+      renderList();
+      feedback("Ainda há páginas. Use Carregar mais para continuar.");
+    }
+  } catch {
+    if (current()) feedback("Não foi possível consultar a próxima página da lista.", true);
+  }
+}
+
 function updateAddonSearch() {
   clearTimeout(addonSearchTimer);
   const list = libraryView === "mine" ? playlists.get(playlistFilter.value) : null;
   const addon = list?.addon;
-  if (!addon?.catalogs[addon.index]?.searchable) return;
+  if (!addon) return;
+  const current = addon.catalogs[addon.index];
+  if (!current) return;
+  if (!current.searchable && addon.next && addonQuery().length >= 3) {
+    addonSearchTimer = setTimeout(() => void searchCatalogPages(list, addonQuery()), 400);
+    return;
+  }
+  let index = current.searchable ? addon.index : addon.catalogs.findIndex(item =>
+    item.searchable && item.type === current.type);
+  if (index < 0) index = addon.catalogs.findIndex(item => item.searchable && isSeriesType(item.type));
+  if (index < 0 || (!current.searchable && !addonQuery())) return;
   ++loadTicket;
   activeImport?.abort();
   const query = addonQuery();
-  if (query === addon.query) return;
+  if (query === addon.query) { feedback(""); return; }
   addonSearchTimer = setTimeout(() => {
     if (libraryView === "mine" && playlists.get(playlistFilter.value) === list) {
-      void importRemote(new URL(list.url), list.mode, list, addon.index, 0, query);
+      void importRemote(new URL(list.url), list.mode, list, index, 0, query);
     }
   }, 350);
 }
@@ -2745,4 +3416,7 @@ fetch("/player-catalog.json", { credentials: "omit" })
   .catch(() => {})
   .finally(() => { catalogLoaded = true; renderList(); });
 
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) rememberPosition(session, true);
+});
 window.addEventListener("pagehide", () => rememberPosition(session, true));

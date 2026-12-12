@@ -14,7 +14,7 @@ use adblock::Engine;
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, POINT, RECT},
     Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT},
-    System::Com::CoTaskMemFree,
+    System::{Com::CoTaskMemFree, DataExchange::COPYDATASTRUCT},
     UI::{
         Controls::DRAWITEMSTRUCT,
         Shell::{
@@ -45,7 +45,8 @@ use crate::{
     instance::ProfileWindow,
     omnibox, player,
     profile::{
-        self, BookmarkItem, BookmarkPlacement, Link, Preferences, Store, Theme, display_title,
+        self, BookmarkItem, BookmarkPlacement, Link, Preferences, Session, SessionTab,
+        SessionTarget, Store, Theme, display_title,
     },
     protection, site_permissions, tools, translation, updates,
 };
@@ -212,6 +213,8 @@ struct Page {
     download_navigation: Option<u64>,
     same_document_loading_until: Option<Instant>,
     new_tab_home: bool,
+    session_popup: bool,
+    session_requested_address: Option<String>,
     address: String,
     committed_address: String,
     committed_connection: Connection,
@@ -231,6 +234,31 @@ struct Page {
 }
 
 impl Page {
+    fn session_target(&self) -> Option<SessionTarget> {
+        if self.session_popup
+            || profile::is_authentication_address(&self.address)
+            || self
+                .session_requested_address
+                .as_deref()
+                .is_some_and(profile::is_authentication_address)
+        {
+            return None;
+        }
+        let address = match (self.committed_address.as_str(), self.address.as_str()) {
+            ("", "") => self
+                .session_requested_address
+                .as_deref()
+                .unwrap_or_default(),
+            ("", requested) => requested,
+            (committed, _) => committed,
+        };
+        if address.is_empty() || self.new_tab_home && address == GOOGLE_HOME {
+            Some(SessionTarget::Home)
+        } else {
+            SessionTarget::from_web(address)
+        }
+    }
+
     fn is_loading(&self) -> bool {
         self.connection == Connection::Connecting || self.same_document_loading_until.is_some()
     }
@@ -277,6 +305,29 @@ struct Tab {
 }
 
 impl Tab {
+    fn navigate(&self, target: Option<&str>, allow_local: bool) -> AppResult<()> {
+        let start = if self.private { HOME_URL } else { GOOGLE_HOME };
+        let explicit = target.is_some();
+        let target = target.unwrap_or(start);
+        {
+            let mut page = self.page.borrow_mut();
+            if explicit {
+                page.new_tab_home = false;
+                page.session_popup = false;
+            }
+            page.session_requested_address = explicit.then(|| target.to_owned());
+            page.popup_source = None;
+            page.local_navigation = allow_local
+                .then(|| protection::web_url(target).filter(protection::is_local_network))
+                .flatten();
+        }
+        if let Err(error) = self.web.navigate(target) {
+            self.page.borrow_mut().local_navigation = None;
+            return Err(error.into());
+        }
+        Ok(())
+    }
+
     fn show(&self, visible: bool) -> AppResult<()> {
         if self.visible.get() == visible {
             return Ok(());
@@ -320,6 +371,7 @@ impl Drop for Tab {
 struct NewWindowSource {
     origin: String,
     requests_popup: bool,
+    approved_target: Option<String>,
 }
 
 struct PermissionRequest {
@@ -416,6 +468,16 @@ impl Runtime {
         source: &NewWindowSource,
         private: bool,
     ) -> Option<Connection> {
+        self.popup_navigation_block(target, source, private, None)
+    }
+
+    fn popup_navigation_block(
+        &self,
+        target: &url::Url,
+        source: &NewWindowSource,
+        private: bool,
+        redirect_from: Option<&str>,
+    ) -> Option<Connection> {
         let prefs = self.preferences.get();
         if target.host_str() == Some("brisa.invalid") {
             return Some(Connection::BlockedScheme);
@@ -423,7 +485,23 @@ impl Runtime {
         if !protection::transport_allowed(target, prefs.https_only) {
             return Some(Connection::BlockedHttp);
         }
-        let cross_site = !source.requests_popup
+        // Preserve the opener for interactive Google sign-in, even when the
+        // site opens a popup-sized window. Every redirect is checked separately.
+        let google_login = source.origin.starts_with("https://")
+            && target.origin().ascii_serialization() == "https://accounts.google.com"
+            && (redirect_from.and_then(site_key).as_deref() == Some("https://accounts.google.com")
+                || matches!(
+                    target.path(),
+                    "/o/oauth2/auth"
+                        | "/o/oauth2/v2/auth"
+                        | "/gsi/select"
+                        | "/gsi/transform"
+                        | "/signin/oauth/identifier"
+                ));
+        let approved = source.approved_target.as_deref() == Some(target.as_str());
+        let cross_site = approved
+            || google_login
+            || !source.requests_popup
             || prefs.cross_site_popups
             || self
                 .popup_exceptions
@@ -432,7 +510,8 @@ impl Runtime {
         if !protection::popup_allowed(target, &source.origin, true, cross_site, prefs.https_only) {
             return Some(Connection::BlockedPopup);
         }
-        if self.filter_enabled(&source.origin, private)
+        if !approved
+            && self.filter_enabled(&source.origin, private)
             && protection::popup_blocked(
                 &self.engine,
                 &self.popup_engine,
@@ -461,6 +540,7 @@ struct Browser {
     runtime: Rc<Runtime>,
     store: Store,
     profile_window: ProfileWindow,
+    incoming_urls: Rc<RefCell<VecDeque<String>>>,
     tabs: Vec<Tab>,
     active: usize,
     media_fullscreen: Option<(usize, crate::frame::MonitorFullscreen)>,
@@ -625,6 +705,153 @@ impl Browser {
         self.create_tab(target, private, None)
     }
 
+    fn restore_tab(&mut self, entry: &SessionTab, legacy: bool) -> AppResult<usize> {
+        let center = match entry.target {
+            SessionTarget::Center(page) => Some(page),
+            _ => None,
+        };
+        let mut tab = self.prepare_new_tab(false, center, None)?;
+        let address = match &entry.target {
+            SessionTarget::Web(address) => Some(address.as_str()),
+            _ => None,
+        };
+        if let Some(page) = center {
+            tab.web.navigate(page.document_url())?;
+        } else {
+            tab.page.borrow_mut().new_tab_home = address.is_none();
+            register_resource_filter(&mut tab, &self.runtime)?;
+            // Legacy pins retain their previous local-navigation behavior after migration.
+            let allow_local = entry.pinned
+                && (legacy
+                    || address.is_some_and(|address| {
+                        self.store.data.pinned_tabs.iter().any(|pin| pin == address)
+                    }));
+            tab.navigate(address, allow_local)?;
+        }
+        let index = self.tabs.len();
+        self.add_tab(tab, index)?;
+        if entry.pinned {
+            self.move_tab_to_pins(index, true, address.map(str::to_owned));
+        }
+        Ok(self.tabs[self.active].id)
+    }
+
+    fn restore_session(&mut self, launch_url: Option<&str>) -> AppResult<Option<String>> {
+        let (session, legacy) = match &self.store.data.session {
+            Some(session) => (session.clone(), false),
+            None => (
+                Session {
+                    tabs: self
+                        .store
+                        .data
+                        .pinned_tabs
+                        .iter()
+                        .filter_map(|address| {
+                            Some(SessionTab {
+                                target: SessionTarget::from_web(address)?,
+                                pinned: true,
+                            })
+                        })
+                        .collect(),
+                    active: None,
+                },
+                true,
+            ),
+        };
+        let launch_target = launch_url.map(|address| {
+            CenterPage::from_address(address).map_or_else(
+                || SessionTarget::Web(address.to_owned()),
+                SessionTarget::Center,
+            )
+        });
+        let mut active = None;
+        let mut launch_tab = None;
+        let mut warning = None;
+        for (index, entry) in session.tabs.iter().enumerate() {
+            match self.restore_tab(entry, legacy) {
+                Ok(id) => {
+                    if session.active == Some(index) {
+                        active = Some(id);
+                    }
+                    if launch_target.as_ref() == Some(&entry.target)
+                        && (launch_tab.is_none() || session.active == Some(index))
+                    {
+                        launch_tab = Some(id);
+                    }
+                }
+                Err(_) => {
+                    warning = Some("Algumas abas não puderam ser restauradas.".into());
+                }
+            }
+        }
+        if let Some(id) = launch_tab {
+            active = Some(id);
+        } else if let Some(target) = launch_target {
+            if self.tabs.len() < MAX_TABS {
+                let result = match target {
+                    SessionTarget::Center(page) => self.create_tab(None, false, Some(page)),
+                    SessionTarget::Web(address) => self.new_tab(Some(&address), false),
+                    SessionTarget::Home => unreachable!(),
+                };
+                match result {
+                    Ok(()) => return Ok(warning),
+                    Err(_) => {
+                        warning = Some("Não foi possível abrir o endereço inicial.".into());
+                    }
+                }
+            } else {
+                warning = Some(
+                    "O Brisa restaurou o limite de abas. Feche uma aba e tente abrir o endereço novamente."
+                        .into(),
+                );
+            }
+        }
+        if self.tabs.is_empty() || legacy && launch_url.is_none() {
+            self.new_tab(None, false)?;
+        } else if let Some(index) =
+            active.and_then(|id| self.tabs.iter().position(|tab| tab.id == id))
+        {
+            self.select(index)?;
+        } else {
+            self.select(0)?;
+        }
+        Ok(warning)
+    }
+
+    fn save_open_session(&mut self) -> AppResult<()> {
+        let session = self.store.data.preferences.remember_history.then(|| {
+            let mut tabs = Vec::new();
+            let mut active = None;
+            for (index, tab) in self.tabs.iter().enumerate().filter(|(_, tab)| !tab.private) {
+                let target = match tab.center {
+                    Some(page) => Some(SessionTarget::Center(page)),
+                    None => tab.page.borrow().session_target(),
+                };
+                if let Some(target) = target {
+                    if index <= self.active {
+                        active = Some(tabs.len());
+                    }
+                    tabs.push(SessionTab {
+                        target,
+                        pinned: tab.pinned,
+                    });
+                }
+            }
+            Session { tabs, active }
+        });
+        let previous_session = std::mem::replace(&mut self.store.data.session, session);
+        let previous_pins = self.store.data.pinned_tabs.clone();
+        let pins_changed = self.update_saved_pins();
+        if (pins_changed || previous_session != self.store.data.session)
+            && let Err(error) = self.store.save()
+        {
+            self.store.data.session = previous_session;
+            self.store.data.pinned_tabs = previous_pins;
+            return Err(error.into());
+        }
+        Ok(())
+    }
+
     fn open_center(&mut self, page: CenterPage) -> AppResult<()> {
         if page == CenterPage::Protection {
             return self.protection_details();
@@ -765,6 +992,9 @@ impl Browser {
             let _ = profile.set_default_download_folder_path(folder);
         }
         let _ = controller.set_default_background_color(web_background(palette, center.is_some()));
+        let session_popup = popup_source
+            .as_ref()
+            .is_some_and(|source| source.requests_popup);
         let mut tab = if let Some(page) = center {
             prepare_center(
                 host,
@@ -784,6 +1014,7 @@ impl Browser {
                 popup_source,
             )
         }?;
+        tab.page.borrow_mut().session_popup = session_popup;
         let runtime = Rc::clone(&self.runtime);
         tab._events.push(tab.web.on_history_changed(move || {
             if !runtime.navigation_history_changed.replace(true) {
@@ -813,7 +1044,16 @@ impl Browser {
             .tab_icon(index, tab.page.borrow().favicon.clone());
         self.tabs.insert(index, tab);
         self.next_tab = self.next_tab.wrapping_add(1);
-        self.select(index)
+        if let Err(error) = self.select(index) {
+            self.tabs.remove(index);
+            self.toolbar.delete_tab(index);
+            if self.active > index {
+                self.active -= 1;
+            }
+            self.layout();
+            return Err(error);
+        }
+        Ok(())
     }
 
     fn select(&mut self, index: usize) -> AppResult<()> {
@@ -897,9 +1137,12 @@ impl Browser {
                     return Err("Desafixe uma aba antes de fixar outra.".into());
                 }
                 let url = tab.web.source();
-                let address =
-                    (pin && !tab.private && tab.center.is_none() && profile::pinned_address(&url))
-                        .then_some(url);
+                let address = (pin
+                    && !tab.private
+                    && tab.center.is_none()
+                    && !tab.page.borrow().session_popup
+                    && profile::pinned_address(&url))
+                .then_some(url);
                 let mut urls: Vec<_> = self
                     .tabs
                     .iter()
@@ -1013,10 +1256,13 @@ impl Browser {
         if let Some(tab) = self
             .tabs
             .get(index)
-            .filter(|tab| !tab.private && tab.center.is_none())
+            .filter(|tab| !tab.private && tab.center.is_none() && !tab.page.borrow().session_popup)
         {
             let url = tab.web.source();
-            if url != HOME_URL && protection::web_url(&url).is_some() {
+            if url != HOME_URL
+                && protection::web_url(&url).is_some()
+                && !profile::is_authentication_address(&url)
+            {
                 self.closed.push_front(url);
                 self.closed.truncate(15);
             }
@@ -1024,24 +1270,7 @@ impl Browser {
     }
 
     fn navigate(&self, target: Option<&str>) -> AppResult<()> {
-        let tab = self.current()?;
-        let start = if tab.private { HOME_URL } else { GOOGLE_HOME };
-        let explicit = target.is_some();
-        let target = target.unwrap_or(start);
-        {
-            let mut page = tab.page.borrow_mut();
-            if explicit {
-                page.new_tab_home = false;
-            }
-            page.popup_source = None;
-            page.local_navigation =
-                protection::web_url(target).filter(protection::is_local_network);
-        }
-        if let Err(error) = tab.web.navigate(target) {
-            tab.page.borrow_mut().local_navigation = None;
-            return Err(error.into());
-        }
-        Ok(())
+        self.current()?.navigate(target, true)
     }
 
     fn open_public(&mut self, target: &str) -> AppResult<()> {
@@ -1075,6 +1304,7 @@ impl Browser {
             );
             if tab.pinned
                 && !tab.private
+                && !page.session_popup
                 && loaded
                 && profile::pinned_address(&page.committed_address)
                 && tab.pinned_url.as_deref() != Some(page.committed_address.as_str())
@@ -1092,6 +1322,7 @@ impl Browser {
                 };
             let entry = if std::mem::take(&mut page.record)
                 && !tab.private
+                && !page.session_popup
                 && self.store.data.preferences.remember_history
             {
                 Some((page.title.clone(), page.source.clone()))
@@ -1125,6 +1356,15 @@ impl Browser {
     }
 
     fn poll(&mut self) -> AppResult<()> {
+        // Release the queue borrow before opening a tab, which can pump Windows messages.
+        let incoming = self.incoming_urls.borrow_mut().pop_front();
+        if let Some(url) = incoming {
+            if let Some(center) = CenterPage::from_address(&url) {
+                self.open_center(center)?;
+            } else {
+                self.new_tab(Some(&url), false)?;
+            }
+        }
         if self.runtime.navigation_history_changed.get() {
             self.refresh_navigation_history();
         }
@@ -1641,6 +1881,16 @@ impl Browser {
                 self.select((self.active + step) % self.tabs.len())?;
             }
             TAB_LIST => self.tab_list()?,
+            SELECT_TAB_FIRST..=SELECT_TAB_LAST if !self.tabs.is_empty() => {
+                let index = if command == SELECT_TAB_LAST {
+                    self.tabs.len() - 1
+                } else {
+                    usize::from(command - SELECT_TAB_FIRST)
+                };
+                if index < self.tabs.len() {
+                    self.select(index)?;
+                }
+            }
             TOGGLE_BOOKMARKS => {
                 let mut preferences = self.store.data.preferences;
                 preferences.show_bookmarks = !preferences.show_bookmarks;
@@ -1823,13 +2073,15 @@ impl Browser {
         };
         if !shelf && links.iter().any(|link| link.url == url) {
             links.retain(|link| link.url != url);
-        } else {
+        } else if shelf {
             profile::remember(links, title, &url, false);
             let saved = links
                 .first_mut()
                 .filter(|link| link.url == url)
                 .ok_or("O endereço é longo demais para salvar.")?;
             saved.favicon = favicon;
+        } else {
+            self.store.data.append_bookmark(title, &url, favicon)?;
         }
         self.store.save()?;
         if shelf {
@@ -2539,10 +2791,12 @@ impl Browser {
                 .and_then(|id| self.tabs.iter().find(|candidate| candidate.id == id && candidate.private == tab.private))
                 .map_or_else(|| serde_json::json!({ "entries": [] }), |origin| {
                     let state = origin.page.borrow();
-                    let entries: Vec<_> = state.blocks.entries.iter().map(|entry| serde_json::json!({
+                    let entries: Vec<_> = state.blocks.entries.iter().enumerate().map(|(index, entry)| serde_json::json!({
+                        "index": index, "allowTarget": entry.permitted_target,
                         "kind": entry.kind.label(), "target": entry.target, "count": entry.count
                     })).collect();
                     serde_json::json!({
+                        "source": origin.id, "navigation": state.nav_id.to_string(),
                         "entries": entries, "host": protection::web_url(&state.source).and_then(|url| url.host_str().map(str::to_owned)),
                         "connection": state.connection.explanation(), "requests": state.requests, "popups": state.popups,
                         "unlisted": state.blocks.unlisted,
@@ -2579,6 +2833,44 @@ impl Browser {
         use CenterCommand::*;
         match command {
             Ready => self.send_center(tab, page, ""),
+            ReturnToSource { source } => {
+                if let Some(index) = self.tabs.iter().position(|candidate| {
+                    entry.protection_source == Some(source)
+                        && candidate.id == source
+                        && candidate.private == entry.private
+                        && candidate.center.is_none()
+                }) {
+                    self.select(index)
+                } else {
+                    self.send_center(tab, page, "A aba de origem foi fechada.")
+                }
+            }
+            AllowOnce {
+                source,
+                navigation,
+                index,
+            } => {
+                let Some(origin) = self.tabs.iter().find(|candidate| {
+                    entry.protection_source == Some(source)
+                        && candidate.id == source
+                        && candidate.private == entry.private
+                        && candidate.center.is_none()
+                }) else {
+                    return self.send_center(tab, page, "A aba de origem foi fechada.");
+                };
+                let allowed = {
+                    let mut state = origin.page.borrow_mut();
+                    state.nav_id.to_string() == navigation
+                        && site_key(&state.source)
+                            .is_some_and(|site| state.blocks.allow_once(index, site))
+                };
+                let feedback = if allowed {
+                    "Permissão válida por até um minuto. Volte à aba e tente de novo ou recarregue a página."
+                } else {
+                    "A página mudou. Confira a lista atualizada."
+                };
+                self.send_center(tab, page, feedback)
+            }
             RenderMarkdown { id, source } => {
                 entry.web.post_web_message_as_json(
                     &serde_json::json!({
@@ -2709,6 +3001,7 @@ impl Browser {
                     RemoveVisits { visits } => updated.remove_visits(&visits),
                     ClearHistory => {
                         updated.history.clear();
+                        updated.session = None;
                         Ok(())
                     }
                     _ => return Ok(()),
@@ -2974,9 +3267,17 @@ impl Browser {
 
     fn save_preferences(&mut self, updated: Preferences) -> AppResult<()> {
         let current = self.store.data.preferences;
+        let session = if updated.remember_history {
+            None
+        } else {
+            self.store.data.session.take()
+        };
         self.store.data.preferences = updated;
         if let Err(error) = self.store.save() {
             self.store.data.preferences = current;
+            if !updated.remember_history {
+                self.store.data.session = session;
+            }
             return Err(error.into());
         }
         self.runtime.preferences.set(updated);
@@ -3856,9 +4157,13 @@ fn prepare_tab(
                     &state.committed_address
                 };
                 let reason = match &allowed {
-                    Some(url) if let Some(source) = state.popup_source.as_ref() => {
-                        runtime.popup_block(url, source, private)
-                    }
+                    Some(url) if let Some(source) = state.popup_source.as_ref() => runtime
+                        .popup_navigation_block(
+                            url,
+                            source,
+                            private,
+                            redirected.then_some(previous.as_str()),
+                        ),
                     Some(url)
                         if url.host_str() == Some("brisa.invalid") && url.as_str() != HOME_URL =>
                     {
@@ -3918,6 +4223,8 @@ fn prepare_tab(
                     .map(String::from)
                     .unwrap_or_default();
                 state.source = state.address.clone();
+                let origin = site_key(&state.source);
+                state.blocks.leave_origin(origin.as_deref());
                 if !state.address.is_empty() {
                     state.new_tab_home &= state.address == GOOGLE_HOME;
                 }
@@ -3965,6 +4272,7 @@ fn prepare_tab(
                 if !args.is_success()
                     && (args.was_cancelled() || state.download_navigation == Some(state.nav_id))
                 {
+                    state.session_requested_address = None;
                     state.address = state.committed_address.clone();
                     state.source = state.address.clone();
                     state.connection = state.committed_connection;
@@ -4002,6 +4310,7 @@ fn prepare_tab(
                 }
                 state.title = display_title(&web_for_completed.document_title(), 120);
                 if args.is_success() {
+                    state.session_requested_address = None;
                     state.committed_connection = state.connection;
                 }
                 state.favicon_changed |= state.favicon.is_some() && args.is_success();
@@ -4032,13 +4341,17 @@ fn prepare_tab(
                 let uri = args.uri();
                 let target = protection::web_url(&uri);
                 let user_initiated = args.is_user_initiated();
-                let source = user_initiated
-                    .then(|| site_key(&state.committed_address))
-                    .flatten()
-                    .map(|origin| NewWindowSource {
+                let source = site_key(&state.committed_address).and_then(|origin| {
+                    let approved_target = target
+                        .as_ref()
+                        .filter(|url| state.blocks.consume(&origin, url, true))
+                        .map(|url| url.as_str().to_owned());
+                    (user_initiated || approved_target.is_some()).then(|| NewWindowSource {
                         origin,
                         requests_popup: args.requests_popup(),
-                    });
+                        approved_target,
+                    })
+                });
                 let reason = target
                     .as_ref()
                     .zip(source.as_ref())
@@ -4200,6 +4513,13 @@ fn register_resource_filter(tab: &mut Tab, runtime: &Rc<Runtime>) -> AppResult<(
                         &request.headers(),
                     )
             {
+                if !insecure
+                    && !private_destination
+                    && site_key(&state.source)
+                        .is_some_and(|site| state.blocks.consume(&site, &target, false))
+                {
+                    return None;
+                }
                 state.requests = state.requests.saturating_add(1);
                 let kind = if insecure || private_destination {
                     BlockKind::Connection
@@ -4491,6 +4811,18 @@ fn read_extra_rules(path: &Path) -> io::Result<String> {
 
 pub fn run() -> AppResult<()> {
     let options = Options::read()?;
+    let launch_url = options
+        .url
+        .as_deref()
+        .map(|input| -> AppResult<String> {
+            if CenterPage::from_address(input).is_some() {
+                return Ok(input.to_owned());
+            }
+            protection::address(input)
+                .map(|url| url.to_string())
+                .ok_or_else(|| "Endereço inicial inválido.".into())
+        })
+        .transpose()?;
     let default_profile = options.profile.is_none();
     let path = match options.profile {
         Some(path) => path,
@@ -4505,8 +4837,8 @@ pub fn run() -> AppResult<()> {
     let mut profile_window = ProfileWindow::new(&path)?;
     let store = match Store::open(&path) {
         Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-            for _ in 0..10 {
-                if profile_window.activate(default_profile) {
+            for _ in 0..50 {
+                if profile_window.activate(default_profile, launch_url.as_deref()) {
                     return Ok(());
                 }
                 std::thread::sleep(Duration::from_millis(120));
@@ -4520,6 +4852,8 @@ pub fn run() -> AppResult<()> {
     let popup_engine = protection::popup_engine(extra_rules);
     let app = Rc::new(RefCell::new(None::<Browser>));
     let state = Rc::clone(&app);
+    let incoming_urls = Rc::new(RefCell::new(VecDeque::new()));
+    let incoming_requests = Rc::clone(&incoming_urls);
     let preferences = store.data.preferences;
     let colors = Rc::new(ControlBrushes::new(Palette::new(
         preferences.theme,
@@ -4529,6 +4863,42 @@ pub fn run() -> AppResult<()> {
         .size(1120, 790)
         .style(crate::frame::STYLE)
         .on_message(move |hwnd, message, wparam, lparam| {
+            if message == WM_COPYDATA && lparam != 0 {
+                // Queue requests before borrowing Browser. Windows can deliver
+                // this message reentrantly while controller creation or a
+                // modal UI has temporarily borrowed the application state.
+                // SAFETY: Windows provides this descriptor for the duration of WM_COPYDATA.
+                let data = unsafe { &*(lparam as *const COPYDATASTRUCT) };
+                if data.dwData != 1
+                    || data.lpData.is_null()
+                    || !data.lpData.cast::<u16>().is_aligned()
+                    || data.cbData < 2
+                    || data.cbData > 128 * 1024
+                    || data.cbData as usize % std::mem::size_of::<u16>() != 0
+                {
+                    return Some(0);
+                }
+                let length = data.cbData as usize / std::mem::size_of::<u16>();
+                // SAFETY: The message owns cbData readable bytes until we return.
+                // The checks above guarantee an aligned, bounded slice of whole UTF-16 units.
+                let units =
+                    unsafe { std::slice::from_raw_parts(data.lpData.cast::<u16>(), length) };
+                let Some((&0, url_units)) = units.split_last() else {
+                    return Some(0);
+                };
+                let Ok(url) = String::from_utf16(url_units) else {
+                    return Some(0);
+                };
+                if CenterPage::from_address(&url).is_none() && protection::web_url(&url).is_none() {
+                    return Some(0);
+                };
+                let mut queue = incoming_requests.borrow_mut();
+                if queue.len() < 64 {
+                    queue.push_back(url);
+                    return Some(1);
+                }
+                return Some(0);
+            }
             let mut borrow = state.try_borrow_mut().ok()?;
             let browser = borrow.as_mut()?;
             let result = match message {
@@ -4638,6 +5008,10 @@ pub fn run() -> AppResult<()> {
                     browser.toolbar.animate_loading();
                     Ok(())
                 }
+                WM_ENDSESSION if wparam != 0 => {
+                    let _ = browser.save_open_session();
+                    return Some(0);
+                }
                 WM_SIZE | REFRESH_LAYOUT => {
                     browser.dismiss_suggestions();
                     browser.layout();
@@ -4710,6 +5084,7 @@ pub fn run() -> AppResult<()> {
         runtime,
         store,
         profile_window,
+        incoming_urls,
         tabs: Vec::new(),
         active: 0,
         media_fullscreen: None,
@@ -4727,21 +5102,7 @@ pub fn run() -> AppResult<()> {
         translation: None,
         player_metadata_translation: None,
     };
-    let restored = browser.store.data.pinned_tabs.clone();
-    for url in restored {
-        browser.new_tab(Some(&url), false)?;
-        browser.move_tab_to_pins(browser.active, true, Some(url));
-    }
-    if let Some(center) = options.url.as_deref().and_then(CenterPage::from_address) {
-        browser.open_center(center)?;
-    } else {
-        let initial = options
-            .url
-            .as_deref()
-            .map(|input| protection::address(input).ok_or("Endereço inicial inválido."))
-            .transpose()?;
-        browser.new_tab(initial.as_ref().map(url::Url::as_str), false)?;
-    }
+    let startup_warning = browser.restore_session(launch_url.as_deref())?;
     // WebView initialization can pump past the initial toolbar invalidation
     // while the main message handler is still waiting for the browser.
     browser.toolbar.repaint_all();
@@ -4751,9 +5112,13 @@ pub fn run() -> AppResult<()> {
         return Err(std::io::Error::last_os_error().into());
     }
     post(hwnd, REFRESH_LAYOUT, 0);
-    let result = chrome::run(hwnd);
-    app.take();
-    result?;
+    if let Some(warning) = startup_warning {
+        dialog(hwnd, "Brisa", &warning, MB_ICONWARNING);
+    }
+    chrome::run(hwnd)?;
+    if let Some(mut browser) = app.take() {
+        browser.save_open_session()?;
+    }
     Ok(())
 }
 
@@ -4790,6 +5155,34 @@ pub fn show_error(message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tab_session_uses_committed_address_and_suppresses_transient_login_pages() {
+        let mut page = Page {
+            committed_address: "https://example.org/article".into(),
+            address: "https://example.org/next".into(),
+            ..Page::default()
+        };
+        assert!(page.session_target() == SessionTarget::from_web(&page.committed_address));
+        page.address = "https://example.org/callback?code=secret".into();
+        assert!(page.session_target().is_none());
+        page.address.clone_from(&page.committed_address);
+        page.session_popup = true;
+        assert!(page.session_target().is_none());
+    }
+
+    #[test]
+    fn tab_session_keeps_home_distinct_from_explicit_google_navigation() {
+        let mut page = Page {
+            committed_address: GOOGLE_HOME.into(),
+            address: GOOGLE_HOME.into(),
+            new_tab_home: true,
+            ..Page::default()
+        };
+        assert!(page.session_target() == Some(SessionTarget::Home));
+        page.new_tab_home = false;
+        assert!(page.session_target() == SessionTarget::from_web(GOOGLE_HOME));
+    }
 
     #[test]
     fn translation_notice_stays_active_across_batches_and_expires_once() {
@@ -4877,15 +5270,49 @@ mod tests {
         let source = &NewWindowSource {
             origin: "https://example.org".into(),
             requests_popup: true,
+            approved_target: None,
         };
         let unknown_popup = &NewWindowSource {
             origin: "https://other.example.org".into(),
             requests_popup: true,
+            approved_target: None,
         };
         let tab_open = &NewWindowSource {
             origin: source.origin.clone(),
             requests_popup: false,
+            approved_target: None,
         };
+        let google =
+            protection::web_url("https://accounts.google.com/o/oauth2/v2/auth?client_id=test")
+                .unwrap();
+        assert!(runtime.popup_block(&google, unknown_popup, false).is_none());
+        for url in [
+            "https://accounts.google.com.evil.example/o/oauth2/v2/auth",
+            "https://accounts.google.com:444/o/oauth2/v2/auth",
+            "https://accounts.google.com/unrelated",
+        ] {
+            let other = protection::web_url(url).unwrap();
+            assert!(
+                runtime.popup_block(&other, unknown_popup, false) == Some(Connection::BlockedPopup)
+            );
+        }
+        let continuation =
+            protection::web_url("https://accounts.google.com/v3/signin/identifier").unwrap();
+        assert!(
+            runtime
+                .popup_navigation_block(&continuation, unknown_popup, false, Some(google.as_str()))
+                .is_none()
+        );
+        assert!(
+            runtime
+                .popup_navigation_block(
+                    &continuation,
+                    unknown_popup,
+                    false,
+                    Some("https://other.example/")
+                )
+                .is_some()
+        );
         let login = protection::web_url("https://login.example/session").unwrap();
         let ad = protection::web_url("https://ads.example/banner").unwrap();
         let allowed_ad_origin = protection::web_url("https://ads.example/session").unwrap();

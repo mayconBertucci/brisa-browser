@@ -257,7 +257,16 @@ pub fn should_block(
     let source = header("Referer")
         .or_else(|| header("Origin").filter(|origin| *origin != "null"))
         .unwrap_or(document);
+    if is_gmail_connectivity_probe(target, source) {
+        return false;
+    }
     request_blocked(engine, target, source, kind)
+}
+
+fn is_gmail_connectivity_probe(target: &str, source: &str) -> bool {
+    let path = target.split('?').next().unwrap_or(target);
+    path == "https://www.google.com/gen_204"
+        && (source == "https://mail.google.com" || source.starts_with("https://mail.google.com/"))
 }
 
 fn infer_resource_type(target: &str, accept: Option<&str>) -> &'static str {
@@ -444,6 +453,39 @@ mod tests {
             &format!("{page}tracker.js"),
             page,
             &[]
+        ));
+    }
+
+    #[test]
+    fn allows_gmail_connectivity_probe_blocked_by_effective_privacy_list_rule() {
+        let rules = engine(None);
+        let gmail = "https://mail.google.com/mail/u/0/";
+        let probe = "https://www.google.com/gen_204?at=abc";
+        let xhr = [
+            ("Sec-Fetch-Dest".into(), "empty".into()),
+            ("Sec-Fetch-Mode".into(), "cors".into()),
+        ];
+
+        assert!(request_blocked(&rules, probe, gmail, "xmlhttprequest"));
+        assert!(!should_block(&rules, probe, gmail, &xhr));
+        assert!(should_block(
+            &rules,
+            "https://play.google.com/log?format=json",
+            gmail,
+            &xhr
+        ));
+        assert!(should_block(&rules, probe, "https://example.com/", &xhr));
+        assert!(should_block(
+            &rules,
+            "http://www.google.com/gen_204?at=abc",
+            gmail,
+            &xhr
+        ));
+        assert!(!should_block(
+            &rules,
+            "https://www.google.com/gen_204/extra?at=abc",
+            gmail,
+            &xhr
         ));
     }
 }
