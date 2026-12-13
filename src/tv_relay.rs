@@ -22,33 +22,84 @@ impl Drop for Relay {
     }
 }
 
-pub fn start(ip: Ipv4Addr, token: &str, url: Url) -> io::Result<(Relay, String)> {
+// Data requests carry offsets only. The renderer cannot choose a URL.
+pub type BrowserRead = Arc<dyn Fn(u64, u64) -> io::Result<(Vec<u8>, u64)> + Send + Sync>;
+
+pub fn start(
+    ip: Ipv4Addr,
+    token: &str,
+    url: Url,
+    browser: Option<BrowserRead>,
+) -> io::Result<(Relay, String)> {
     if !ip.is_private() || token.len() != 48 || !token.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     // Buffer the beginning before asking a renderer to play. Some TVs issue several
     // probes in quick succession and time out while the origin negotiates TLS.
-    let (response, kind, total) = open_video(url.clone(), Some((0, 2 * 1024 * 1024 - 1)))?;
-    let mut bytes = vec![0; total.min(2 * 1024 * 1024) as usize];
-    let mut filled = 0;
-    while filled < bytes.len() {
-        let n = response.read(&mut bytes[filled..])?;
-        if n == 0 {
-            break;
+    let cache = if let Some(read) = browser {
+        let (bytes, total) = read(0, 524287)?;
+        if total == 0 || total > i64::MAX as u64 || bytes.is_empty() || bytes.len() as u64 > total {
+            return Err(io::ErrorKind::InvalidData.into());
         }
-        filled += n;
-    }
-    if filled == 0 {
-        return Err(io::ErrorKind::UnexpectedEof.into());
-    }
-    bytes.truncate(filled);
-    let cache = Arc::new(Cache { kind, total, bytes });
+        let kind = if bytes.get(4..8) == Some(b"ftyp") {
+            "video/mp4"
+        } else if bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
+            "video/x-matroska"
+        } else {
+            return Err(io::ErrorKind::Unsupported.into());
+        };
+        Arc::new(Cache {
+            kind,
+            total,
+            bytes,
+            browser: Some(read),
+        })
+    } else {
+        let (response, kind, total) = open_video(url.clone(), Some((0, 2 * 1024 * 1024 - 1)))?;
+        let mut bytes = vec![0; total.min(2 * 1024 * 1024) as usize];
+        let mut filled = 0;
+        while filled < bytes.len() {
+            let n = response.read(&mut bytes[filled..])?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        if filled == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        bytes.truncate(filled);
+        Arc::new(Cache {
+            kind,
+            total,
+            bytes,
+            browser: None,
+        })
+    };
+    listen(ip, token, "mp4", move |socket, path, stop, stage| {
+        serve(socket, path, url.clone(), stop, stage, &cache)
+    })
+}
+
+#[path = "tv_live.rs"]
+pub mod live;
+
+fn listen(
+    ip: Ipv4Addr,
+    token: &str,
+    ext: &str,
+    handler: impl Fn(TcpStream, &str, &AtomicBool, &std::sync::atomic::AtomicU8) -> io::Result<()>
+    + Send
+    + Sync
+    + 'static,
+) -> io::Result<(Relay, String)> {
+    let handler = Arc::new(handler);
     let route = UdpSocket::bind("0.0.0.0:0")?;
     route.connect((ip, 1900))?;
     let local = route.local_addr()?.ip();
     let listener = TcpListener::bind((local, 0))?;
     listener.set_nonblocking(true)?;
-    let path = format!("/{token}.mp4");
+    let path = format!("/{token}.{ext}");
     let address = format!("http://{}{path}", listener.local_addr()?);
     let stopped = Arc::new(AtomicBool::new(false));
     let stop = stopped.clone();
@@ -61,12 +112,12 @@ pub fn start(ip: Ipv4Addr, token: &str, url: Url) -> io::Result<(Relay, String)>
             while !stop.load(Ordering::Acquire) && start.elapsed() < Duration::from_secs(6 * 3600) {
                 match listener.accept() {
                     Ok((socket, peer)) if peer.ip() == ip && Arc::strong_count(&stop) < 6 => {
-                        let (path, url, stop) = (path.clone(), url.clone(), stop.clone());
+                        let (path, stop) = (path.clone(), stop.clone());
                         let stage = stage.clone();
-                        let cache = cache.clone();
+                        let handler = handler.clone();
                         stage.fetch_max(1, Ordering::Relaxed);
                         let _ = thread::Builder::new().spawn(move || {
-                            let _ = serve(socket, &path, url, &stop, &stage, &cache);
+                            let _ = handler(socket, &path, &stop, &stage);
                         });
                     }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -100,6 +151,9 @@ fn serve(
     stage: &std::sync::atomic::AtomicU8,
     cache: &Cache,
 ) -> io::Result<()> {
+    // On Windows accepted sockets inherit the nonblocking listener mode.
+    // Each renderer connection has its own worker with bounded blocking I/O.
+    socket.set_nonblocking(false)?;
     socket.set_read_timeout(Some(Duration::from_secs(5)))?;
     socket.set_write_timeout(Some(Duration::from_secs(15)))?;
     let mut lines = BufReader::new((&socket).take(8192)).lines();
@@ -143,7 +197,7 @@ fn serve(
             cache.total
         ));
     }
-    headers.push_str("\r\n");
+    headers.push_str("contentFeatures.dlna.org: DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000\r\nConnection: close\r\n\r\n");
     socket.write_all(headers.as_bytes())?;
     stage.fetch_max(4, Ordering::Relaxed);
     if method == "HEAD" {
@@ -159,17 +213,40 @@ fn serve(
     if cursor > end {
         return Ok(());
     }
-    let (source, _, _) = open_video(url, Some((cursor, end)))?;
+    if let Some(read) = &cache.browser {
+        while cursor <= end && !stop.load(Ordering::Acquire) {
+            let last = end.min(cursor + 524287);
+            let (bytes, total) = read(cursor, last)?;
+            if total != cache.total || bytes.is_empty() || bytes.len() as u64 > last - cursor + 1 {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            socket.write_all(&bytes)?;
+            stage.fetch_max(5, Ordering::Relaxed);
+            cursor += bytes.len() as u64;
+        }
+        return Ok(());
+    }
+    // A provider can cap each range. Continue until the TV's full request is served.
     let mut buf = vec![0; 65536];
     while cursor <= end && !stop.load(Ordering::Acquire) {
-        let size = (end - cursor + 1).min(65536) as usize;
-        let n = source.read(&mut buf[..size])?;
-        if n == 0 {
+        let (source, kind, total) = open_video(url.clone(), Some((cursor, end)))?;
+        if total != cache.total || kind != cache.kind {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let before = cursor;
+        while cursor <= end && !stop.load(Ordering::Acquire) {
+            let size = (end - cursor + 1).min(65536) as usize;
+            let n = source.read(&mut buf[..size])?;
+            if n == 0 {
+                break;
+            }
+            socket.write_all(&buf[..n])?;
+            stage.fetch_max(5, Ordering::Relaxed);
+            cursor += n as u64;
+        }
+        if before == cursor || (cursor <= end && cursor - before < 4096) {
             break;
         }
-        socket.write_all(&buf[..n])?;
-        stage.fetch_max(5, Ordering::Relaxed);
-        cursor += n as u64;
     }
     Ok(())
 }
@@ -178,56 +255,45 @@ struct Cache {
     kind: &'static str,
     total: u64,
     bytes: Vec<u8>,
+    browser: Option<BrowserRead>,
 }
 fn open_video(
     mut url: Url,
     requested: Option<(u64, u64)>,
 ) -> io::Result<(super::Connection, &'static str, u64)> {
-    for _ in 0..5 {
-        let host = url.domain().ok_or(io::ErrorKind::InvalidInput)?;
-        if url.scheme() != "https"
-            || url.port().is_some()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || !host.contains('.')
-            || (host, 443).to_socket_addrs()?.any(|a| match a.ip() {
-                std::net::IpAddr::V4(ip) => {
-                    ip.is_loopback()
-                        || ip.is_private()
-                        || ip.is_link_local()
-                        || ip.is_unspecified()
-                        || ip.is_multicast()
-                        || ip.octets()[0] == 0
-                }
-                std::net::IpAddr::V6(ip) => {
-                    ip.is_loopback()
-                        || ip.is_unique_local()
-                        || ip.is_unicast_link_local()
-                        || ip.to_ipv4().is_some()
-                        || ip.is_unspecified()
-                        || ip.is_multicast()
-                }
-            })
-        {
-            return Err(io::ErrorKind::InvalidData.into());
+    let original = url.origin();
+    let mut open_ended = false;
+    for _ in 0..7 {
+        let (host, port) = media_destination(&url, &original)?;
+        let addresses = (host, port).to_socket_addrs()?.collect::<Vec<_>>();
+        if addresses.is_empty() || addresses.iter().any(|a| !public_address(a.ip())) {
+            return Err(io::ErrorKind::NetworkUnreachable.into());
         }
         let source = open_with_range(
             host,
             &url[url::Position::BeforePath..url::Position::AfterQuery],
             "*/*",
-            443,
+            port,
             true,
-            requested,
+            requested.map(|(start, end)| (start, if open_ended { u64::MAX } else { end })),
             None,
         )?;
         let code = source.status()?;
 
         if matches!(code, 301 | 302 | 303 | 307 | 308) {
-            url = url.join(&source.location()?).map_err(io::Error::other)?;
+            url = secure_location(&url, &source.location()?)?;
             continue;
         }
+        // Some video origins only support the open-ended range used by HTML video.
+        if !open_ended && requested.is_some() && matches!(code, 400 | 416) {
+            open_ended = true;
+            continue;
+        }
+        if matches!(code, 401 | 403 | 410) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         if !matches!(code, 200 | 206) {
-            return Err(io::ErrorKind::InvalidData.into());
+            return Err(io::Error::other(format!("HTTP {code}")));
         }
         let mime = source
             .header(WINHTTP_QUERY_CONTENT_TYPE)?
@@ -236,27 +302,25 @@ fn open_video(
             "video/mp4" | "application/octet-stream" | "binary/octet-stream" => "video/mp4",
             "video/x-matroska" => "video/x-matroska",
             "video/webm" => "video/webm",
-            _ => return Err(io::ErrorKind::InvalidData.into()),
+            _ => return Err(io::ErrorKind::Unsupported.into()),
         };
-        let size = source
-            .header(WINHTTP_QUERY_CONTENT_LENGTH)?
-            .parse::<u64>()
-            .map_err(io::Error::other)?;
-        if let Some((begin, _)) = requested
-            && begin > 0
-            && code != 206
-        {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
         let total = if code == 206 {
-            let content = source.header(WINHTTP_QUERY_CONTENT_RANGE)?;
-            let (span, total) = content.split_once('/').ok_or(io::ErrorKind::InvalidData)?;
-            if !span.starts_with(&format!("bytes {}-", requested.unwrap_or_default().0)) {
+            let bounds = source
+                .header(WINHTTP_QUERY_CONTENT_RANGE)
+                .and_then(|value| range_total(&value, requested.unwrap_or_default().0));
+            if bounds.is_err() && !open_ended {
+                open_ended = true;
+                continue;
+            }
+            bounds?
+        } else {
+            if requested.is_some_and(|(begin, _)| begin > 0) {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            total.parse::<u64>().map_err(io::Error::other)?
-        } else {
-            size
+            source
+                .header(WINHTTP_QUERY_CONTENT_LENGTH)?
+                .parse::<u64>()
+                .map_err(io::Error::other)?
         };
         if total == 0 || total > i64::MAX as u64 {
             return Err(io::ErrorKind::InvalidData.into());
@@ -272,4 +336,138 @@ fn single_media_ranges_only() {
     assert_eq!(range("bytes=20-30"), Some((20, 30)));
     assert_eq!(range("bytes=80-3"), None);
     assert_eq!(range("bytes=0-8,20-30"), None);
+}
+
+// A chunked HTTP 206 response may omit Content-Length.
+fn range_total(header: &str, expected: u64) -> io::Result<u64> {
+    let invalid = io::ErrorKind::InvalidData;
+    let (span, total) = header.trim().split_once('/').ok_or(invalid)?;
+    let total = total.trim().parse::<u64>().map_err(|_| invalid)?;
+    let (unit, bounds) = span.trim().split_once(' ').ok_or(invalid)?;
+    let (start, end) = bounds.trim().split_once('-').ok_or(invalid)?;
+    if !unit.eq_ignore_ascii_case("bytes")
+        || start.parse::<u64>().ok() != Some(expected)
+        || !end.parse::<u64>().is_ok_and(|n| n >= expected && n < total)
+    {
+        return Err(invalid.into());
+    }
+    Ok(total)
+}
+#[test]
+fn partial_response_needs_consistent_bounds_not_content_length() {
+    assert_eq!(range_total("bytes 0-1023/12000000", 0).unwrap(), 12000000);
+    assert!(range_total("bytes 0-1023/12000000", 10).is_err());
+    assert!(range_total("bytes 0-1023/1023", 0).is_err());
+}
+
+fn media_destination<'a>(url: &'a Url, original: &url::Origin) -> io::Result<(&'a str, u16)> {
+    let host = url.host_str().ok_or(io::ErrorKind::InvalidInput)?;
+    let port = url
+        .port_or_known_default()
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    // Permit the alternate HTTPS listener on media CDNs. Other ports remain origin-bound.
+    if url.scheme() != "https" {
+        return Err(io::ErrorKind::ConnectionAborted.into());
+    }
+    if (!matches!(port, 443 | 8443) && (port < 1024 || &url.origin() != original))
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || !host.contains('.')
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || host.ends_with(".invalid")
+    {
+        return Err(io::ErrorKind::AddrNotAvailable.into());
+    }
+    Ok((host, port))
+}
+
+fn public_address(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v) => {
+            let [a, b, c, _] = v.octets();
+            !(v.is_private()
+                || v.is_loopback()
+                || v.is_link_local()
+                || v.is_documentation()
+                || a == 0
+                || a >= 224
+                || matches!(
+                    (a, b, c),
+                    (100, 64..=127, _) | (198, 18..=19, _) | (192, 0, 0) | (192, 88, 99)
+                ))
+        }
+        std::net::IpAddr::V6(v) => {
+            (v.segments()[0] & 0xe000) == 0x2000
+                && v.segments()[0] != 0x2002
+                && !matches!((v.segments()[0], v.segments()[1]), (0x2001, 0 | 0xdb8))
+        }
+    }
+}
+
+#[test]
+fn cast_accepts_original_tls_port_but_not_private_networks_or_port_changes() {
+    let original = Url::parse("https://media.example:8443/movie").unwrap();
+    assert_eq!(
+        media_destination(&original, &original.origin()).unwrap().1,
+        8443
+    );
+    let cdn = Url::parse("https://cdn.example:8443/episode.mp4").unwrap();
+    assert_eq!(media_destination(&cdn, &original.origin()).unwrap().1, 8443);
+    for other in [
+        "http://media.example/movie",
+        "https://other.example:9443/movie",
+        "https://media.example:8888/movie",
+    ] {
+        assert!(media_destination(&Url::parse(other).unwrap(), &original.origin()).is_err());
+    }
+    for ip in [
+        "127.0.0.1",
+        "192.168.10.3",
+        "169.254.169.254",
+        "100.64.1.1",
+        "::1",
+        "fc00::1",
+        "::ffff:127.0.0.1",
+    ] {
+        assert!(!public_address(ip.parse().unwrap()));
+    }
+    assert_eq!(range_total("Bytes  0-499 / 500", 0).unwrap(), 500);
+}
+
+// Upgrade the redirect before making any request. The normal host, port, DNS and
+// TLS checks still run for each hop. Never retry a failed TLS handshake over HTTP.
+pub(crate) fn secure_location(current: &Url, location: &str) -> io::Result<Url> {
+    let mut next = current.join(location).map_err(io::Error::other)?;
+    next.set_fragment(None);
+    if next.scheme() == "http" {
+        next.set_scheme("https")
+            .map_err(|_| io::ErrorKind::ConnectionAborted)?;
+    }
+    if next.scheme() != "https"
+        || next == *current
+        || !next.username().is_empty()
+        || next.password().is_some()
+    {
+        return Err(io::ErrorKind::ConnectionAborted.into());
+    }
+    Ok(next)
+}
+
+#[test]
+fn upgrade_media_redirect_before_request() {
+    let url = Url::parse("https://media.example/start?private=original").unwrap();
+    let next = secure_location(&url, "http://cdn.example:80/v.mp4?sig=a%2Bb#ignore").unwrap();
+    assert_eq!(next.as_str(), "https://cdn.example/v.mp4?sig=a%2Bb");
+    assert_eq!(
+        secure_location(&url, "/movie").unwrap().as_str(),
+        "https://media.example/movie"
+    );
+    for bad in [
+        "http://media.example/start?private=original",
+        "ftp://cdn.example/movie",
+        "http://user:pass@cdn.example/movie",
+    ] {
+        assert!(secure_location(&url, bad).is_err());
+    }
 }

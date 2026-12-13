@@ -178,8 +178,8 @@ function historyKey(entry) {
 
 function rememberPosition(state, force = false) {
   if (!state?.historyKey || state.restoring) return;
-  const position = video.currentTime;
-  const duration = video.duration;
+  const position = state.tvPosition ?? video.currentTime;
+  const duration = state.tvDuration ?? video.duration;
   if (!Number.isFinite(duration) || !Number.isFinite(position)) return;
   const now = Date.now();
   if (!force && now - (state.savedAt ?? 0) < 1500) return;
@@ -460,6 +460,20 @@ function feedback(message, error = false) {
   inputStatus.hidden = !message;
   inputStatus.textContent = message;
   inputStatus.dataset.error = String(error);
+}
+
+const loadingPanel = get("player-loading");
+let loadingOwner, loadingTimer;
+function loading(owner, label) {
+  if (!label && owner !== loadingOwner) return;
+  clearTimeout(loadingTimer);
+  loadingOwner = label ? owner : null;
+  if (!label) {
+    loadingPanel.hidden = true;
+    return;
+  }
+  get("loading-label").textContent = label;
+  if (loadingPanel.hidden) loadingTimer = setTimeout(() => { loadingPanel.hidden = false; }, 220);
 }
 
 function status(message, error = false) {
@@ -933,6 +947,7 @@ function renderList(reset = false) {
 
 function detach() {
   const old = session;
+  loading(old);
   if (tvDialog.open) tvDialog.close();
   cancelTvSearch();
   skipIntro.hidden = true;
@@ -1003,6 +1018,7 @@ function fail(state, message, transient) {
   const maxRetries = state.entry.mode === "live" ? 1 : RETRY_DELAY.length;
   const wait = transient && state.attempt < maxRetries && RETRY_DELAY[state.attempt];
   if (wait) {
+    loading(state, "Reconectando…");
     status(`Reconectando… tentativa ${state.attempt + 1} de ${maxRetries}.`);
     state.retry = setTimeout(() => {
       if (session === state) {
@@ -1011,6 +1027,7 @@ function fail(state, message, transient) {
     }, wait);
     return;
   }
+  loading(state);
   status(message, true);
   if (state.entry.officialPage) {
     const official = get("open-official-media");
@@ -1133,6 +1150,7 @@ function beginPlayback(state) {
     if (session !== state || state.failed || error.name !== "NotAllowedError") return;
     clearStall(state);
     clearTimeout(state.startup);
+    loading(state);
     status("Pressione Play para iniciar.");
   });
 }
@@ -1145,6 +1163,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
   const state = { entry, attempt, position, historyKey: key, restoring: position > 0, fromRoom, hlsFallbackError,
     automaticSources, events: new AbortController() };
   session = state;
+  if (autoplay) loading(state, automaticSources?.index ? "Tentando outra fonte…" : "Carregando vídeo…");
   video.disableRemotePlayback = true;
   if (automaticSources) {
     state.startup = setTimeout(() => fail(state, "A fonte demorou demais para iniciar.", false), ADDON_START_TIMEOUT);
@@ -1206,10 +1225,21 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     refreshCastButton();
   });
   on("playing", () => {
+    loading(state);
     if (state.failed) return;
     clearStall(state);
     clearTimeout(state.startup);
     state.started = true;
+    const episode = state.entry.mediaInfo?.episodeContext;
+    if (episode?.tvKey && !tvDialog.open && !tvRequest) {
+      const key = episode.tvKey;
+      delete episode.tvKey;
+      refreshCastButton();
+      if (!castVideo.hidden) {
+        video.pause();
+        startTvSearch(key);
+      }
+    }
     if (automaticSources) addonStatus.textContent = "";
     status(entry.mode === "live" ? "Ao vivo" : "Sob demanda");
   });
@@ -1224,16 +1254,19 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
   });
   on("waiting", () => {
     if (video.paused || state.failed) return;
+    loading(state, "Carregando vídeo…");
     status("Carregando mais vídeo…");
     if (state.started) armStall(state, 14_000);
   });
   on("pause", () => {
+    if (!state.failed) loading(state);
     rememberPosition(state, true);
     clearStall(state);
     if (!video.ended && state.nextEpisodeTimer) cancelNextEpisode(state);
     if (!state.failed && !video.ended && video.currentTime > 0) status("Pausado");
   });
   on("ended", () => {
+    loading(state);
     rememberPosition(state, true);
     if (entry.mode === "live") fail(state, "O sinal ao vivo terminou ou foi interrompido.", true);
     else {
@@ -2057,6 +2090,8 @@ async function translateInBrowser(text) {
 }
 
 function clearAddonSelection() {
+  loading(addonPlayback);
+  loading(addonStreamRequest);
   addonPlayback?.abort();
   addonPlayback = null;
   addonStreamRequest?.abort();
@@ -2157,11 +2192,7 @@ function showAddonDetails(entry) {
   addonDetailsPanel.hidden = !meta.childElementCount && !description && !descriptionPt;
 }
 
-async function loadAddonStreams(entry, id, selection, inline, position, autoplay = true) {
-  addonStreamRequest?.abort();
-  const request = new AbortController();
-  addonStreamRequest = request;
-  const signal = eitherSignal(selection.signal, request.signal);
+async function resolveEpisodeSources(entry,id,inline,signal) {
   const { manifestUrl, type, streams: ownSpecs } = entry.addon;
   const inlineStreams = Array.isArray(inline) && inline.length ? inline : null;
   const providerUrls = new Map();
@@ -2174,6 +2205,44 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
     const url = makeSource(list.url);
     if (url && isAddonManifest(url)) providerUrls.set(url.href, { url, specs: list.streamSpecs });
   }
+  // Once a playable result exists, allow a short window for higher quality alternatives.
+  const windowEnd = new AbortController();
+  const limit = entry.mode === "vod" ? 28000 : ADDON_PROVIDER_TIMEOUT;
+  let grace;
+  function found(streams) {
+    if (grace == null && addonSources(streams,entry).some(item=>item.media && item.rank!==null))
+      grace = setTimeout(()=>windowEnd.abort(),1500);
+    return streams;
+  }
+  if (inlineStreams) found(inlineStreams.map(stream=>({...stream,manifestUrl})));
+  const results = await Promise.allSettled([...providerUrls.values()].map(async ({ url, specs }) => {
+    const providerSignal = eitherSignal(eitherSignal(signal,windowEnd.signal), AbortSignal.timeout(limit));
+    if (!specs) {
+      const manifest = await loadAddonJson(url, providerSignal);
+      specs = addonResourceSpecs(manifest, "stream");
+      const list = playlists.get(`all ${url.href}`);
+      if (list) list.streamSpecs = specs;
+    }
+    const requestType = addonResourceType(specs, type, id);
+    if (!requestType) return [];
+    const result = await loadAddonJson(addonResource(url, "stream", requestType, id), providerSignal, "stream");
+    return found(Array.isArray(result?.streams) ? result.streams.slice(0, 100).map(stream => ({ ...stream, manifestUrl: url })) : []);
+  }));
+  clearTimeout(grace);
+  signal.throwIfAborted();
+  const streams = [
+    ...(inlineStreams?.slice(0, 100).map(stream => ({ ...stream, manifestUrl })) ?? []),
+    ...results.flatMap(result => result.status === "fulfilled" ? result.value : []),
+  ];
+  return {streams,results,providerUrls};
+}
+
+async function loadAddonStreams(entry, id, selection, inline, position, autoplay = true) {
+  addonStreamRequest?.abort();
+  const request = new AbortController();
+  addonStreamRequest = request;
+  loading(request, "Buscando fontes…");
+  const signal = eitherSignal(selection.signal, request.signal);
   addonChoices.replaceChildren();
   sourceOptions.open = true;
   const official = entry.mode === "live" && /^espn(?:$|[\s\d(])/iu.test(entry.title)
@@ -2182,24 +2251,8 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
   if (official) addonChoices.append(official);
   addonStatus.textContent = "Buscando fontes de vídeo…";
   try {
-    const results = await Promise.allSettled([...providerUrls.values()].map(async ({ url, specs }) => {
-      const providerSignal = eitherSignal(signal, AbortSignal.timeout(ADDON_PROVIDER_TIMEOUT));
-      if (!specs) {
-        const manifest = await loadAddonJson(url, providerSignal);
-        specs = addonResourceSpecs(manifest, "stream");
-        const list = playlists.get(`all ${url.href}`);
-        if (list) list.streamSpecs = specs;
-      }
-      const requestType = addonResourceType(specs, type, id);
-      if (!requestType) return [];
-      const result = await loadAddonJson(addonResource(url, "stream", requestType, id), providerSignal, "stream");
-      return Array.isArray(result?.streams) ? result.streams.slice(0, 100).map(stream => ({ ...stream, manifestUrl: url })) : [];
-    }));
+    const {streams,results,providerUrls} = await resolveEpisodeSources(entry,id,inline,signal);
     if (signal.aborted) return;
-    const streams = [
-      ...(inlineStreams?.slice(0, 100).map(stream => ({ ...stream, manifestUrl })) ?? []),
-      ...results.flatMap(result => result.status === "fulfilled" ? result.value : []),
-    ];
     const supplied = addonSources(streams, entry);
     addonDiagnostic("fontes consultadas", { providers: providerUrls.size,
       failedProviders: results.filter(result => result.status === "rejected").length,
@@ -2215,10 +2268,23 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
           ? error.message
           : supplied.some(isSupport) ? "O catálogo enviou a ficha e um link de apoio. A fonte de vídeo está indisponível."
           : "Os complementos instalados não enviaram uma fonte de vídeo para este título.";
+      const failed = results.findIndex(result => result.status==="rejected" && result.reason?.name!=="AbortError");
+      if (failed >= 0) {
+        const cause = results[failed].reason;
+        const provider = [...providerUrls.values()][failed];
+        const name = addonText(playlists.get("all "+provider.url.href)?.title,60) || "o complemento";
+        if (cause?.name==="TimeoutError" || cause instanceof TypeError)
+          addonStatus.textContent = "Não foi possível obter o vídeo de "+name+". A conexão demorou ou falhou. Tente novamente em instantes.";
+        const retry = makeButton("Tentar novamente");
+        retry.addEventListener("click",()=>{
+          if (!signal.aborted) void loadAddonStreams(entry,id,selection,inline,position,autoplay);
+        });
+        addonChoices.append(retry);
+      }
       if (entry.mode === "vod") {
-        const pending = [...playlists.values()].find(list => list.configurationRequired && list.url === manifestUrl.href);
+        const pending = [...playlists.values()].find(list => list.configurationRequired && list.url === entry.addon.manifestUrl.href);
         const setup = addonSetupUrl(pending);
-        if (setup) {
+        if (setup && failed < 0) {
           addonStatus.textContent = `Os complementos ativos não enviaram vídeo. Conclua a configuração de ${pending.title} para consultar outras fontes.`;
           addonChoices.append(makeExternalSource(`Configurar ${pending.title}`, setup.href));
           const enterLink = makeButton("Adicionar link configurado");
@@ -2262,6 +2328,8 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
   } catch (error) {
     if (!signal.aborted) addonStatus.textContent = error.name === "TimeoutError"
       ? "A fonte demorou demais para responder." : "Não foi possível consultar as fontes deste item.";
+  } finally {
+    loading(request);
   }
 }
 
@@ -2402,20 +2470,24 @@ function renderEpisodes(entry, episodes, preferredId, request) {
     select.value = String(index);
   };
   season.addEventListener("change", () => syncSelect(seasons.get(season.value === "unknown" ? null : Number(season.value))[0]));
-  const play = (index, position) => {
+  const describe = (index,tvKey) => {
+    const episode = episodes[index];
+    const title = episode.season === null ? label(index) : `T${episode.season} · ${label(index)}`;
+    const episodeContext = series ? { episode, episodes, index, choose:play, describe, syncSelect, tvKey, historyKey: episodeKeys[index],
+      resume: { title: entry.title, id: entry.addon.id, episodeId: episode.id,
+        origin: entry.addon.manifestUrl.origin, providerId: playlists.get("all " + entry.addon.manifestUrl.href)?.providerId },
+      advance: index + 1 < episodes.length ? key => play(index + 1, 0, key) : null,
+      nextLabel: index + 1 < episodes.length ? label(index + 1) : "" } : null;
+    return { ...entry, title: `${entry.title} · ${title}`, episodeContext };
+  };
+  const play = (index, position, tvKey) => {
     if (request.signal.aborted || !episodes[index]) return;
     syncSelect(index);
     episodeMenu.open = false;
     cancelNextEpisode(session, true);
     if (session) detach();
     const episode = episodes[index];
-    const title = episode.season === null ? label(index) : `T${episode.season} · ${label(index)}`;
-    const episodeContext = series ? { episode, historyKey: episodeKeys[index],
-      resume: { title: entry.title, id: entry.addon.id, episodeId: episode.id,
-        origin: entry.addon.manifestUrl.origin, providerId: playlists.get("all " + entry.addon.manifestUrl.href)?.providerId },
-      advance: index + 1 < episodes.length ? () => play(index + 1, 0) : null,
-      nextLabel: index + 1 < episodes.length ? label(index + 1) : "" } : null;
-    const mediaInfo = { ...entry, title: `${entry.title} · ${title}`, episodeContext };
+    const mediaInfo = describe(index,tvKey);
     playingTitle.textContent = mediaInfo.title;
     artworkStage.hidden = false;
     video.hidden = true;
@@ -2426,7 +2498,11 @@ function renderEpisodes(entry, episodes, preferredId, request) {
     refreshEpisodeButtons();
     return loadAddonStreams(mediaInfo, episode.id, request, episode.streams, position);
   };
-  confirm.addEventListener("click", () => void play(Number(select.value)));
+  confirm.addEventListener("click", () => {
+    if (tvRequest?.playing && tvSeries(tvRequest)?.episodes === episodes)
+      return void changeTvEpisode(tvRequest,Number(select.value));
+    void play(Number(select.value));
+  });
   if (series && (seasons.size > 1 || !seasons.has(null))) addonEpisodes.append(season);
   addonEpisodes.append(select, confirm);
   syncSelect(first);
@@ -2455,7 +2531,7 @@ function updateEpisodePrompts(state) {
   const remaining = video.duration - video.currentTime;
   const credits = state.entry.markers?.credits ?? context.episode.credits;
   const marked = credits > 0 && credits < video.duration;
-  const nearEnd = marked ? video.currentTime >= credits : remaining <= Math.min(90, video.duration * .05);
+  const nearEnd = marked ? video.currentTime >= credits : remaining <= NEXT_EPISODE_DELAY / 1000;
   skipIntro.hidden = nearEnd || introTarget(state) === null;
   if (!nearEnd && !video.ended) {
     if (!nextEpisodePrompt.hidden) cancelNextEpisode(state);
@@ -2481,6 +2557,7 @@ function refreshEpisodeButtons() {
   if (episodeMenu.hidden) episodeMenu.open = false;
   restartEpisode.hidden = !context;
   restartEpisode.disabled = !session?.metadataLoaded || Boolean(session?.failed);
+  get("previous-episode").hidden = !(context?.index > 0);
   nextEpisode.hidden = !context?.advance;
 }
 
@@ -2499,8 +2576,9 @@ function scheduleNextEpisode(state, waitForEnd = false) {
   if (session !== state || state.fromRoom || !get("shared-controls").hidden || state.failed || !context?.advance
       || !autoplayNextSetting.checked || context.cancelled || state.nextEpisodeTimer) return;
   const end = performance.now() + NEXT_EPISODE_DELAY;
+  const mediaEnd = video.ended ? null : video.currentTime + NEXT_EPISODE_DELAY/1000;
   const remainingTime = () => waitForEnd ? video.ended ? 0 : Math.max(1, Math.ceil(video.duration - video.currentTime))
-    : Math.ceil((end - performance.now()) / 1000);
+    : mediaEnd === null ? Math.ceil((end - performance.now()) / 1000) : video.ended ? 0 : Math.ceil(mediaEnd - video.currentTime);
   state.nextEpisodeWaitsForEnd = waitForEnd;
   get("next-episode-title").textContent = context.nextLabel;
   nextEpisodeTime.textContent = String(remainingTime());
@@ -2522,6 +2600,7 @@ function scheduleNextEpisode(state, waitForEnd = false) {
 
 restartEpisode.addEventListener("click", () => {
   const state = session;
+  if (tvRequest?.playing) return void changeTvEpisode(tvRequest,tvSeries(tvRequest)?.index);
   if (!state?.entry.mediaInfo?.episodeContext || !get("shared-controls").hidden || state.failed || !state.metadataLoaded) return;
   cancelNextEpisode(state);
   state.entry.mediaInfo.episodeContext.cancelled = false;
@@ -2530,8 +2609,15 @@ restartEpisode.addEventListener("click", () => {
   beginPlayback(state);
 });
 function advanceEpisode() {
+  if (tvRequest?.playing) return void changeTvEpisode(tvRequest,tvSeries(tvRequest)?.index+1);
   if (get("shared-controls").hidden) session?.entry.mediaInfo?.episodeContext?.advance?.();
 }
+get("previous-episode").addEventListener("click", () => {
+  const context = session?.entry.mediaInfo?.episodeContext;
+  if (!get("shared-controls").hidden || !(context?.index > 0)) return;
+  if (tvRequest?.playing) return void changeTvEpisode(tvRequest,context.index-1);
+  context.choose(context.index-1,0);
+});
 nextEpisode.addEventListener("click", advanceEpisode);
 get("next-episode-now").addEventListener("click", advanceEpisode);
 get("cancel-next-episode").addEventListener("click", () => {
@@ -2545,6 +2631,7 @@ autoplayNextSetting.addEventListener("change", () => {
 
 async function openAddonEntry(entry) {
   const request = showAddonSources(entry);
+  loading(request, "Preparando vídeo…");
   const { type, id, defaultVideoId, videos } = entry.addon;
   const isChannel = ["tv", "channel"].includes(type);
   addonStatus.textContent = type === "series" ? "Carregando episódios…" : "Buscando fontes de vídeo…";
@@ -2587,6 +2674,8 @@ async function openAddonEntry(entry) {
   } catch {
     if (!request.signal.aborted) addonStatus.textContent = type === "series"
       ? "Não foi possível consultar os episódios." : "Não foi possível consultar as fontes deste item.";
+  } finally {
+    loading(request);
   }
 }
 
@@ -3060,22 +3149,25 @@ function seekRange() {
 }
 
 function refreshSeek() {
-  const range = seekRange();
+  const remote=tvRequest?.playing && tvRequest.duration>0;
+  const current=remote ? tvRequest.seconds : video.currentTime;
+  const range = remote ? [0,tvRequest.duration] : seekRange();
   const shared = !get("shared-controls").hidden;
   const live = session?.entry.mode === "live";
-  skipBack.disabled = !range || shared && live || video.currentTime <= range[0] + .15;
-  skipForward.disabled = !range || shared && live || video.currentTime >= range[1] - .15;
+  skipBack.disabled = !range || shared && live || current <= range[0] + .15;
+  skipForward.disabled = !range || shared && live || current >= range[1] - .15;
   timeline.hidden = !range || live;
-  seekPosition.disabled = shared;
+  seekPosition.disabled = shared || remote;
   if (range && !live) {
     seekPosition.min = String(range[0]);
     seekPosition.max = String(range[1]);
-    seekPosition.value = String(video.currentTime);
-    get("current-time").textContent = formatTime(video.currentTime);
+    seekPosition.value = String(current);
+    get("current-time").textContent = formatTime(current);
     get("total-time").textContent = formatTime(range[1]);
   }
 }
 function skipBy(delta) {
+  if (tvRequest?.playing) return void controlTv(tvRequest,delta<0?"back":"forward");
   if (!get("shared-controls").hidden) {
     const control = get(delta < 0 ? "room-back" : "room-forward");
     if (session?.entry.mode !== "live") control.click();
@@ -3085,6 +3177,7 @@ function skipBy(delta) {
   if (range) video.currentTime = Math.max(range[0], Math.min(range[1], video.currentTime + delta));
 }
 function togglePlayback() {
+  if (tvRequest?.playing) return void controlTv(tvRequest,tvRequest.paused?"resume":"pause");
   if (!session || session.failed || session.retry) return;
   if (!get("shared-controls").hidden) {
     get(video.paused ? "room-play" : "room-pause").click();
@@ -3099,7 +3192,7 @@ function refreshCastButton() {
   castVideo.hidden = !session || session.failed || !video.videoWidth;
   castVideo.disabled = connecting;
   castVideo.setAttribute("aria-pressed", String(connected));
-  iconLabel(castVideo, tvRequest?.playing ? "Encerrar envio à TV" : connected ? "Gerenciar transmissão do vídeo" : connecting ? "Conectando vídeo…" : "Transmitir vídeo");
+  iconLabel(castVideo, tvRequest?.playing ? "Controlar reprodução na TV" : connected ? "Gerenciar transmissão do vídeo" : connecting ? "Conectando vídeo…" : "Transmitir vídeo");
 }
 
 function watchCastAvailability(state) {
@@ -3124,15 +3217,418 @@ const tvDevices = get("tv-devices");
 const tvSystem = get("tv-system");
 
 function cancelTvSearch() {
+  if (tvRequest?.playing && tvRequest.state === session && session.tvPosition != null) {
+    rememberPosition(session,true);
+    if (Number.isFinite(video.duration)) video.currentTime = Math.min(video.duration,session.tvPosition);
+    delete session.tvPosition;
+    delete session.tvDuration;
+  }
+  tvRequest?.controller?.abort();
   if (tvRequest) transportBridge()?.postMessage({ brisaTransport: "cancelcast", id: tvRequest.id });
   tvRequest = null;
+  refreshSeek();
 }
-tvDialog.addEventListener("close", () => { if (!tvRequest?.playing && !tvDialog.open) cancelTvSearch(); });
+tvDialog.addEventListener("close", () => {
+  if (!tvRequest || tvDialog.open || tvRequest.playing) return;
+  if (!tvRequest.readyUntil || tvRequest.sending) cancelTvSearch();
+});
 get("tv-close").addEventListener("click", () => tvDialog.close());
+
+// Ask only for bytes of the active video. The TV supplies neither URLs nor headers.
+async function readTvBytes(request, job) {
+  const {begin, end} = job;
+  const url = makeSource(request.state.entry.url);
+  if (!url || !Number.isSafeInteger(begin) || !Number.isSafeInteger(end) ||
+      begin < 0 || end < begin || end - begin >= 524288) throw Error();
+  const signal = request.controller.signal;
+  const options = {credentials:"omit", referrerPolicy:"no-referrer",signal};
+  request.readFailure = "O player também não conseguiu ler o vídeo.";
+  // Reuse a full-file response when the server ignores Range. Keep at most one
+  // unfinished network chunk, and never present an arbitrary offset as a match.
+  let stream = request.sequential;
+  if (stream && stream.next !== begin) {
+    if (begin !== 0) throw Error();
+    void stream.reader.cancel().catch(()=>{});
+    request.sequential = stream = null;
+  }
+  let reader = stream?.reader;
+  let keep = false;
+  try {
+    let total = request.mediaSize;
+    let size = end - begin + 1;
+    if (!stream) {
+      const response = await fetch(url.href, {...options,headers:{Range:`bytes=${begin}-${end}`}});
+      reader = response.body?.getReader();
+      if (!reader || !makeSource(response.url) || ![200,206].includes(response.status)) throw Error();
+      const header = response.headers.get("content-range");
+      const length = Number(response.headers.get("content-length"));
+      request.readFailure = "O player não conseguiu confirmar o tamanho do vídeo.";
+      if (response.status === 200) {
+        if (begin !== 0) throw Error();
+        total = length;
+        stream = {reader,next:0};
+      } else if (header !== null) {
+        const range = /^bytes\s+(\d+)-(\d+)\s*\/\s*(\d+)$/i.exec(header.trim());
+        if (!range || Number(range[1]) !== begin || Number(range[2]) > end || Number(range[2]) >= Number(range[3])) throw Error();
+        total = Number(range[3]);
+        size = Number(range[2])-begin+1;
+      } else {
+        // A 206 Content-Length describes the chunk, not the file.
+        if (!total) {
+          const head = await fetch(url.href, {...options,method:"HEAD"});
+          if (head.status !== 200 || !makeSource(head.url) || head.url !== response.url) throw Error();
+          total = Number(head.headers.get("content-length"));
+        }
+        if (length > 0) size = Math.min(size,length);
+      }
+    }
+    if (!Number.isSafeInteger(total) || total <= begin || (request.mediaSize && total !== request.mediaSize)) throw Error();
+    request.mediaSize = total;
+    request.readFailure = "O trecho recebido pelo player não corresponde ao vídeo solicitado.";
+    size = Math.min(size,total-begin);
+    if (size <= 0) throw Error();
+    const buf = new Uint8Array(size);
+    let offset = 0;
+    while (offset < size) {
+      const {value,done} = stream?.tail ? {value:stream.tail} : await reader.read();
+      if (done || !value.length || (!stream && value.length > size-offset)) throw Error();
+      const count = Math.min(value.length,size-offset);
+      buf.set(value.subarray(0,count),offset);
+      if (stream) stream.tail = count < value.length ? value.subarray(count) : null;
+      offset += count;
+    }
+    if (stream && begin+size < total) {
+      stream.next = begin+size;
+      request.sequential = stream;
+      keep = true;
+    }
+    let raw = "";
+    if (!buf.toBase64) for (let i=0;i<size;i+=8192) raw += String.fromCharCode(...buf.subarray(i,i+8192));
+    request.readFailure = "O player recebeu os dados, mas não conseguiu preparar o formato para a TV.";
+    return {tvBytes:buf.toBase64 ? buf.toBase64() : btoa(raw),total};
+  } finally {
+    if (!keep) {
+      request.sequential = null;
+      void reader?.cancel().catch(()=>{});
+    }
+  }
+}
+
+async function serveTvReads(request) {
+  const signal = request.controller.signal;
+  let usingBrowser = false;
+  while (!signal.aborted && tvRequest === request) {
+    try {
+      const job = await (await fetch("/player-tv-read?id="+request.id,{cache:"no-store",signal})).json();
+      if (job) {
+        usingBrowser = true;
+        const timeout = setTimeout(()=>request.controller.abort(),12000);
+        const reply = await readTvBytes(request,job).catch(()=>({tvBytes:"",total:0}));
+        clearTimeout(timeout);
+        if (!signal.aborted) transportBridge().postMessage({...reply,id:request.id,ticket:job.ticket});
+        continue;
+      }
+      if (request.playing && !usingBrowser) return;
+    } catch { if (signal.aborted) return; }
+    await new Promise(resolve=>setTimeout(resolve,usingBrowser ? 35 : 200));
+  }
+}
+
+function tvSeries(request) {
+  return get("shared-controls").hidden && request.state.entry.mediaInfo?.episodeContext;
+}
+
+function tvCountdown(request, position) {
+  const context = tvSeries(request);
+  if (!context?.advance || context.cancelled || !autoplayNextSetting.checked || position.error) return null;
+  const {seconds,duration} = request;
+  if (!(duration > 0) || !Number.isFinite(seconds)) return null;
+  const credits = request.state.entry.markers?.credits ?? context.episode.credits;
+  const marked = credits > 0 && credits < duration;
+  if (position.ended || (position.stopped && duration - seconds <= 2)) return 0;
+  if (position.stopped || (position.moving === false && !position.paused)) return null;
+  const delay = NEXT_EPISODE_DELAY / 1000;
+  const start = marked ? credits : duration - delay;
+  if (seconds < start) return null;
+  // Only media time counts. Pausing or buffering must never finish the countdown.
+  return Math.max(marked ? 0 : 1, Math.ceil(Math.min(duration, start + delay) - seconds));
+}
+
+async function changeTvEpisode(request, index) {
+  const context = tvSeries(request);
+  if (!context || !context.episodes[index] || request !== tvRequest || request.switching || request.advancing) return;
+  if (request.queued && index===context.index+1 && !request.finished) {
+    request.advancing=true;
+    const track=request.track;
+    await controlTv(request,"next");
+    // Some renderers report success before the URI changes. Do not send Next twice.
+    for (let i=0;i<16 && tvRequest===request && request.track===track;i++)
+      await new Promise(resolve=>setTimeout(resolve,300));
+    request.advancing=false;
+    if (request!==tvRequest || request.track!==track) return;
+  }
+  request.switching = true;
+  const target = {key:request.key};
+  if (request.finished) {
+    tvDialog.close();
+    cancelTvSearch();
+  } else if (!await controlTv(request,"stop")) {
+    request.switching = false;
+    return;
+  }
+  if (session === request.state) context.choose(index, 0, target);
+}
+
+function tvEpisodePicker(request, context) {
+  const seasons = document.createElement("select"), items = document.createElement("select");
+  seasons.setAttribute("aria-label","Temporada na TV");
+  items.setAttribute("aria-label","Episódio na TV");
+  const groups = new Map();
+  context.episodes.forEach(({season,number,name}, index) => {
+    const key = String(season);
+    if (!groups.has(key)) {
+      groups.set(key,[]);
+      seasons.append(option(key,season ? "Temporada "+season : "Especiais"));
+    }
+    groups.get(key).push(option(String(index),"Episódio "+(number ?? index+1)+(name ? " · "+name : "")));
+  });
+  const sync = () => items.replaceChildren(...groups.get(seasons.value));
+  seasons.value = String(context.episode.season);
+  seasons.onchange = sync;
+  sync();
+  items.value = String(context.index);
+  const apply = makeButton("Assistir na TV");
+  apply.onclick = () => changeTvEpisode(request,Number(items.value));
+  tvDevices.append(seasons,items,apply);
+}
+
+function shouldQueue(request) {
+  const context = tvSeries(request);
+  return !!context?.advance && !context.cancelled && autoplayNextSetting.checked &&
+    !request.state.entry.hls && !request.switching;
+}
+
+async function prepareTvNext(request) {
+  const context = tvSeries(request);
+  const next = context.describe(context.index+1);
+  const episode = next.episodeContext.episode;
+  const {streams} = await resolveEpisodeSources(next,episode.id,episode.streams,request.controller.signal);
+  const choice = addonSources(streams,next)
+    .filter(({media,rank})=>media && rank!==null && !media.hls && !media.dash && media.url.startsWith("https://"))
+    .sort((a,b)=>b.rank-a.rank)[0];
+  if (!choice || request!==tvRequest || context!==tvSeries(request) || !shouldQueue(request)) return;
+  const track = ++request.lastTrack;
+  request.tracks.set(track,choice.media);
+  await controlTv(request,"queue",{track,token:tvSecret(),url:choice.media.url});
+}
+
+function adoptTvTrack(request,track) {
+  const entry=request.tracks.get(track);
+  if (!entry || request.switching) return;
+  const wasOpen=tvDialog.open;
+  // Rebind the paused desktop player while keeping the TV's native relay alive.
+  tvRequest=null;
+  start(entry,0,0,false);
+  tvRequest=request;
+  request.track=track;
+  request.transitionAt=performance.now();
+  request.resumeSent=false;
+  request.stopCount=0;
+  request.shortcut=null;
+  request.hasPlayed=false;
+  request.state=session;
+  request.duration=0;
+  request.seconds=0;
+  request.prepared=false;
+  request.finished=false;
+  request.notice=null;
+  const context=entry.mediaInfo.episodeContext;
+  context.syncSelect(context.index);
+  addonChoices.replaceChildren();
+  refreshCastButton();
+  if (wasOpen) showTvControls(request);
+}
+
+// DLNA reports positions and transport state, not the Samsung key codes.
+// Only an actual seek within the remote pause window changes episodes.
+function tvRemoteStep(request, position, now) {
+  const context = tvSeries(request);
+  if (!context || position.stopped || request.switching || request.advancing ||
+      request.transitionAt != null || request.localPause || now < request.ignoreSeekUntil) {
+    request.shortcut=null;
+    return 0;
+  }
+  if (position.paused && !request.paused && request.hasPlayed) {
+    request.shortcut={from:request.seconds, until:now+5000};
+  }
+  const shortcut=request.shortcut;
+  if (!shortcut) return 0;
+  if (now>shortcut.until || (!position.paused && position.moving)) request.shortcut=null;
+  if (now>shortcut.until || !Number.isFinite(position.seconds)) return 0;
+  const delta=position.seconds-shortcut.from;
+  if (Math.abs(delta)<4) return 0;
+  request.shortcut=null;
+  const step=Math.sign(delta);
+  return context.episodes[context.index+step] ? step : 0;
+}
+
+function updateTvTime(request, position) {
+  if (!position || position.error) {
+    if (position?.error) tvMessage.textContent = "A TV não conseguiu reproduzir essa fonte. Tente outra fonte.";
+    return;
+  }
+  if (Number.isInteger(position.track) && position.track!==request.track && request.tracks)
+    adoptTvTrack(request,position.track);
+  const step=tvRemoteStep(request,position,performance.now());
+  if (step) {
+    void changeTvEpisode(request,tvSeries(request).index+step);
+    return;
+  }
+  if (position.moving) {
+    request.localPause=false;
+    request.hasPlayed=true;
+  }
+  request.queued=position.queued;
+  request.paused = position.paused;
+  if (position.duration > 0) request.duration = position.duration;
+  if (!position.stopped && Number.isFinite(position.seconds)) request.seconds = position.seconds;
+  // Samsung can publish the new URI before its duration and playback state.
+  if (request.transitionAt!=null) {
+    if (position.moving && request.seconds>0 || position.paused) request.transitionAt=null;
+    else if (performance.now()-request.transitionAt<12000) {
+      if (position.stopped && !request.resumeSent && performance.now()-request.transitionAt>2000) {
+        request.resumeSent=true;
+        void controlTv(request,"resume");
+      }
+      return;
+    } else request.transitionAt=null;
+  }
+  request.stopCount=position.stopped ? (request.stopCount || 0)+1 : 0;
+  if (position.stopped && request.stopCount<3) return;
+  request.finished = !!(position.ended || position.stopped);
+  request.state.tvPosition = request.seconds;
+  request.state.tvDuration = request.duration;
+  rememberPosition(request.state);
+  const countdown = tvCountdown(request,position);
+  request.countdown = countdown;
+  refreshSeek();
+  if (request.toggle) request.toggle.textContent = request.paused ? "Retomar" : "Pausar";
+  if (request.notice) {
+    request.notice.hidden = countdown === null;
+    request.notice.textContent = "Continuar assistindo · cancelar próximo ("+countdown+" s)";
+  }
+  if (countdown !== null) {
+    status("Próximo episódio em "+countdown+" s. Abra os controles da TV para cancelar.");
+    if (!countdown && (!request.paused || request.finished))
+      void changeTvEpisode(request,tvSeries(request).index+1);
+  }
+}
+
+function cancelFailedMonitor(request) {
+  if (tvRequest!==request) return;
+  cancelTvSearch();
+  refreshCastButton();
+  status("O Brisa perdeu a conexão com a TV.",true);
+}
+
+async function monitorTv(request) {
+  while (tvRequest === request) {
+    if (request.switching) { await new Promise(resolve=>setTimeout(resolve,250)); continue; }
+    if (request.tracks && request.transitionAt==null && !request.finished && !request.busy) {
+      if (!request.prepared && shouldQueue(request)) {
+        request.prepared=true;
+        void prepareTvNext(request).catch(()=>{ /* The ordinary end-of-video path remains available. */ });
+      } else if (request.prepared && !shouldQueue(request)) {
+        request.prepared=false;
+        await controlTv(request,"unqueue");
+      }
+    }
+    if (!request.busy && !request.finished) {
+      const reply = await controlTv(request,"position");
+      if (request === tvRequest && typeof reply === "object") updateTvTime(request,reply);
+    }
+    await new Promise(resolve=>setTimeout(resolve,tvSeries(request) ? 350 : 900));
+  }
+}
+
+async function exchangeTv(request,message) {
+  transportBridge().postMessage(message);
+  for (let i=0;i<50 && tvRequest===request;i++) {
+    await new Promise(resolve=>setTimeout(resolve,150));
+    if (tvRequest!==request) return;
+    const reply=await (await fetch("/player-tv?id="+request.id,{cache:"no-store"})).json();
+    if (reply!==null) return reply;
+  }
+  return false;
+}
+async function controlTv(request,action,queue) {
+  if (tvRequest !== request) return false;
+  if (request.busy) {
+    if (action === "position") return;
+    await request.busy.catch(()=>{});
+    return controlTv(request,action,queue);
+  }
+  try {
+    if (queue && !shouldQueue(request)) return false;
+    if (["pause","resume","forward","back"].includes(action)) {
+      request.shortcut=null;
+      request.ignoreSeekUntil=performance.now()+2000;
+    }
+    request.busy = exchangeTv(request,queue ? {brisaTransport:"tvqueue",id:request.id,...queue} :
+      {brisaTransport:"tvcontrol",id:request.id,action});
+    const reply = await request.busy;
+    if (tvRequest !== request) return false;
+    if (reply==="changed" || reply===false || action==="stop" && reply==="ok") {
+      tvDialog.close();
+      cancelTvSearch();
+      refreshCastButton();
+      status(reply==="ok" ? "Transmissão encerrada." : "Envio encerrado no computador. Confira a TV.");
+      return reply==="ok";
+    }
+    if (action==="position" || queue || action==="unqueue") return reply;
+    if (reply==="ok") {
+      if (action==="pause" || action==="resume") request.localPause=request.paused=action==="pause";
+      if (request.toggle) request.toggle.textContent=request.paused?"Retomar":"Pausar";
+      return true;
+    }
+  } catch {} finally { request.busy=null; }
+  if (tvRequest===request) {
+    const message="A TV não confirmou o comando. Tente usar o controle remoto.";
+    tvMessage.textContent=message;
+    status(message,true);
+  }
+  return false;
+}
+
+function showTvControls(request) {
+  tvMessage.textContent = "Reproduzindo em " + request.name;
+  tvDevices.replaceChildren();
+  const add=(label,fn)=>{const button=makeButton(label);button.addEventListener("click",fn);tvDevices.append(button);return button;};
+  request.toggle=add(request.paused?"Retomar":"Pausar",()=>controlTv(request,request.paused?"resume":"pause"));
+  if (session.entry.mode==="vod") {
+    add("Voltar 10 s",()=>controlTv(request,"back"));
+    add("Avançar 10 s",()=>controlTv(request,"forward"));
+    const context=tvSeries(request);
+    if (context && request.key) {
+      const hint=document.createElement("small");
+      hint.textContent="No controle da TV, pause e mova a barra em até 5 segundos. Esquerda volta um episódio e direita passa ao próximo.";
+      tvDevices.append(hint);
+      tvEpisodePicker(request,context);
+      if (context.index>0) add("Episódio anterior",()=>changeTvEpisode(request,context.index-1));
+      if (context.advance) {
+        add("Próximo episódio",()=>changeTvEpisode(request,context.index+1));
+        request.notice=add("Cancelar próximo",()=>{context.cancelled=true;request.notice.hidden=true;});
+        request.notice.hidden=true;
+      }
+    }
+  }
+  add("Encerrar transmissão",()=>controlTv(request,"stop"));
+  if (!tvDialog.open) tvDialog.showModal();
+}
 
 async function pollTv(request, sending = false) {
   const active = () => tvDialog.open && tvRequest === request && session === request.state;
-  const deadline = performance.now() + 30000;
+  const deadline = performance.now() + (sending ? 50000 : 30000);
   try {
     while (active() && performance.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 350));
@@ -3141,11 +3637,17 @@ async function pollTv(request, sending = false) {
       if (!active()) return;
       if (result === null) continue;
       if (result === "playing" && sending) {
+        request.seconds=request.offset;
+        request.duration=video.duration;
+        cancelNextEpisode(session);
         request.playing = true;
+        request.track=request.lastTrack=0;
+        request.tracks=new Map([[0,session.entry]]);
         video.pause();
+        void monitorTv(request).catch(()=>cancelFailedMonitor(request));
         tvDialog.close();
         refreshCastButton();
-        status("Reproduzindo na TV. Use o controle remoto para pausar ou parar.");
+        status("Reproduzindo na TV. Abra o botão de transmissão para controlar o vídeo.");
         return;
       }
       if (sending && Number.isInteger(result?.stage)) {
@@ -3155,29 +3657,62 @@ async function pollTv(request, sending = false) {
           "O computador não conseguiu acessar a fonte para transmissão.",
           "A fonte não oferece vídeo direto compatível. Tente outra fonte.",
           "A TV recebeu os dados do arquivo, mas não iniciou o vídeo.",
-          "A TV recebeu o vídeo, mas não confirmou a reprodução. Verifique o formato."
+          "A TV recebeu o vídeo, mas não confirmou a reprodução. Verifique o formato.",
+          "O Windows não informou o endereço da TV ou a seleção expirou. Abra o seletor novamente.",
+          "A TV não iniciou esta transmissão HLS. Tente uma fonte MP4.",
+          "O Brisa não conseguiu preparar o vídeo no computador. Tente outra fonte ou recarregue o episódio.",
+          "O provedor recusou o acesso ao vídeo. Reabra o episódio para obter um novo link.",
+          "A fonte não retornou um arquivo de vídeo compatível com a TV. Selecione outra fonte.",
+          "O servidor retornou uma posição ou um tamanho de vídeo inválido. Tente outra fonte.",
+          "O destino da mídia não passou na verificação de rede. Escolha uma fonte HTTPS pública.",
+          "O servidor não aceitou o pedido do vídeo para a TV. Atualize a fonte do episódio.",
+          "O endereço do servidor de vídeo não é público. A transmissão foi bloqueada.",
+          "A fonte retornou um redirecionamento inválido ou repetido."
         ][result.stage];
+        request.controller?.abort();
+        if (request.readFailure && result.stage >= 8) tvMessage.textContent += " " + request.readFailure;
+        if (Number.isInteger(result.http)) tvMessage.textContent += ` (HTTP ${result.http})`;
         return;
       }
       if (!Array.isArray(result) || sending) break;
+      if (result.length) {
+        request.readyUntil = performance.now() + 70000;
+        setTimeout(() => {
+          if (tvRequest !== request || request.sending) return;
+          cancelTvSearch();
+          tvDevices.replaceChildren();
+          tvMessage.textContent = "A busca expirou. Feche e abra o seletor para atualizar as TVs.";
+        }, 70000);
+      }
       tvMessage.textContent = result.length ? "Selecione a TV para enviar o vídeo." : "Nenhuma TV DLNA encontrada. Ligue a TV e confira a rede local.";
-      result.forEach((name, index) => {
+      result.forEach((device, index) => {
+        const name = typeof device === "string" ? device : device.name;
         const button = makeButton(name.slice(0, 100) || "TV " + (index + 1));
         button.addEventListener("click", () => {
           if (!active()) return;
+          request.offset=session.entry.mode==="vod" ? Math.floor(video.currentTime) : 0;
+          request.sending = true;
+          request.key = device.key;
+          request.name = button.textContent;
+          if (!session.entry.hls) void serveTvReads(request);
           tvDevices.replaceChildren();
           tvMessage.textContent = "Aguardando a TV. Se ela pedir permissão, confirme no controle remoto.";
           const entry = session.entry;
-          const token = Array.from(crypto.getRandomValues(new Uint8Array(24)), n => n.toString(16).padStart(2,"0")).join("");
+          const token = tvSecret();
           transportBridge().postMessage({brisaTransport:"cast", token, id:request.id, index, url:entry.url,
-            seconds:entry.mode === "vod" ? Math.floor(video.currentTime) : 0, hls:Boolean(entry.hls)});
+            seconds:entry.mode === "vod" ? Math.floor(video.currentTime) : 0, hls:Boolean(entry.hls), live:entry.mode==="live"});
           void pollTv(request, true);
         });
         tvDevices.append(button);
       });
+      if (request.preferredDevice) {
+        const matches = result.filter(device => device.key === request.preferredDevice);
+        if (matches.length === 1) tvDevices.children[result.indexOf(matches[0])].click();
+      }
       return;
     }
   } catch {}
+  if (active()) request.controller?.abort();
   if (active()) tvMessage.textContent = sending
     ? "A TV não confirmou a reprodução. Tente outra fonte de vídeo ou o seletor do sistema."
     : "O Windows não conseguiu consultar as TVs. Tente o seletor do sistema.";
@@ -3186,12 +3721,23 @@ async function pollTv(request, sending = false) {
 castVideo.addEventListener("click", () => {
   if (!session || castVideo.hidden || castVideo.disabled) return;
   if (tvRequest?.playing) {
-    cancelTvSearch();
-    refreshCastButton();
-    status("Envio pelo computador encerrado. Se necessário, pare o vídeo pelo controle da TV.");
+    tvSystem.hidden = true;
+    showTvControls(tvRequest);
     return;
   }
   if (!globalThis.chrome?.webview || video.remote?.state === "connected") return void systemCast();
+  if (tvRequest?.state === session && !tvRequest.sending && tvRequest.readyUntil > performance.now()) {
+    tvDialog.showModal();
+    return;
+  }
+  startTvSearch();
+});
+function tvSecret() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(24)), n => n.toString(16).padStart(2,"0")).join("");
+}
+function startTvSearch(target) {
+  const preferredDevice=target?.key ?? target;
+  cancelTvSearch();
   tvDevices.replaceChildren();
   tvSystem.hidden = typeof video.remote?.prompt !== "function";
   tvDialog.showModal();
@@ -3200,11 +3746,11 @@ castVideo.addEventListener("click", () => {
     tvMessage.textContent = "Esta fonte não tem um link HTTPS compatível com a TV. Escolha outra fonte ou use o seletor do sistema.";
     return;
   }
-  tvMessage.textContent = "Procurando TVs DLNA na rede local…";
-  tvRequest = {id:crypto.getRandomValues(new Uint32Array(1))[0], state:session};
+  tvMessage.textContent = "Procurando TVs DLNA na rede local. A primeira busca pode levar cerca de 10 segundos…";
+  tvRequest = {id:crypto.getRandomValues(new Uint32Array(1))[0], state:session, preferredDevice, controller:new AbortController()};
   transportBridge().postMessage({brisaTransport:"discover", id:tvRequest.id});
   void pollTv(tvRequest);
-});
+}
 tvSystem.addEventListener("click", () => { tvDialog.close(); void systemCast(); });
 async function systemCast() {
   const state = session;

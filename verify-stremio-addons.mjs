@@ -147,12 +147,18 @@ try {
   const port = await until(async () => Number((await readFile(join(profile, "EBWebView", "DevToolsActivePort"), "utf8")).split("\n")[0]), "WebView debug port");
   const tab = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(entry => entry.url === "https://brisa.invalid/player"), "player tab");
   ws = new WebSocket(tab.webSocketDebuggerUrl);
-  ws.addEventListener("message", event => {
+  ws.addEventListener("message", async event => {
     const message = JSON.parse(event.data), job = jobs.get(message.id);
     if (message.method === "Runtime.exceptionThrown") failures.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
     if (message.method === "Runtime.consoleAPICalled") diagnosticLogs.push(message.params.args.map(argument => argument.value ?? argument.description ?? "").join(" "));
     if (message.method === "Fetch.requestPaused") {
       const { requestId, request } = message.params;
+      if (request.url === "https://sports-fixture.example/case.webm") {
+        const body = await run("window.mockBody");
+        await send("Fetch.fulfillRequest",{requestId,responseCode:200,responseHeaders:[
+          {name:"Content-Type",value:"video/webm"},{name:"Access-Control-Allow-Origin",value:"*"}],body});
+        return;
+      }
       const payload = fixture(request.url);
       if (!payload) {
         void send("Fetch.failRequest", { requestId, errorReason: "Aborted" }).catch(error => failures.push(error.message));
@@ -170,6 +176,107 @@ try {
   await send("Fetch.enable", { patterns: [{ urlPattern: `https://${fixtureHost}/*` }, { urlPattern: `https://${legacyHost}/*` }] });
   await until(() => run("typeof playlists !== 'undefined' && catalog.length>10"), "Brisa Play ready");
 
+  assert.deepEqual(await run(`(async () => {
+    const first = {}, second = {};
+    loading(first, "Preparando vídeo…");
+    loading(second, "Buscando fontes…");
+    loading(first);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const visible = !loadingPanel.hidden;
+    loading(second);
+    return [visible, loadingPanel.hidden];
+  })()`), [true,true]);
+  // The TV clock, not the paused PC video, drives automatic transitions.
+  assert.deepEqual(await run(`(() => {
+    const saved=autoplayNextSetting.checked;
+    autoplayNextSetting.checked=true;
+    const context={episode:{credits:90,season:1},advance:true,index:1,
+      episodes:[{season:1,number:1},{season:1,number:2},{season:2,number:1}]};
+    const request={state:{entry:{mediaInfo:{episodeContext:context}}},seconds:89,duration:120};
+    const sample=(seconds,extra={})=>{request.seconds=seconds;return tvCountdown(request,extra)};
+    try {
+      const result=[sample(89),sample(90),sample(94,{paused:true}),sample(98)];
+      context.episode.credits=null;
+      result.push(sample(108),sample(112),sample(119),sample(119,{stopped:true}));
+      context.cancelled=true;
+      result.push(sample(120,{ended:true}));
+      tvEpisodePicker(request,context);
+      const [season,item]=tvDevices.querySelectorAll("select");
+      result.push(season.value,item.value);
+      season.value="2"; season.dispatchEvent(new Event("change"));
+      result.push(item.value);
+      const step=(seconds,extra={},ms=3000)=>{
+        const test={state:request.state,seconds:60,hasPlayed:true,...extra};
+        tvRemoteStep(test,{paused:true,seconds:60},1000);
+        test.paused=true;
+        return tvRemoteStep(test,{paused:true,seconds},ms);
+      };
+      result.push(step(70),step(50),step(62),step(70,{},6001),step(50,{localPause:true}));
+      return result;
+    } finally {autoplayNextSetting.checked=saved;tvDevices.replaceChildren();}
+  })()`),[null,8,4,0,null,8,1,0,null,"1","1","2",1,-1,0,0,0]);
+  // A Samsung can report the queued URI as STOPPED before the first frame.
+  assert.deepEqual(await run(`(() => {
+    const saved={session,tvRequest,start,controlTv,autoplay:autoplayNextSetting.checked};
+    const commands=[];
+    const context={index:1,episode:{number:18},episodes:[{},{}],syncSelect(){},advance:null};
+    const entry={mode:"vod",mediaInfo:{episodeContext:context}};
+    try {
+      autoplayNextSetting.checked=true;
+      start=source=>{session={entry:source}};
+      controlTv=async (req,action)=>commands.push(action);
+      const req=tvRequest={playing:true,state:{entry:{}},track:0,tracks:new Map([[1,entry]])};
+      updateTvTime(req,{track:1,seconds:0,stopped:true});
+      req.transitionAt=performance.now()-3000;
+      updateTvTime(req,{track:1,seconds:0,stopped:true});
+      updateTvTime(req,{track:1,seconds:0,stopped:true});
+      updateTvTime(req,{track:1,seconds:6,moving:true,duration:2338});
+      return [commands,req.seconds,req.finished,req.transitionAt,tvSeries(req).episode.number];
+    } finally {
+      session=saved.session;tvRequest=saved.tvRequest;start=saved.start;controlTv=saved.controlTv;
+      autoplayNextSetting.checked=saved.autoplay;
+    }
+  })()`),[["resume"],6,false,null,18]);
+  // Direct playback must never open the TV browser, even for Samsung devices.
+  assert.deepEqual(await run(`(async () => {
+    const original={session,transportBridge,fetch:window.fetch};
+    const log=[];
+    const episodes=[{season:1,number:16},{season:1,number:17},{season:2,number:1}];
+    const context={index:1,episode:episodes[1],episodes,advance:true,
+      choose:(index,start,target)=>log.push([index,start,target.key])};
+    const click=label=>[...tvDevices.querySelectorAll("button")].find(b=>b.textContent===label).click();
+    try {
+      session={entry:{mode:"vod",url:"https://media.example/episode",mediaInfo:{episodeContext:context}}};
+      transportBridge=()=>({postMessage:m=>{
+        if(m.brisaTransport==="cast")log.push([m.index,"panel" in m]);
+        if(m.brisaTransport==="tvcontrol")log.push(m.action);
+      }});
+      window.fetch=async()=>({json:async()=>[{name:"Samsung",key:"screen",samsung:true}]});
+      tvDialog.showModal();
+
+      tvRequest={state:session,id:41,controller:new AbortController(),preferredDevice:"screen"};
+      await pollTv(tvRequest);
+      tvRequest=null;
+      tvDialog.close();
+      await new Promise(resolve=>setTimeout(resolve,400));
+
+      window.fetch=async()=>({json:async()=>"ok"});
+      for(const label of ["Episódio anterior","Próximo episódio"]){
+        tvRequest={playing:true,state:session,id:42,key:"screen",name:"Samsung"};
+        showTvControls(tvRequest);
+        if(label==="Episódio anterior") {
+          click("Voltar 10 s");
+          click("Avançar 10 s");
+        }
+        click(label);
+        for(let i=0;i<30 && tvRequest;i++) await new Promise(resolve=>setTimeout(resolve,50));
+      }
+      return log;
+    }finally{
+      tvRequest=null;session=original.session;transportBridge=original.transportBridge;
+      window.fetch=original.fetch;tvDevices.replaceChildren();tvDialog.close();
+    }
+  })()`),[[0,false],"back","forward","stop",[0,0,"screen"],"stop",[2,0,"screen"]]);
   // Test more than one renderer without contacting real network devices.
   assert.deepEqual(await run(`(async () => {
     const original = window.fetch;
@@ -178,7 +285,15 @@ try {
       tvRequest = {id: 42, state: session};
       window.fetch = async () => ({json: async () => ["Sala", "Quarto"]});
       await pollTv(tvRequest);
-      return Array.from(tvDevices.children, button => button.textContent);
+      const names = Array.from(tvDevices.children, button => button.textContent);
+      tvDialog.close();
+      await new Promise(resolve => setTimeout(resolve, 50));
+      if (!tvRequest?.readyUntil) throw Error("TV list was discarded too early");
+      tvDialog.showModal();
+      window.fetch = async () => ({json: async () => ({stage:8})});
+      await pollTv(tvRequest, true);
+      if (!tvMessage.textContent.includes("preparar o vídeo")) throw Error("Incorrect source failure");
+      return names;
     } finally {
       window.fetch = original;
       tvRequest = null;
@@ -322,6 +437,33 @@ try {
   await click("#confirm-list");
   assert.equal(await run("get('playlist-filter').options.length"), 1);
   assert.equal(await run("localStorage.getItem('brisa-play-playlists-v2')"), "[]");
+  // A transient provider outage must allow retrying the same item locally.
+  assert.equal(await run(`(async()=>{
+    const canvas=document.createElement("canvas");
+    canvas.width=320;canvas.height=180;
+    const ctx=canvas.getContext("2d"),stream=canvas.captureStream(10);
+    const rec=new MediaRecorder(stream,{mimeType:"video/webm"});
+    const blob=new Promise(ok=>rec.ondataavailable=e=>ok(e.data));rec.start();
+    for(let i=0;i<15;i++){ctx.fillRect(i,0,20,20);await new Promise(r=>setTimeout(r,90))}
+    rec.stop();
+    window.mockBody=btoa(String.fromCharCode(...new Uint8Array(await (await blob).arrayBuffer())));
+    stream.getTracks().forEach(track=>track.stop());
+    const original=loadAddonJson;
+    let attempts=0;
+    loadAddonJson=async()=>{
+      if (!attempts++) throw new TypeError("Failed to fetch");
+      return {streams:[{url:"https://sports-fixture.example/case.webm"}]};
+    };
+    try {
+      const entry={title:"Teste",mode:"vod",addon:{type:"series",streams:[{types:["series"]}],manifestUrl:new URL("https://sports-fixture.example/manifest.json")}};
+      await loadAddonStreams(entry,"series:1:17",new AbortController(),[],0);
+      if(!addonStatus.textContent.includes("conexão"))return false;
+      [...addonChoices.querySelectorAll("button")].find(b=>b.textContent==="Tentar novamente").click();
+      await new Promise(resolve=>setTimeout(resolve,150));
+      return attempts===2;
+    }finally{loadAddonJson=original}
+  })()`),true);
+  await until(()=>run("video.videoWidth===320 && video.currentTime>0.25"),"local playback after retry",45);
   assert.deepEqual(failures, []);
   console.log("OK — sport/custom catalogs, opaque IDs, meta/stream, search/skip, movie/series-episode/tv streams, idPrefixes semantics, legacy profile recovery, and redacted diagnostics.");
 } finally {

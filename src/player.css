@@ -48,6 +48,27 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 .screen { min-width: 0; overflow: hidden }
 .picture { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 65vh; background: #000 }
 .picture video { position: absolute; inset: 0; width: 100%; height: 100% }
+#player-loading:not([hidden]) {
+  position: absolute; inset: 0; pointer-events: none; display: grid; place-content: center;
+  justify-items: center; gap: .8rem; color: white; font-weight: 600; text-shadow: 0 1px 5px #000;
+  background: radial-gradient(ellipse at center, #07151eef, #07151e70 55%, #07151e35);
+}
+.loading-waves { width: clamp(4rem, 9vw, 6.5rem); filter: drop-shadow(0 .4rem 1rem #001f20a0) }
+@media (prefers-reduced-motion: no-preference) {
+  .loading-waves path:not(.wave-light) { opacity: .58 }
+  .wave-light {
+    stroke-dasharray: 42 160; stroke-dashoffset: 42;
+    animation: brisa-wave 2s ease-in-out infinite;
+    filter: drop-shadow(0 0 3px #8affdf);
+  }
+  .wave-light:nth-last-child(2) { animation-delay: .32s }
+  .wave-light:last-child { animation-delay: .64s }
+}
+@keyframes brisa-wave {
+  0% { stroke-dashoffset: 42 }
+  64%, 100% { stroke-dashoffset: -101 }
+}
+@media (prefers-reduced-motion: reduce) { .wave-light { display: none } }
 .next-episode-prompt {
   position: absolute; z-index: 3; inset-block-start: .65rem; inset-inline-end: .65rem;
   width: max-content; max-width: calc(100% - 1.3rem); padding: .65rem .8rem;
@@ -374,3 +395,8 @@ body:has(.native-fullscreen) { overflow: hidden }
 #copy-result:not(:empty) { display: block; margin-top: .5rem; color: var(--mint) }
 #remove-list, #confirm-list { color: var(--danger) }
 #confirm-list { border-color: currentColor }
+
+#previous-episode svg { transform: scaleX(-1) }
+#tv-dialog { max-height: 88vh; overflow-y: auto }
+#tv-devices select { max-width: 100%; min-width: 0 }
+#tv-message { overflow-wrap: anywhere }

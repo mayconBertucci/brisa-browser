@@ -111,7 +111,11 @@ fn open_with_range(
     let path = crate::chrome::wide(path);
     let mut headers = format!("Accept: {accept}\r\n");
     if let Some((start, end)) = range {
-        headers.push_str(&format!("Range: bytes={start}-{end}\r\n"));
+        if end == u64::MAX {
+            headers.push_str(&format!("Range: bytes={start}-\r\n"));
+        } else {
+            headers.push_str(&format!("Range: bytes={start}-{end}\r\n"));
+        }
     }
     let headers = crate::chrome::wide(&headers);
     // SAFETY: All request strings are nul-terminated. Each WinHTTP handle is

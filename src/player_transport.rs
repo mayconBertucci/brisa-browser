@@ -125,7 +125,19 @@ enum Message {
         url: String,
         seconds: u32,
         hls: bool,
+        #[serde(default)]
+        live: bool,
         token: String,
+    },
+    Tvqueue {
+        id: u32,
+        url: String,
+        token: String,
+        track: u32,
+    },
+    Tvcontrol {
+        id: u32,
+        action: String,
     },
     Cancelcast {
         id: u32,
@@ -140,7 +152,16 @@ pub struct Playback {
     hls: HashMap<u32, Receiver<Packet>>,
 }
 
+type TvReply = std::sync::mpsc::SyncSender<(Vec<u8>, u64)>;
+struct ReadJob {
+    ticket: usize,
+    begin: u64,
+    end: u64,
+    reply: TvReply,
+}
 struct CastSession {
+    reads: Receiver<ReadJob>,
+    pending: std::cell::RefCell<HashMap<usize, TvReply>>,
     id: u32,
     commands: std::sync::mpsc::SyncSender<String>,
     events: Receiver<String>,
@@ -155,7 +176,23 @@ impl CastSession {
             time::Duration,
         };
         let slot = Slot::acquire()?;
-        let (commands, input) = sync_channel::<String>(1);
+        let (commands, input) = sync_channel::<String>(3);
+        let (jobs, reads) = sync_channel::<ReadJob>(5);
+        let counter = AtomicUsize::new(1);
+        let browser: crate::http::tv_relay::BrowserRead = std::sync::Arc::new(move |begin, end| {
+            let (reply, bytes) = sync_channel(1);
+            let ticket = counter.fetch_add(1, Ordering::Relaxed);
+            jobs.try_send(ReadJob {
+                ticket,
+                begin,
+                end,
+                reply,
+            })
+            .map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+            bytes
+                .recv_timeout(Duration::from_secs(14))
+                .map_err(|_| std::io::ErrorKind::TimedOut.into())
+        });
         let (output, events) = sync_channel(2);
         let system = std::path::PathBuf::from(std::env::var_os("SystemRoot")?);
         thread::Builder::new()
@@ -180,14 +217,20 @@ impl CastSession {
                 else {
                     return;
                 };
+                let mut writer = child.stdin.take().unwrap();
                 let mut reader = BufReader::new(child.stdout.take().unwrap()).lines();
                 let mut relay = None;
+                let mut failure_stage = 6;
+                let mut http_status = None;
                 if let Some(Ok(line)) = reader.next()
                     && let Ok(devices) = serde_json::from_str::<Vec<serde_json::Value>>(&line)
                     && output
                         .send(
                             serde_json::json!(
-                                devices.iter().map(|d| &d["name"]).collect::<Vec<_>>()
+                                devices
+                                    .iter()
+                                    .map(|d| serde_json::json!({"name":d["name"],"key":d["key"]}))
+                                    .collect::<Vec<_>>()
                             )
                             .to_string(),
                         )
@@ -197,13 +240,63 @@ impl CastSession {
                     && let Ok(mut command) = serde_json::from_str::<serde_json::Value>(&data)
                     && let Some(index) = command["index"].as_u64()
                     && let Some(device) = devices.get(index as usize)
-                    && (command["hls"] == true || {
+                    && if command["hls"] == true {
+                        failure_stage = 7;
+                        if command["live"] == true {
+                            relay = device["ip"].as_str().and_then(|ip| {
+                                crate::http::tv_relay::live::start(
+                                    ip.parse().ok()?,
+                                    command["token"].as_str()?,
+                                    Url::parse(command["url"].as_str()?).ok()?,
+                                )
+                                .ok()
+                            });
+                            if let Some((_, address)) = &relay {
+                                command["url"] = serde_json::json!(address);
+                                command["mpeg"] = serde_json::json!(true);
+                            }
+                        }
+                        true
+                    } else {
                         relay = device["ip"].as_str().and_then(|ip| {
+                            let address = ip.parse().ok()?;
+                            failure_stage = 8;
                             crate::http::tv_relay::start(
-                                ip.parse().ok()?,
+                                address,
                                 command["token"].as_str()?,
                                 Url::parse(command["url"].as_str()?).ok()?,
+                                None,
                             )
+                            .map_err(|error| {
+                                failure_stage = match error.kind() {
+                                    std::io::ErrorKind::PermissionDenied => 9,
+                                    std::io::ErrorKind::Unsupported => 10,
+                                    std::io::ErrorKind::InvalidData => 11,
+                                    std::io::ErrorKind::AddrNotAvailable => 12,
+                                    std::io::ErrorKind::NetworkUnreachable => 14,
+                                    std::io::ErrorKind::ConnectionAborted => 15,
+                                    _ if error.to_string().starts_with("HTTP ") => {
+                                        http_status = error
+                                            .to_string()
+                                            .strip_prefix("HTTP ")
+                                            .and_then(|code| code.parse::<u16>().ok());
+                                        13
+                                    }
+                                    _ => 8,
+                                };
+                            })
+                            .or_else(|_| {
+                                let token = command["token"].as_str().ok_or(())?;
+                                let url = Url::parse(command["url"].as_str().ok_or(())?)
+                                    .map_err(|_| ())?;
+                                crate::http::tv_relay::start(
+                                    address,
+                                    token,
+                                    url,
+                                    Some(browser.clone()),
+                                )
+                                .map_err(|_| ())
+                            })
                             .ok()
                         });
                         if let Some((_, address)) = &relay {
@@ -212,17 +305,119 @@ impl CastSession {
                         } else {
                             false
                         }
-                    })
-                    && writeln!(child.stdin.take().unwrap(), "{command}").is_ok()
+                    }
+                    && writeln!(writer, "{command}").is_ok()
                     && let Some(Ok(result)) = reader.next()
                     && result == r#""playing""#
                 {
-                    if output.send(result).is_ok() && relay.is_some() {
-                        let _ = input.recv_timeout(Duration::from_secs(6 * 3600));
+                    if output.send(result).is_ok() {
+                        let mut queued = std::collections::VecDeque::new();
+                        let mut pending: Option<Receiver<_>> = None;
+                        let mut generation = 0u32;
+                        while let Ok(action) = input.recv_timeout(Duration::from_secs(6 * 3600)) {
+                            if let Some(data) = action.strip_prefix("queue:") {
+                                let mut accepted = false;
+                                if relay.is_some()
+                                    && pending.is_none()
+                                    && let Ok(item) =
+                                        serde_json::from_str::<serde_json::Value>(data)
+                                    && let Some(ip) =
+                                        device["ip"].as_str().and_then(|v| v.parse().ok())
+                                    && let Some(token) = item["token"].as_str().map(str::to_owned)
+                                    && let Some(url) =
+                                        item["url"].as_str().and_then(|v| Url::parse(v).ok())
+                                    && let Some(track) = item["track"].as_u64()
+                                    && let Some(slot) = Slot::acquire()
+                                {
+                                    let (tx, rx) = sync_channel(1);
+                                    let ticket = generation;
+                                    pending = Some(rx);
+                                    accepted = thread::Builder::new()
+                                        .name("brisa-next".into())
+                                        .spawn(move || {
+                                            let _slot = slot;
+                                            if let Ok((guard, link)) =
+                                                crate::http::tv_relay::start(ip, &token, url, None)
+                                            {
+                                                let _ = tx.send((
+                                                    ticket,
+                                                    guard,
+                                                    format!("queue:{track}:{link}"),
+                                                ));
+                                            }
+                                        })
+                                        .is_ok();
+                                }
+                                let _ = output.try_send(
+                                    if accepted {
+                                        r#""ok""#
+                                    } else {
+                                        r#""unsupported""#
+                                    }
+                                    .into(),
+                                );
+                                continue;
+                            }
+                            if action == "unqueue" {
+                                generation = generation.wrapping_add(1);
+                            }
+                            if action == "position"
+                                && let Some(rx) = pending.as_ref()
+                            {
+                                match rx.try_recv() {
+                                    Ok((ticket, guard, line)) => {
+                                        pending = None;
+                                        if ticket == generation {
+                                            if writeln!(writer, "{line}").is_err() {
+                                                break;
+                                            }
+                                            let Some(Ok(answer)) = reader.next() else {
+                                                break;
+                                            };
+                                            if answer == r#""ok""# {
+                                                queued.push_back(guard);
+                                                while queued.len() > 3 {
+                                                    queued.pop_front();
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Err(TryRecvError::Disconnected) => pending = None,
+                                    Err(TryRecvError::Empty) => {}
+                                }
+                            }
+                            if !matches!(
+                                action.as_str(),
+                                "pause"
+                                    | "resume"
+                                    | "back"
+                                    | "forward"
+                                    | "stop"
+                                    | "position"
+                                    | "unqueue"
+                                    | "next"
+                            ) {
+                                continue;
+                            }
+                            if writeln!(writer, "{action}").is_err() {
+                                break;
+                            }
+                            let Some(Ok(reply)) = reader.next() else {
+                                break;
+                            };
+                            let _ = output.try_send(reply);
+                            if action == "stop" {
+                                break;
+                            }
+                        }
                     }
                 } else if let Some((relay, _)) = &relay {
                     let _ = output.send(
                         serde_json::json!({"stage":relay.1.load(Ordering::Relaxed)}).to_string(),
+                    );
+                } else {
+                    let _ = output.send(
+                        serde_json::json!({"stage":failure_stage, "http":http_status}).to_string(),
                     );
                 }
                 let _ = child.kill();
@@ -233,12 +428,35 @@ impl CastSession {
             id,
             commands,
             events,
+            reads,
+            pending: Default::default(),
         })
     }
 }
 
 impl Playback {
     pub fn handle(&mut self, data: &str) -> bool {
+        if data.starts_with(r#"{"tvBytes":"#) && data.len() < 710000 {
+            use base64::Engine;
+            #[derive(Deserialize)]
+            struct Reply {
+                id: u32,
+                ticket: usize,
+                total: u64,
+                #[serde(rename = "tvBytes")]
+                bytes: String,
+            }
+            if let Ok(msg) = serde_json::from_str::<Reply>(data)
+                && let Some(cast) = &self.cast
+                && cast.id == msg.id
+                && let Some(reply) = cast.pending.borrow_mut().remove(&msg.ticket)
+                && let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(msg.bytes)
+                && bytes.len() <= 524288
+            {
+                let _ = reply.try_send((bytes, msg.total));
+            }
+            return true;
+        }
         if data.len() > 16_384 {
             return false;
         }
@@ -246,6 +464,45 @@ impl Playback {
             return false;
         };
         match message {
+            Message::Tvqueue {
+                id,
+                url,
+                token,
+                track,
+            } => {
+                if let Some(cast) = &self.cast
+                    && cast.id == id
+                    && track > 0
+                    && let Ok(uri) = Url::parse(&url)
+                    && uri.scheme() == "https"
+                    && uri.username().is_empty()
+                    && uri.password().is_none()
+                    && matches!(uri.host(), Some(Host::Domain(host)) if host.contains('.') && !host.ends_with(".local") && !host.ends_with(".invalid"))
+                {
+                    let _ = cast.commands.try_send(format!(
+                        "queue:{}",
+                        serde_json::json!({"url":uri.as_str(),"token":token,"track":track})
+                    ));
+                }
+            }
+            Message::Tvcontrol { id, action } => {
+                if let Some(cast) = &self.cast
+                    && cast.id == id
+                    && matches!(
+                        action.as_str(),
+                        "pause"
+                            | "resume"
+                            | "back"
+                            | "forward"
+                            | "stop"
+                            | "position"
+                            | "unqueue"
+                            | "next"
+                    )
+                {
+                    let _ = cast.commands.try_send(action);
+                }
+            }
             Message::Discover { id } => self.cast = CastSession::discover(id),
             Message::Cancelcast { id } => {
                 if self.cast.as_ref().is_some_and(|cast| cast.id == id) {
@@ -258,6 +515,7 @@ impl Playback {
                 url,
                 seconds,
                 hls,
+                live,
                 token,
             } => {
                 if let Some(cast) = &self.cast
@@ -270,7 +528,7 @@ impl Playback {
                     && matches!(uri.host(), Some(Host::Domain(host)) if host.contains('.') && !host.ends_with(".local") && !host.ends_with(".invalid"))
                 {
                     let _ = cast.commands.try_send(serde_json::json!({
-                        "index":index, "token":token, "url":uri.as_str(), "seconds":seconds.min(86399), "hls":hls
+                        "index":index, "token":token, "url":uri.as_str(), "seconds":seconds.min(86399), "hls":hls,"live":live
                     }).to_string());
                 }
             }
@@ -363,6 +621,26 @@ impl Playback {
     }
 
     pub fn response(&self, uri: &str, method: &str) -> Option<WebResourceResponse> {
+        if let Some(raw) = uri.strip_prefix("https://brisa.invalid/player-tv-read?id=") {
+            let mut data = "null".to_string();
+            if let Some(cast) = &self.cast
+                && method == "GET"
+                && Some(cast.id) == raw.parse().ok()
+                && let Ok(job) = cast.reads.try_recv()
+            {
+                let mut pending = cast.pending.borrow_mut();
+                if pending.len() < 6 {
+                    pending.insert(job.ticket, job.reply);
+                    data = serde_json::json!({"ticket":job.ticket,"begin":job.begin,"end":job.end})
+                        .to_string();
+                }
+            }
+            return Some(
+                WebResourceResponse::new(data.into_bytes())
+                    .content_type("application/json")
+                    .header("Cache-Control", "no-store"),
+            );
+        }
         if let Some(raw) = uri.strip_prefix("https://brisa.invalid/player-tv?id=") {
             let result = self
                 .cast
@@ -521,4 +799,41 @@ mod tests {
             );
         }
     }
+}
+
+#[test]
+#[ignore = "requires explicit permission to play a public clip on the selected TV"]
+fn tv_redirect_smoke() {
+    use std::time::Duration;
+    let model = std::env::var("BRISA_TEST_RENDERER").unwrap();
+    assert!(!model.is_empty());
+    let session = crate::player_transport::CastSession::discover(1).unwrap();
+    let devices: serde_json::Value = serde_json::from_str(
+        &session
+            .events
+            .recv_timeout(Duration::from_secs(30))
+            .unwrap(),
+    )
+    .unwrap();
+    let matches: Vec<_> = devices
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(_, device)| device["name"].as_str().unwrap_or("").contains(&model))
+        .collect();
+    assert_eq!(matches.len(), 1, "expected one matching TV");
+    let url = crate::http::tv_relay::secure_location(
+        &Url::parse("https://media.example/start").unwrap(),
+        "http://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+    )
+    .unwrap();
+    let token = std::env::var("BRISA_TEST_NONCE").unwrap();
+    session.commands.send(serde_json::json!({"index":matches[0].0,"token":token,"url":url.as_str(),"seconds":0,"hls":false}).to_string()).unwrap();
+    let reply = session
+        .events
+        .recv_timeout(Duration::from_secs(45))
+        .unwrap();
+    assert_eq!(reply, r#""playing""#);
+    std::thread::sleep(Duration::from_secs(6));
 }
