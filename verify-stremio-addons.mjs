@@ -175,6 +175,18 @@ try {
   await send("Runtime.enable"); await send("Network.enable");
   await send("Fetch.enable", { patterns: [{ urlPattern: `https://${fixtureHost}/*` }, { urlPattern: `https://${legacyHost}/*` }] });
   await until(() => run("typeof playlists !== 'undefined' && catalog.length>10"), "Brisa Play ready");
+  assert.deepEqual(await run(`(async () => {
+    const original = loadAddonJson;
+    try {
+      loadAddonJson = async url => {
+        if (url === CINEMETA) return {catalogs:[{type:"series",id:"top"}]};
+        if (url.pathname === "/manifest.json") return {name:"Sources", types:["series"], resources:["stream"]};
+        throw new TypeError("Catalog redirect blocked");
+      };
+      const {list} = await loadAddonCatalog(new URL("https://example.invalid/manifest.json"), new AbortController().signal);
+      return [list.addon.providerOnly, supportsAddonResource(list.streamSpecs,"series","tt0000000:1:17")];
+    } finally { loadAddonJson = original; }
+  })()`), [true,true]);
 
   assert.deepEqual(await run(`(async () => {
     const first = {}, second = {};
@@ -205,16 +217,54 @@ try {
       result.push(season.value,item.value);
       season.value="2"; season.dispatchEvent(new Event("change"));
       result.push(item.value);
-      const step=(seconds,extra={},ms=3000)=>{
+      const step=(sequence,extra={})=>{
         const test={state:request.state,seconds:60,hasPlayed:true,...extra};
-        tvRemoteStep(test,{paused:true,seconds:60},1000);
-        test.paused=true;
-        return tvRemoteStep(test,{paused:true,seconds},ms);
+        for (const [ms,paused,seconds=60] of sequence) {
+          const direction=tvRemoteStep(test,{paused,moving:!paused,seconds},ms);
+          if(direction)return direction;
+          test.paused=paused;
+        }
+        return 0;
       };
-      result.push(step(70),step(50),step(62),step(70,{},6001),step(50,{localPause:true}));
+      const next=[[1000,true],[2000,false],[3000,true],[6100,true]];
+      const previous=[[1000,true],[2000,false],[3000,true],[4000,false],[5000,true]];
+      result.push(step(next),step(previous),step([[1000,true],[2000,true,75],[5000,true,40]]),
+        step([[1000,true],[8000,false],[9000,true],[12200,true]]),step(next,{localPause:true}),
+        step([[1000,true],[2000,false],[3000,true],[4000,false],[7100,false]]));
       return result;
     } finally {autoplayNextSetting.checked=saved;tvDevices.replaceChildren();}
-  })()`),[null,8,4,0,null,8,1,0,null,"1","1","2",1,-1,0,0,0]);
+  })()`),[null,8,4,0,null,8,1,0,null,"1","1","2",1,-1,0,0,0,0]);
+  // No DLNA Next support: replace the item without stopping or rediscovering the TV.
+  assert.deepEqual(await run(`(async () => {
+    const saved={session,tvRequest,start,exchangeTv,resolveEpisodeSources,autoplay:autoplayNextSetting.checked};
+    const messages=[];
+    const episodes=[{id:"one"},{id:"two"},{id:"three"}];
+    const describe=index=>({mode:"vod",title:"Test",episodeContext:{index,episodes,episode:episodes[index],
+      describe,advance:index<2,syncSelect(){}}});
+    try {
+      autoplayNextSetting.checked=true;
+      start=entry=>{session={entry}};
+      resolveEpisodeSources=async()=>({streams:["a","b"].map(name=>({
+        manifestUrl:new URL("https://provider.example/manifest.json"),url:"http://"+name+".example/test.mp4"}))});
+      exchangeTv=async(req,msg)=>{messages.push([msg.brisaTransport,msg.immediate,msg.allowHttp,msg.urls.length]);return "ok"};
+      const req=tvRequest={playing:true,state:{entry:{mediaInfo:describe(1)}},controller:new AbortController(),
+        track:0,lastTrack:0,tracks:new Map(),duration:120,seconds:119,finished:true};
+      await changeTvEpisode(req,2);
+      updateTvTime(req,{track:1,sourceIndex:1,moving:true,seconds:4,duration:100});
+      const adopted=session.entry.httpVideo.url;
+      await changeTvEpisode(req,1);
+      updateTvTime(req,{track:2,moving:true,seconds:6,duration:120});
+      updateTvTime(req,{transient:true});
+      const back=tvSeries(req).index;
+      req.seconds=119;
+      for(let i=0;i<3;i++)updateTvTime(req,{track:2,stopped:true});
+      await new Promise(resolve=>setTimeout(resolve,30));
+      return [adopted,back,req===tvRequest,messages];
+    } finally {
+      session=saved.session;tvRequest=saved.tvRequest;start=saved.start;exchangeTv=saved.exchangeTv;
+      resolveEpisodeSources=saved.resolveEpisodeSources;autoplayNextSetting.checked=saved.autoplay;
+    }
+  })()`),["http://b.example/test.mp4",1,true,Array(3).fill(["tvqueue",true,true,1])]);
   // A Samsung can report the queued URI as STOPPED before the first frame.
   assert.deepEqual(await run(`(() => {
     const saved={session,tvRequest,start,controlTv,autoplay:autoplayNextSetting.checked};
@@ -239,16 +289,18 @@ try {
   })()`),[["resume"],6,false,null,18]);
   // Direct playback must never open the TV browser, even for Samsung devices.
   assert.deepEqual(await run(`(async () => {
-    const original={session,transportBridge,fetch:window.fetch};
+    const original={session,transportBridge,fetch:window.fetch,resolveEpisodeSources};
     const log=[];
     const episodes=[{season:1,number:16},{season:1,number:17},{season:2,number:1}];
     const context={index:1,episode:episodes[1],episodes,advance:true,
-      choose:(index,start,target)=>log.push([index,start,target.key])};
+      describe:index=>({mode:"vod",title:"Test",episodeContext:{episode:{id:String(index)}}})};
     const click=label=>[...tvDevices.querySelectorAll("button")].find(b=>b.textContent===label).click();
     try {
       session={entry:{mode:"vod",url:"https://media.example/episode",mediaInfo:{episodeContext:context}}};
+      resolveEpisodeSources=async(next,id)=>({streams:[{url:"https://cdn.example/"+id+".mp4"}]});
       transportBridge=()=>({postMessage:m=>{
         if(m.brisaTransport==="cast")log.push([m.index,"panel" in m]);
+        if(m.brisaTransport==="tvqueue")log.push([m.id,m.immediate,new URL(m.url).pathname]);
         if(m.brisaTransport==="tvcontrol")log.push(m.action);
       }});
       window.fetch=async()=>({json:async()=>[{name:"Samsung",key:"screen",samsung:true}]});
@@ -262,21 +314,21 @@ try {
 
       window.fetch=async()=>({json:async()=>"ok"});
       for(const label of ["Episódio anterior","Próximo episódio"]){
-        tvRequest={playing:true,state:session,id:42,key:"screen",name:"Samsung"};
+        tvRequest={playing:true,state:session,id:42,lastTrack:0,tracks:new Map(),controller:new AbortController(),key:"screen",name:"Samsung"};
         showTvControls(tvRequest);
         if(label==="Episódio anterior") {
           click("Voltar 10 s");
           click("Avançar 10 s");
         }
         click(label);
-        for(let i=0;i<30 && tvRequest;i++) await new Promise(resolve=>setTimeout(resolve,50));
+        for(let i=0;i<30 && (tvRequest.resolving || tvRequest.busy);i++) await new Promise(resolve=>setTimeout(resolve,50));
       }
       return log;
     }finally{
       tvRequest=null;session=original.session;transportBridge=original.transportBridge;
-      window.fetch=original.fetch;tvDevices.replaceChildren();tvDialog.close();
+      resolveEpisodeSources=original.resolveEpisodeSources;window.fetch=original.fetch;tvDevices.replaceChildren();tvDialog.close();
     }
-  })()`),[[0,false],"back","forward","stop",[0,0,"screen"],"stop",[2,0,"screen"]]);
+  })()`),[[0,false],"back","forward",[42,true,"/0.mp4"],[42,true,"/2.mp4"]]);
   // Test more than one renderer without contacting real network devices.
   assert.deepEqual(await run(`(async () => {
     const original = window.fetch;

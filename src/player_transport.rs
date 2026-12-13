@@ -1,7 +1,8 @@
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{Receiver, TryRecvError, sync_channel},
     },
     thread,
@@ -97,6 +98,14 @@ enum Packet {
 #[derive(Deserialize)]
 #[serde(tag = "brisaTransport", rename_all = "lowercase")]
 enum Message {
+    Mp4 {
+        id: u32,
+        url: String,
+        token: String,
+    },
+    Mp4stop {
+        id: u32,
+    },
     Open {
         id: u32,
         url: String,
@@ -134,6 +143,12 @@ enum Message {
         url: String,
         token: String,
         track: u32,
+        #[serde(default)]
+        urls: Vec<String>,
+        #[serde(default, rename = "allowHttp")]
+        allow_http: bool,
+        #[serde(default)]
+        immediate: bool,
     },
     Tvcontrol {
         id: u32,
@@ -146,10 +161,56 @@ enum Message {
 
 #[derive(Default)]
 pub struct Playback {
+    mp4: Option<Mp4Session>,
     active: Option<(u32, Receiver<Packet>)>,
     cast: Option<CastSession>,
     hls_origin: Option<url::Origin>,
     hls: HashMap<u32, Receiver<Packet>>,
+}
+
+type LocalRoute = (crate::http::tv_relay::Relay, String);
+fn tv_candidate(raw: &str, allow_http: bool) -> Option<Url> {
+    if raw.len() > 8192 || raw.bytes().any(|byte| byte <= b' ' || byte == 127) {
+        return None;
+    }
+    let mut url = Url::parse(raw).ok()?;
+    if !matches!(url.scheme(), "https")
+        && !(allow_http && url.scheme() == "http" && matches!(url.port(), None | Some(8880)))
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || !matches!(url.host(), Some(Host::Domain(host)) if host.contains('.') && !host.ends_with('.') && ![".local",".invalid",".localhost",".internal",".home.arpa"].iter().any(|suffix| host.ends_with(suffix)))
+    {
+        return None;
+    }
+    url.set_fragment(None);
+    Some(url)
+}
+
+#[derive(Deserialize, serde::Serialize)]
+struct TvReplacement {
+    track: u32,
+    token: String,
+    candidates: Vec<(usize, String)>,
+    immediate: bool,
+}
+
+struct PendingTvRoute {
+    track: u32,
+    immediate: bool,
+    route: Receiver<(usize, LocalRoute)>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Drop for PendingTvRoute {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+}
+
+struct Mp4Session {
+    id: u32,
+    ready: Receiver<LocalRoute>,
+    active: std::cell::OnceCell<LocalRoute>,
 }
 
 type TvReply = std::sync::mpsc::SyncSender<(Vec<u8>, u64)>;
@@ -167,8 +228,47 @@ struct CastSession {
     events: Receiver<String>,
 }
 
+// The DLNA worker owns the request. Do not edit the user's power plan.
+#[derive(Default)]
+struct CastPower(bool);
+
+impl CastPower {
+    fn set(&mut self, active: bool) {
+        use windows_sys::Win32::System::Power::{
+            ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+        };
+        if active == self.0 {
+            return;
+        }
+        let flags = if active {
+            ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+        } else {
+            ES_CONTINUOUS
+        };
+        // SAFETY: valid execution flags, always acquired and released on the same thread.
+        if unsafe { SetThreadExecutionState(flags) } != 0 {
+            self.0 = active;
+        }
+    }
+}
+
+impl Drop for CastPower {
+    fn drop(&mut self) {
+        self.set(false);
+    }
+}
+
+#[test]
+fn cast_power_request_is_reversible() {
+    let mut power = CastPower::default();
+    power.set(true);
+    assert!(power.0);
+    power.set(false);
+    assert!(!power.0);
+}
+
 impl CastSession {
-    fn discover(id: u32) -> Option<Self> {
+    fn discover(id: u32, prepared: Option<crate::http::tv_relay::Prepared>) -> Option<Self> {
         use std::{
             io::{BufRead, BufReader, Write},
             os::windows::process::CommandExt,
@@ -240,7 +340,21 @@ impl CastSession {
                     && let Ok(mut command) = serde_json::from_str::<serde_json::Value>(&data)
                     && let Some(index) = command["index"].as_u64()
                     && let Some(device) = devices.get(index as usize)
-                    && if command["hls"] == true {
+                    && if let Some(video) = prepared {
+                        relay = device["ip"].as_str().and_then(|ip| {
+                            video
+                                .to_tv(ip.parse().ok()?, command["token"].as_str()?)
+                                .ok()
+                        });
+                        if let Some((_, address)) = &relay {
+                            command["url"] = serde_json::json!(address);
+                            command["hls"] = false.into();
+                            command["live"] = false.into();
+                            true
+                        } else {
+                            false
+                        }
+                    } else if command["hls"] == true {
                         failure_stage = 7;
                         if command["live"] == true {
                             relay = device["ip"].as_str().and_then(|ip| {
@@ -311,45 +425,62 @@ impl CastSession {
                     && result == r#""playing""#
                 {
                     if output.send(result).is_ok() {
-                        let mut queued = std::collections::VecDeque::new();
-                        let mut pending: Option<Receiver<_>> = None;
-                        let mut generation = 0u32;
+                        let mut power = CastPower::default();
+                        power.set(true);
+                        let mut stopped_since = None;
+                        let mut routes = HashMap::new();
+                        let mut pending: Option<PendingTvRoute> = None;
+                        let mut failed_track = None;
+                        let mut waiting_track = None;
+                        let mut active_track = 0;
                         while let Ok(action) = input.recv_timeout(Duration::from_secs(6 * 3600)) {
                             if let Some(data) = action.strip_prefix("queue:") {
-                                let mut accepted = false;
-                                if relay.is_some()
-                                    && pending.is_none()
-                                    && let Ok(item) =
-                                        serde_json::from_str::<serde_json::Value>(data)
-                                    && let Some(ip) =
-                                        device["ip"].as_str().and_then(|v| v.parse().ok())
-                                    && let Some(token) = item["token"].as_str().map(str::to_owned)
-                                    && let Some(url) =
-                                        item["url"].as_str().and_then(|v| Url::parse(v).ok())
-                                    && let Some(track) = item["track"].as_u64()
-                                    && let Some(slot) = Slot::acquire()
-                                {
+                                let accepted = (|| {
+                                    let item = serde_json::from_str::<TvReplacement>(data).ok()?;
+                                    if !item.immediate
+                                        && (pending.is_some() || waiting_track.is_some())
+                                    {
+                                        return None;
+                                    }
+                                    let ip = device["ip"].as_str()?.parse().ok()?;
+                                    let slot = Slot::acquire()?;
                                     let (tx, rx) = sync_channel(1);
-                                    let ticket = generation;
-                                    pending = Some(rx);
-                                    accepted = thread::Builder::new()
+                                    let track = item.track;
+                                    let immediate = item.immediate;
+                                    let cancelled = Arc::new(AtomicBool::new(false));
+                                    let worker_cancelled = cancelled.clone();
+                                    thread::Builder::new()
                                         .name("brisa-next".into())
                                         .spawn(move || {
                                             let _slot = slot;
-                                            if let Ok((guard, link)) =
-                                                crate::http::tv_relay::start(ip, &token, url, None)
-                                            {
-                                                let _ = tx.send((
-                                                    ticket,
-                                                    guard,
-                                                    format!("queue:{track}:{link}"),
-                                                ));
+                                            for (index, candidate) in item.candidates {
+                                                if worker_cancelled.load(Ordering::Acquire) {
+                                                    break;
+                                                }
+                                                if let Ok(url) = Url::parse(&candidate)
+                                                    && let Ok(route) =
+                                                        crate::http::tv_relay::start_queued(
+                                                            ip,
+                                                            &item.token,
+                                                            url,
+                                                        )
+                                                {
+                                                    let _ = tx.send((index, route));
+                                                    break;
+                                                }
                                             }
                                         })
-                                        .is_ok();
-                                }
+                                        .ok()?;
+                                    pending = Some(PendingTvRoute {
+                                        track,
+                                        immediate,
+                                        route: rx,
+                                        cancelled,
+                                    });
+                                    Some(())
+                                })();
                                 let _ = output.try_send(
-                                    if accepted {
+                                    if accepted.is_some() {
                                         r#""ok""#
                                     } else {
                                         r#""unsupported""#
@@ -358,31 +489,39 @@ impl CastSession {
                                 );
                                 continue;
                             }
-                            if action == "unqueue" {
-                                generation = generation.wrapping_add(1);
+                            if action == "unqueue" && pending.as_ref().is_some_and(|p| !p.immediate)
+                            {
+                                pending = None;
                             }
                             if action == "position"
-                                && let Some(rx) = pending.as_ref()
+                                && let Some(p) = pending.as_ref()
                             {
-                                match rx.try_recv() {
-                                    Ok((ticket, guard, line)) => {
+                                match p.route.try_recv() {
+                                    Ok((index, (guard, address))) => {
+                                        let track = p.track;
+                                        let verb = if p.immediate { "replace" } else { "queue" };
                                         pending = None;
-                                        if ticket == generation {
-                                            if writeln!(writer, "{line}").is_err() {
-                                                break;
+                                        if writeln!(writer, "{verb}:{track}:{address}").is_err() {
+                                            break;
+                                        }
+                                        let Some(Ok(answer)) = reader.next() else {
+                                            break;
+                                        };
+                                        if answer == r#""ok""# {
+                                            if let Some(previous) = waiting_track.replace(track)
+                                                && previous != active_track
+                                            {
+                                                routes.remove(&previous);
                                             }
-                                            let Some(Ok(answer)) = reader.next() else {
-                                                break;
-                                            };
-                                            if answer == r#""ok""# {
-                                                queued.push_back(guard);
-                                                while queued.len() > 3 {
-                                                    queued.pop_front();
-                                                }
-                                            }
+                                            routes.insert(track, (index, guard));
+                                        } else {
+                                            failed_track = Some(track);
                                         }
                                     }
-                                    Err(TryRecvError::Disconnected) => pending = None,
+                                    Err(TryRecvError::Disconnected) => {
+                                        failed_track = Some(p.track);
+                                        pending = None;
+                                    }
                                     Err(TryRecvError::Empty) => {}
                                 }
                             }
@@ -402,11 +541,72 @@ impl CastSession {
                             if writeln!(writer, "{action}").is_err() {
                                 break;
                             }
-                            let Some(Ok(reply)) = reader.next() else {
+                            let Some(Ok(mut reply)) = reader.next() else {
                                 break;
                             };
+                            if action == "position"
+                                && let Ok(mut position) =
+                                    serde_json::from_str::<serde_json::Value>(&reply)
+                                && let Some(object) = position.as_object_mut()
+                            {
+                                if let Some(track) = object
+                                    .get("track")
+                                    .and_then(|v| v.as_u64())
+                                    .and_then(|v| u32::try_from(v).ok())
+                                {
+                                    if track != active_track {
+                                        if active_track == 0 {
+                                            drop(relay.take());
+                                        }
+                                        routes.remove(&active_track);
+                                        active_track = track;
+                                    }
+                                    if waiting_track == Some(track) {
+                                        waiting_track = None;
+                                    }
+                                    if let Some((index, _)) = routes.get(&track) {
+                                        object.insert(
+                                            "sourceIndex".into(),
+                                            serde_json::json!(*index),
+                                        );
+                                    }
+                                }
+                                if let Some(track) = failed_track.take() {
+                                    object.insert("failedTrack".into(), serde_json::json!(track));
+                                }
+                                if let Some(track) = object
+                                    .get("failedTrack")
+                                    .and_then(|v| v.as_u64())
+                                    .and_then(|v| u32::try_from(v).ok())
+                                    && waiting_track == Some(track)
+                                    && track != active_track
+                                {
+                                    waiting_track = None;
+                                    routes.remove(&track);
+                                }
+                                if let Some(stopped) =
+                                    object.get("stopped").and_then(|v| v.as_bool())
+                                {
+                                    // Samsung briefly reports STOPPED during seeks and track changes.
+                                    if stopped && pending.is_none() && waiting_track.is_none() {
+                                        let since = stopped_since
+                                            .get_or_insert_with(std::time::Instant::now);
+                                        power.set(since.elapsed() < Duration::from_secs(30));
+                                    } else {
+                                        stopped_since = None;
+                                        power.set(true);
+                                    }
+                                }
+                                reply = position.to_string();
+                            } else if action == "unqueue"
+                                && reply == r#""ok""#
+                                && let Some(track) = waiting_track.take()
+                            {
+                                routes.remove(&track);
+                            }
+                            let stopping = action == "stop" && reply == r#""ok""#;
                             let _ = output.try_send(reply);
-                            if action == "stop" {
+                            if stopping {
                                 break;
                             }
                         }
@@ -457,32 +657,48 @@ impl Playback {
             }
             return true;
         }
-        if data.len() > 16_384 {
+        if data.len() > 52_000 {
             return false;
         }
         let Ok(message) = serde_json::from_str::<Message>(data) else {
             return false;
         };
+        if data.len() > 16_384 && !matches!(&message, Message::Tvqueue { .. }) {
+            return false;
+        }
         match message {
             Message::Tvqueue {
                 id,
                 url,
                 token,
                 track,
+                urls,
+                allow_http,
+                immediate,
             } => {
                 if let Some(cast) = &self.cast
                     && cast.id == id
-                    && track > 0
-                    && let Ok(uri) = Url::parse(&url)
-                    && uri.scheme() == "https"
-                    && uri.username().is_empty()
-                    && uri.password().is_none()
-                    && matches!(uri.host(), Some(Host::Domain(host)) if host.contains('.') && !host.ends_with(".local") && !host.ends_with(".invalid"))
                 {
-                    let _ = cast.commands.try_send(format!(
-                        "queue:{}",
-                        serde_json::json!({"url":uri.as_str(),"token":token,"track":track})
-                    ));
+                    let candidates: Vec<_> = std::iter::once(url)
+                        .chain(urls.into_iter().take(5))
+                        .enumerate()
+                        .filter_map(|(index, raw)| {
+                            tv_candidate(&raw, allow_http).map(|uri| (index, uri.to_string()))
+                        })
+                        .collect();
+                    if track > 0
+                        && !candidates.is_empty()
+                        && token.len() == 48
+                        && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+                        && let Ok(data) = serde_json::to_string(&TvReplacement {
+                            track,
+                            token,
+                            candidates,
+                            immediate,
+                        })
+                    {
+                        let _ = cast.commands.try_send(format!("queue:{data}"));
+                    }
                 }
             }
             Message::Tvcontrol { id, action } => {
@@ -503,7 +719,41 @@ impl Playback {
                     let _ = cast.commands.try_send(action);
                 }
             }
-            Message::Discover { id } => self.cast = CastSession::discover(id),
+            Message::Discover { id } => {
+                let ready = self
+                    .mp4
+                    .as_ref()
+                    .and_then(|m| m.active.get())
+                    .and_then(|(relay, _)| relay.2.clone());
+                self.cast = CastSession::discover(id, ready);
+            }
+            Message::Mp4stop { id } => {
+                if self.mp4.as_ref().is_some_and(|m| m.id == id) {
+                    self.mp4 = None;
+                }
+            }
+            Message::Mp4 { id, url, token } => {
+                self.mp4 = None;
+                if let Ok(url) = Url::parse(&url)
+                    && url.scheme() == "http"
+                    && let Some(slot) = Slot::acquire()
+                {
+                    let (tx, ready) = sync_channel(1);
+                    self.mp4 = Some(Mp4Session {
+                        id,
+                        ready,
+                        active: Default::default(),
+                    });
+                    let _ = thread::Builder::new()
+                        .name("brisa-mp4".into())
+                        .spawn(move || {
+                            let _slot = slot;
+                            if let Ok(route) = crate::http::tv_relay::desktop(&token, url) {
+                                let _ = tx.send(route);
+                            }
+                        });
+                }
+            }
             Message::Cancelcast { id } => {
                 if self.cast.as_ref().is_some_and(|cast| cast.id == id) {
                     self.cast = None;
@@ -620,7 +870,41 @@ impl Playback {
             });
     }
 
+    pub fn is_active_media(&self, uri: &str, method: &str) -> bool {
+        matches!(method, "GET" | "HEAD")
+            && self
+                .mp4
+                .as_ref()
+                .and_then(|m| m.active.get())
+                .is_some_and(|(_, address)| uri == address)
+    }
+
     pub fn response(&self, uri: &str, method: &str) -> Option<WebResourceResponse> {
+        if let Some(raw) = uri.strip_prefix("https://brisa.invalid/player-mp4?id=") {
+            let mut data = "false".to_owned();
+            if let Some(m) = &self.mp4
+                && method == "GET"
+                && Some(m.id) == raw.parse().ok()
+            {
+                if m.active.get().is_none() {
+                    match m.ready.try_recv() {
+                        Ok(route) => {
+                            let _ = m.active.set(route);
+                        }
+                        Err(TryRecvError::Empty) => data = "null".to_owned(),
+                        _ => (),
+                    }
+                }
+                if let Some((_, address)) = m.active.get() {
+                    data = serde_json::json!(address).to_string();
+                }
+            }
+            return Some(
+                WebResourceResponse::new(data.into_bytes())
+                    .content_type("application/json")
+                    .header("Cache-Control", "no-store"),
+            );
+        }
         if let Some(raw) = uri.strip_prefix("https://brisa.invalid/player-tv-read?id=") {
             let mut data = "null".to_string();
             if let Some(cast) = &self.cast
@@ -807,7 +1091,7 @@ fn tv_redirect_smoke() {
     use std::time::Duration;
     let model = std::env::var("BRISA_TEST_RENDERER").unwrap();
     assert!(!model.is_empty());
-    let session = crate::player_transport::CastSession::discover(1).unwrap();
+    let session = crate::player_transport::CastSession::discover(1, None).unwrap();
     let devices: serde_json::Value = serde_json::from_str(
         &session
             .events

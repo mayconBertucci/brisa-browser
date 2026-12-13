@@ -40,6 +40,12 @@ $tracks = @{}
 $tracks[$url] = 0
 $track = 0
 $queued = $false
+$queuedUrl = ''
+$replacementUrl = ''
+$replacementUntil = [DateTime]::MinValue
+$settleUntil = [DateTime]::MinValue
+$unknownUri = ''
+$unknownCount = 0
 $mime = if ($request.mpeg) { 'video/mpeg' } elseif ($request.hls) { 'application/vnd.apple.mpegurl' } else { 'video/mp4' }
 $features = if ($request.hls) { '*' } else { 'DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000' }
 $escaped = [Security.SecurityElement]::Escape($url)
@@ -59,40 +65,98 @@ for ($i=0; $i -lt 24; $i++) {
         [Console]::WriteLine('"playing"')
         while ($action = [Console]::ReadLine()) {
             try {
-                $position = Invoke-Transport 'GetPositionInfo' @($instance)
-                if ($position[3] -and $tracks.ContainsKey([string]$position[3])) {
-                    if ($url -ne $position[3]) { $queued = $false }
-                    $url = [string]$position[3]
-                    $track = $tracks[$url]
+                $position = $null
+                try { $position = Invoke-Transport 'GetPositionInfo' @($instance) }
+                catch { if ($action -ne 'position' -and !$action.StartsWith('replace:')) { throw } }
+                if ($null -eq $position) { $position = @($null,$null,$null,$null,$null) }
+                $uri = [string]$position[3]
+                if ($uri -and $tracks.ContainsKey($uri)) {
+                    if ($url -ne $uri) {
+                        $oldUrl = $url
+                        $url = $uri
+                        $track = $tracks[$url]
+                        $tracks.Remove($oldUrl)
+                        if ($uri -eq $queuedUrl) { $queued = $false; $queuedUrl = '' }
+                        if ($uri -eq $replacementUrl) { $replacementUrl = '' }
+                        $settleUntil = [DateTime]::UtcNow.AddSeconds(4)
+                    }
                 }
                 $current = Read-Seconds $position[4]
                 $duration = Read-Seconds $position[1]
                 if ($action -eq 'position') {
                     $transport = Invoke-Transport 'GetTransportInfo' @($instance)
-                    if ($position[3] -eq $url -or (!$position[3] -and $transport[0] -in 'STOPPED','TRANSITIONING')) {
-                        [Console]::WriteLine((ConvertTo-Json -Compress -InputObject @{
-                            track=$track; queued=$queued; seconds=$current; duration=$duration; paused=($transport[0] -eq 'PAUSED_PLAYBACK')
-                            stopped=($transport[0] -eq 'STOPPED'); moving=($transport[0] -eq 'PLAYING')
-                        }))
-                        continue
+                    $state = [string]$transport[0]
+                    $settling = [DateTime]::UtcNow -lt $settleUntil
+                    if (!$uri -or $uri -eq $url -or $replacementUrl -or $settling -or $state -eq 'TRANSITIONING') {
+                        $unknownCount = 0
+                        $result = @{
+                            track=$track; queued=$queued; seconds=$current; duration=$duration
+                            paused=($state -eq 'PAUSED_PLAYBACK')
+                            stopped=($state -eq 'STOPPED' -and !$settling -and !$replacementUrl)
+                            moving=($state -eq 'PLAYING' -and $uri -eq $url)
+                        }
+                        if ($uri -ne $url -or $state -eq 'TRANSITIONING') {
+                            $result.seconds = $null
+                            $result.duration = $null
+                        }
+                        if ($replacementUrl -and [DateTime]::UtcNow -gt $replacementUntil) {
+                            $result.failedTrack = $tracks[$replacementUrl]
+                            $tracks.Remove($replacementUrl)
+                            $replacementUrl = ''
+                        }
+                        [Console]::WriteLine((ConvertTo-Json -Compress -InputObject $result))
+                    } else {
+                        if ($unknownUri -eq $uri) { $unknownCount++ }
+                        else { $unknownUri = $uri; $unknownCount = 1 }
+                        if ($unknownCount -ge 3) { [Console]::WriteLine('"changed"'); exit }
+                        [Console]::WriteLine('{"transient":true}')
                     }
+                    continue
                 }
-                if ($position[3] -ne $url) { [Console]::WriteLine('"changed"'); exit }
-                if ($action.StartsWith('queue:')) {
+                if ($uri -and $uri -ne $url) {
+                    [Console]::WriteLine('"unsupported"')
+                    continue
+                }
+                if ($action.StartsWith('queue:') -or $action.StartsWith('replace:')) {
                     $parts = $action -split ':',3
                     $nextUrl = $parts[2]
                     $nextMeta = $meta.Replace($escaped,[Security.SecurityElement]::Escape($nextUrl))
-                    $null = Invoke-Transport 'SetNextAVTransportURI' @($instance,$nextUrl,$nextMeta)
+                    if ($parts[0] -eq 'replace') {
+                        # SetAVTransportURI is supported by renderers that omit the optional Next action.
+                        $null = Invoke-Transport 'SetAVTransportURI' @($instance,$nextUrl,$nextMeta)
+                        try {
+                            $null = Invoke-Transport 'Play' @($instance,'1')
+                        } catch {
+                            try { $null = Invoke-Transport 'SetAVTransportURI' @($instance,$url,$meta.Replace($escaped,[Security.SecurityElement]::Escape($url))) } catch {}
+                            throw
+                        }
+                        if ($replacementUrl) { $tracks.Remove($replacementUrl) }
+                        if ($queuedUrl) { $tracks.Remove($queuedUrl) }
+                        $queuedUrl = ''
+                        $queued = $false
+                        $replacementUrl = $nextUrl
+                        $replacementUntil = [DateTime]::UtcNow.AddSeconds(15)
+                        $settleUntil = [DateTime]::UtcNow.AddSeconds(7)
+                    } else {
+                        $null = Invoke-Transport 'SetNextAVTransportURI' @($instance,$nextUrl,$nextMeta)
+                        if ($queuedUrl) { $tracks.Remove($queuedUrl) }
+                        $queuedUrl = $nextUrl
+                        $queued = $true
+                    }
                     $tracks[$nextUrl] = [int]$parts[1]
-                    $queued = $true
                     [Console]::WriteLine('"ok"')
                     continue
                 }
                 switch ($action) {
                     'next' { $null = Invoke-Transport 'Next' @($instance) }
-                    'unqueue' { $queued = $false; $null = Invoke-Transport 'SetNextAVTransportURI' @($instance,'','') }
-                    'pause' { $null = Invoke-Transport 'Pause' @($instance) }
-                    'resume' { $null = Invoke-Transport 'Play' @($instance, '1') }
+                    'unqueue' {
+                        $null = Invoke-Transport 'SetNextAVTransportURI' @($instance,'','')
+                        if ($queuedUrl) { $tracks.Remove($queuedUrl) }
+                        $queuedUrl = ''
+                        $queued = $false
+                    }
+                    'pause' { $null = Invoke-Transport 'Pause' @($instance); $settleUntil = [DateTime]::UtcNow.AddSeconds(4) }
+                    'resume' { $null = Invoke-Transport 'Play' @($instance, '1'); $settleUntil = [DateTime]::UtcNow.AddSeconds(4) }
                     'stop' { $null = Invoke-Transport 'Stop' @($instance) }
                     { $_ -in 'back','forward' } {
                         $offset = if ($action -eq 'back') { -10 } else { 10 }
@@ -100,21 +164,12 @@ for ($i=0; $i -lt 24; $i++) {
                         $seconds = [Math]::Max(0, [int]($current + $offset))
                         if ($duration -gt 0) { $seconds = [Math]::Min($seconds, [int]($duration - 1)) }
                         $seek = [TimeSpan]::FromSeconds($seconds).ToString('hh\:mm\:ss')
-                        $confirmed = $false
-                        foreach ($unit in 'REL_TIME','ABS_TIME') {
-                            try { $null = Invoke-Transport 'Seek' @($instance, $unit, $seek) } catch {
-                                continue
-                            }
-                            for ($n=0; $n -lt 5; $n++) {
-                                Start-Sleep -Milliseconds 350
-                                $after = Invoke-Transport 'GetPositionInfo' @($instance)
-                                if ($after[3] -ne $url) { throw 'Source changed' }
-                                $actual = Read-Seconds $after[4]
-                                if ($null -ne $actual -and [Math]::Abs($actual - $seconds) -le 3) { $confirmed=$true; break }
-                            }
-                            if ($confirmed) { break }
+                        try {
+                            $null = Invoke-Transport 'Seek' @($instance, 'REL_TIME', $seek)
+                        } catch {
+                            $null = Invoke-Transport 'Seek' @($instance, 'ABS_TIME', $seek)
                         }
-                        if (!$confirmed) { throw 'Seek unsupported' }
+                        $settleUntil = [DateTime]::UtcNow.AddSeconds(4)
                     }
                     default { throw 'Unknown control' }
                 }

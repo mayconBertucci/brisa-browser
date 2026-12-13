@@ -4655,8 +4655,11 @@ fn prepare_center(
                 let uri = request.uri();
                 let method = request.method();
                 if let Some(transport) = &transport {
+                    let transport = transport.borrow();
+                    if transport.is_active_media(&uri, &method) {
+                        return None;
+                    }
                     transport
-                        .borrow()
                         .response(&uri, &method)
                         .or_else(|| player::response(&uri, &method))
                 } else {

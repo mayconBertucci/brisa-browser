@@ -107,6 +107,22 @@ fn open_with_range(
     range: Option<(u64, u64)>,
     budget: Option<Duration>,
 ) -> io::Result<Connection> {
+    open_target(host, path, accept, port, secure, range, budget, None)
+}
+
+// HTTP video connects to a validated numeric address. Only the Host header
+// carries the authority, so WinHTTP never resolves an untrusted name again.
+#[allow(clippy::too_many_arguments)]
+fn open_target(
+    host: &str,
+    path: &str,
+    accept: &str,
+    port: u16,
+    secure: bool,
+    range: Option<(u64, u64)>,
+    budget: Option<Duration>,
+    authority: Option<&str>,
+) -> io::Result<Connection> {
     let host = crate::chrome::wide(host);
     let path = crate::chrome::wide(path);
     let mut headers = format!("Accept: {accept}\r\n");
@@ -116,6 +132,9 @@ fn open_with_range(
         } else {
             headers.push_str(&format!("Range: bytes={start}-{end}\r\n"));
         }
+    }
+    if let Some(authority) = authority {
+        headers.push_str(&format!("Host: {authority}\r\n"));
     }
     let headers = crate::chrome::wide(&headers);
     // SAFETY: All request strings are nul-terminated. Each WinHTTP handle is
