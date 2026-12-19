@@ -584,7 +584,9 @@ fn open_clear(url: &mut Url, mut offset: Option<u64>, allow_full: bool) -> io::R
                 *url = url.join(&source.location()?).map_err(io::Error::other)?;
                 url.set_fragment(None);
             }
-            400 | 416 if allow_full && offset == Some(0) => offset = None,
+            // Some origins reject the initial Range probe with 406 instead of 416.
+            // Retry once without Range only for sequential desktop playback.
+            400 | 406 | 416 if allow_full && offset == Some(0) => offset = None,
             200 | 206 => return clear_response(source, code, offset, allow_full),
             code => return Err(io::Error::other(format!("HTTP {code}"))),
         }
