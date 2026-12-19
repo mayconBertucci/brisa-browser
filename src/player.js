@@ -2467,7 +2467,7 @@ function addonStreamRank(media, hint, detected) {
   if ((media.dash || media.transport) && !globalThis.MediaSource && !globalThis.ManagedMediaSource) return null;
   const direct = !media.hls && !media.dash && !media.transport;
   const unsupportedContainer = direct && mediaType && !video.canPlayType(mediaType);
-  if (unsupportedContainer && format !== "mkv") return null;
+  // Container support hints are not definitive; retain the source as a low-priority fallback.
   const codec = /\b(?:hevc|hev1|hvc1|[xh][. ]?265)\b/iu.test(hint) ? "hvc1.1.6.L93.B0"
     : /\bav0?1\b/iu.test(hint) ? "av01.0.08M.08"
       : /\bvp0?9\b/iu.test(hint) ? "vp09.00.10.08"
