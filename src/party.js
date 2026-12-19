@@ -28,6 +28,7 @@
   const auth = get("party-auth");
   const join = get("party-join");
   const acceptVideo = get("accept-video");
+  const shareVideo = get("share-video");
   const unlockVideo = get("unlock-video");
   const voiceJoin = get("voice-join");
   const mic = get("toggle-mic");
@@ -41,6 +42,9 @@
   let voiceEnabled = false;
   let user = null;
   let userPhoto = "";
+  let serverProfile = null;
+  let localProfile = {};
+  const profilePrefix = "brisa-play-profile-v1:";
   const firebase = service?.content === "firebase";
   const userInput = get("party-user");
   const googleButton = get("google-signin");
@@ -108,9 +112,12 @@
       ...(post ? { headers, body: JSON.stringify(data ?? {}) } : {}),
       credentials: desktop ? "omit" : "same-origin", redirect: "error", signal: AbortSignal.timeout(timeout),
     });
-    const result = await response.json();
+    const result = await response.json().catch(error => {
+      if (response.ok) throw error;
+      return {};
+    });
     if (!response.ok) {
-      const error = new Error(result.error);
+      const error = new Error(result.error || "O servidor não conseguiu concluir a solicitação.");
       error.status = response.status;
       throw error;
     }
@@ -118,9 +125,23 @@
   }
 
   function account(profile) {
-    const name = profile?.username ?? null;
+    serverProfile = profile?.username ? {
+      username: profile.username, photo: profile.photo || "",
+      accountId: profile.accountId,
+    } : null;
+    localProfile = {};
+    for (const key of profileKeys()) {
+      try {
+        const saved = JSON.parse(localStorage.getItem(key));
+        if (!saved) continue;
+        if (typeof saved.username === "string" && saved.username.trim() && saved.username.length <= 48) localProfile.username = saved.username;
+        if (typeof saved.photo === "string" && saved.photo.length <= 1600 && /^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/u.test(saved.photo)) localProfile.photo = saved.photo;
+        break;
+      } catch {}
+    }
+    const name = localProfile.username ?? serverProfile?.username ?? null;
     user = name;
-    userPhoto = profile?.photo ?? "";
+    userPhoto = localProfile.photo ?? serverProfile?.photo ?? "";
     auth.hidden = desktop || !!name;
     approval.hidden = !name || !pairId;
     if (pairId) get("approve-code").textContent = pairId.slice(0, 6).toUpperCase();
@@ -132,8 +153,11 @@
     loginPanel.hidden = !desktop || !!name;
     join.hidden = !name || !!pairId;
     get("party-name").textContent = name ?? "";
-    get("open-profile").replaceChildren(...(name ? [avatar(name, userPhoto)] : [profileIcon.cloneNode(true)]));
-    iconLabel(get("open-profile"), name ? "Meu perfil" : "Entrar ou criar uma conta");
+    const headerName = document.createElement("span");
+    headerName.className = "profile-header-name";
+    headerName.textContent = name ?? "";
+    get("open-profile").replaceChildren(...(name ? [avatar(name, userPhoto), headerName] : [profileIcon.cloneNode(true)]));
+    iconLabel(get("open-profile"), name ? "Meu perfil · " + name : "Entrar ou criar uma conta");
     join.querySelector('[value="create"]').textContent = currentShare() ? "Criar sala com este vídeo" : "Criar sala";
   }
 
@@ -340,16 +364,28 @@
     loginButton.hidden = false;
   }
 
+  function profileKeys() {
+    if (!serverProfile) return [];
+    const keys = [];
+    if (/^[0-9a-f]{64}$/u.test(serverProfile.accountId)) keys.push(profilePrefix + serverProfile.accountId);
+    if (desktop && credential?.profileScope) keys.push(profilePrefix + credential.profileScope);
+    return keys;
+  }
+
   function sessionCredential(value) {
     if (typeof value?.access !== "string" || !/^[0-9a-f]{64}$/u.test(value.access)) return null;
     const refresh = typeof value.refresh === "string" && /^[\x21-\x7e]{20,4096}$/u.test(value.refresh) ? value.refresh : "";
-    return { access: value.access, refresh };
+    const profileScope = /^[0-9a-f-]{36}$/u.test(value.profileScope) ? value.profileScope : "";
+    return { access: value.access, refresh, profileScope };
   }
 
   function rememberSession(value) {
     credential = sessionCredential(value);
     try {
-      if (credential) localStorage.setItem(storedSessionKey, JSON.stringify(credential));
+      if (credential) {
+        credential.profileScope ||= crypto.randomUUID();
+        localStorage.setItem(storedSessionKey, JSON.stringify(credential));
+      }
       else localStorage.removeItem(storedSessionKey);
     } catch {}
   }
@@ -359,6 +395,7 @@
     loginButton.disabled = true;
     try {
       if (credential) {
+        if (!credential.profileScope) rememberSession(credential);
         message("Verificando sua sessão…");
         const saved = credential;
         const state = await api("session");
@@ -374,7 +411,7 @@
             const restored = await api("resume", { refresh: saved.refresh });
             if (saved !== credential) return;
             if (!sessionCredential(restored) || typeof restored.username !== "string") throw Error("Não foi possível restaurar sua sessão.");
-            rememberSession(restored);
+            rememberSession({ ...restored, profileScope: saved.profileScope });
             account(restored);
             message("");
             return;
@@ -485,6 +522,17 @@
   const profileName = get("profile-name");
   const profilePhoto = get("profile-photo");
   const profileStatus = get("profile-status");
+  let refreshingProfile = false;
+  window.addEventListener("focus", async () => {
+    if (!user || profileDialog.open || refreshingProfile) return;
+    const original = serverProfile;
+    const session = credential;
+    refreshingProfile = true;
+    try {
+      const current = await api("session");
+      if (current.username && !profileDialog.open && serverProfile === original && credential === session) account(current);
+    } catch {} finally { refreshingProfile = false; }
+  });
 
   function avatar(name, photo) {
     const badge = document.createElement("span");
@@ -508,7 +556,7 @@
   photoLabel.append(photoHelp);
   profileName.addEventListener("input", () => {
     profileStatus.textContent = "";
-    if (!chosenPhoto) get("profile-preview").replaceChildren(avatar(profileName.value, ""));
+    if (!chosenPhoto && !userPhoto) get("profile-preview").replaceChildren(avatar(profileName.value, ""));
   });
   profilePhoto.addEventListener("change", async () => {
     const file = profilePhoto.files[0];
@@ -543,8 +591,8 @@
     if (!user) { void openDialog(true); return; }
     profileName.value = user;
     profilePhoto.value = "";
-    chosenPhoto = userPhoto;
-    profileStatus.textContent = "";
+    chosenPhoto = "";
+    profileStatus.textContent = Object.keys(localProfile).length ? localProfileNotice : "";
     get("profile-preview").replaceChildren(avatar(user, userPhoto));
     if (!profileDialog.open) profileDialog.showModal();
   }
@@ -558,19 +606,43 @@
     showProfile();
   });
   get("room-profile").addEventListener("click", showProfile);
+  const localProfileNotice = "Perfil salvo neste dispositivo. O servidor ainda não aceita alterações de perfil.";
   profileForm.addEventListener("submit", async event => {
     event.preventDefault();
-    const submit = event.submitter;
+    const submit = profileForm.querySelector('button[type="submit"]');
+    if (submit.disabled || !serverProfile) return;
+    const original = serverProfile;
+    const keys = profileKeys();
+    const username = profileName.value.trim();
+    if (!username) { profileStatus.textContent = "Digite seu nome."; return; }
+    const changes = { ...localProfile };
+    if (username !== user) changes.username = username;
+    if (chosenPhoto) changes.photo = chosenPhoto;
+    if (!Object.keys(changes).length) { profileStatus.textContent = "Perfil atualizado."; return; }
     submit.disabled = true;
     profileStatus.textContent = "Salvando…";
     try {
-      const updated = await api("profile", { username: profileName.value, photo: chosenPhoto });
-      if (!user || !profileDialog.open) return;
-      account(updated);
+      let updated;
+      try {
+        updated = await api("profile", changes);
+      } catch (error) {
+        if (error.status !== 404 || !keys.length || serverProfile !== original) throw error;
+        try { localStorage.setItem(keys[0], JSON.stringify(changes)); }
+        catch { throw Error("Não foi possível salvar o perfil neste dispositivo."); }
+      }
+      if (serverProfile !== original) return;
+      if (updated) {
+        for (const key of keys) {
+          try { localStorage.removeItem(key); } catch {}
+        }
+      }
+      account(updated || original);
+      if (!profileDialog.open) return;
       profileName.value = user;
-      chosenPhoto = userPhoto;
+      chosenPhoto = "";
+      profilePhoto.value = "";
       get("profile-preview").replaceChildren(avatar(user, userPhoto));
-      profileStatus.textContent = "Perfil salvo.";
+      profileStatus.textContent = updated ? "Perfil salvo." : localProfileNotice;
     } catch (error) {
       profileStatus.textContent = error.message || "Não foi possível salvar seu perfil.";
     } finally { submit.disabled = false; }
@@ -578,16 +650,36 @@
   get("party-logout").addEventListener("click", logout);
   get("room-logout").addEventListener("click", () => { profileDialog.close(); void logout(); });
   window.addEventListener("storage", event => {
+    if (serverProfile && profileKeys().includes(event.key)) {
+      if (!profileDialog.open) account(serverProfile);
+      return;
+    }
     if (!desktop || event.key !== storedSessionKey) return;
     if (event.newValue === null) {
       credential = null;
       resetPair();
       if (room) closeRoom();
       account(null);
-    } else if (!room) {
-      try { credential = sessionCredential(JSON.parse(event.newValue)); } catch {}
+    } else {
+      let next;
+      try { next = sessionCredential(JSON.parse(event.newValue)); } catch {}
+      if (!next) return;
+      const sameAccount = credential?.access === next.access || (next.profileScope && credential?.profileScope === next.profileScope);
+      credential = next;
+      if (!sameAccount) {
+        profileDialog.close();
+        if (room) closeRoom();
+        account(null);
+      }
+      if (!profileDialog.open) void connectAccount(false);
     }
   });
+  if (desktop && credential) void connectAccount(false);
+  else if (!desktop && !pairId && !invited) {
+    void api("session").then(current => {
+      if (current.username && !user && !dialog.open) account(current);
+    }).catch(() => {});
+  }
   join.addEventListener("submit", async event => {
     event.preventDefault();
     if (!user || room || joining) return;
@@ -597,15 +689,16 @@
     if (!creating && !code) { message("Informe o código do convite.", true); invite.focus(); return; }
     const playback = creating ? currentShare() : null;
     const currentVideo = session;
+    const alias = get("party-alias").value;
     const buttons = join.querySelectorAll('button[type="submit"]');
     joining = true;
     buttons.forEach(button => { button.disabled = true; });
     try {
       const result = await api(creating ? "create" : "join", {
-        code, alias: get("party-alias").value,
+        code, alias,
         ...(playback && { playback }),
       });
-      room = { code: result.code, peer: result.self, cursor: 0, accepted: "", revision: 0 };
+      room = { code: result.code, alias, createdHere: creating, cursor: 0, accepted: "", revision: 0, failures: 0 };
       const active = room;
       if (result.playback && result.playback.source.url === session?.entry.url) room.accepted = result.playback.source.url;
       dialog.close();
@@ -618,19 +711,12 @@
       updateRoom(result);
       get("copy-code").focus({ preventScroll: true });
       dock.scrollIntoView({ block: "nearest" });
-      if (creating && playback && !result.playback) {
-        try {
-          await send("playback", { action: "share", ...playback });
-          if (room === active && session === currentVideo) {
-            room.accepted = playback.source.url;
-          }
-        } catch (error) {
-          if (room === active) message(error.message, true);
-        }
+      if (creating && playback && !result.playback && session === currentVideo) {
+        await shareCurrentVideo();
       } else if (creating && currentVideo && !playback) {
         message("Sala criada. Abra um link HTTPS público de vídeo para compartilhar.");
       }
-      if (room === active) window.setTimeout(poll, 800);
+      schedulePoll(active);
     } catch (error) { message(error.message, true); }
     finally {
       joining = false;
@@ -643,43 +729,91 @@
     return api("r/" + room.code + "/" + action, data);
   }
 
-  async function poll() {
-    const active = room;
-    if (!active) return;
-    try {
-      const state = await send("state", { after: active.cursor });
-      if (active !== room) return;
-      if (active.disconnected) message("");
-      active.disconnected = false;
-      updateRoom(state);
-    } catch (error) {
-      if (active !== room) return;
-      if ([401, 404].includes(error.status)) {
-        closeRoom();
-        void openDialog();
-        message(error.message, true);
-        return;
-      }
-      active.disconnected = true;
-      message("Reconectando à sala…", true);
-    }
-    if (room === active) window.setTimeout(poll, active.disconnected ? 1800 : 800);
+  function schedulePoll(active, delay) {
+    if (!active || room !== active || active.polling) return;
+    clearTimeout(active.timer);
+    const interval = active.failures ? Math.min(15_000, 2_000 * 2 ** (active.failures - 1))
+      : voiceEnabled || (!document.hidden && !dock.hidden) ? 1_250 : room.accepted ? 2_500 : 6_000;
+    active.timer = window.setTimeout(() => void poll(active), delay ?? interval);
   }
 
-  function updateRoom(state) {
+  window.addEventListener("online", () => schedulePoll(room, 0));
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !room?.failures) schedulePoll(room, 0);
+  });
+
+  async function poll(active) {
+    if (active !== room || active.polling) return;
+    active.polling = true;
+    let started = performance.now();
+    let rejoined = false;
+    try {
+      let state;
+      try {
+        state = await send("state", { after: active.cursor });
+      } catch (error) {
+        if (error.status !== 404 || active !== room) throw error;
+        started = performance.now();
+        state = await api("join", { code: active.code, alias: active.alias });
+        rejoined = true;
+      }
+      if (active !== room) return;
+      const received = snapshotTime(started);
+      if (active.failures) message("");
+      active.failures = 0;
+      if (rejoined && voiceEnabled) {
+        for (const [id, peer] of peers) removePeer(id, peer);
+        try { await send("voice", { enabled: true }); }
+        catch {
+          if (active !== room) return;
+          stopVoice();
+          message("O áudio perdeu a conexão. Ative Ouvir sala novamente.", true);
+        }
+      }
+      if (active !== room) return;
+      updateRoom(state, received);
+    } catch (error) {
+      if (active !== room) return;
+      if ([401, 403, 404, 409].includes(error.status)) {
+        closeRoom();
+        void openDialog().then(() => { if (!room) message(error.message, true); });
+        return;
+      }
+      if (!active.failures++) message("Reconectando à sala…", true);
+      refreshRoomControls();
+    } finally {
+      active.polling = false;
+      schedulePoll(active);
+    }
+  }
+
+  function snapshotTime(started) {
+    const now = performance.now();
+    return now - Math.min(750, Math.max(0, (now - started) / 2));
+  }
+
+  function isHost(active = room) {
+    if (active?.state && !("host" in active.state)) return active.createdHere;
+    return !!active?.state?.host && active.state.host === active.state.self;
+  }
+
+  function updateRoom(state, received = performance.now()) {
     if (!room) return;
-    room.cursor = state.cursor;
-    room.state = state;
-    room.received = performance.now();
+    const previousCursor = room.cursor;
+    room.cursor = Math.max(previousCursor, state.cursor);
+    const newerPlayback = (room.state?.playback?.revision ?? 0) > (state.playback?.revision ?? 0);
+    room.state = newerPlayback ? { ...state, playback: room.state.playback, now: room.state.now } : state;
+    if (!newerPlayback) room.received = received;
     const members = get("room-members");
-    const signature = JSON.stringify(state.members);
+    const signature = JSON.stringify([state.self, state.host, state.members]);
     if (members.dataset.state !== signature) {
       participants.textContent = state.members.length === 1 ? "1 participante" : state.members.length + " participantes";
       members.dataset.state = signature;
       members.replaceChildren(...state.members.map(member => {
         const person = document.createElement("li");
         const label = document.createElement("span");
-        label.textContent = member.peer === state.self ? member.name + " (você)" : member.name;
+        label.textContent = member.name + (member.peer === state.host ? " (anfitrião)" : "")
+          + (member.peer === state.self ? " (você)" : "");
         person.append(avatar(member.name, member.photo), label);
         return person;
       }));
@@ -687,6 +821,7 @@
     const chat = get("room-chat");
     const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 28;
     for (const item of state.messages) {
+      if (item.id <= previousCursor) continue;
       const line = document.createElement("article");
       line.className = "chat-line";
       line.classList.toggle("chat-own", item.peer === state.self);
@@ -709,11 +844,13 @@
     }
     while (chat.childElementCount > 60) chat.firstElementChild.remove();
     if (atBottom) chat.scrollTop = chat.scrollHeight;
+    refreshRoomControls();
     applyPlayback();
     if (voiceEnabled) void updateVoice(state).catch(() => message("A voz perdeu a conexão. Ative Ouvir sala novamente.", true));
   }
 
   function closeRoom() {
+    clearTimeout(room?.timer);
     room = null;
     stopVoice();
     releaseControls();
@@ -724,8 +861,22 @@
     get("room-status").textContent = "";
   }
 
+  function refreshRoomControls() {
+    const host = isHost();
+    shareVideo.hidden = !host;
+    shareVideo.disabled = !host || !!(room.failures || room.command);
+    const enabled = host && !room.failures && !room.command;
+    for (const id of ["room-play", "room-pause", "room-back", "room-forward"]) get(id).disabled = !enabled;
+    if (get("shared-controls").hidden) return;
+    mediaPlay.hidden = !host;
+    skipBack.hidden = !host;
+    skipForward.hidden = !host;
+  }
+
   function releaseControls() {
     get("shared-controls").hidden = true;
+    unlockVideo.hidden = true;
+    mediaPlay.hidden = false;
     refreshSeek();
     skipBack.hidden = false;
     skipForward.hidden = false;
@@ -775,17 +926,45 @@
     };
   }
 
-  get("share-video").addEventListener("click", async () => {
-    const active = room;
+  shareVideo.addEventListener("click", shareCurrentVideo);
+
+  async function shareCurrentVideo() {
+    if (!isHost() || room.failures || room.command) return;
     const playback = currentShare();
-    if (!active || !playback) { message("Abra um vídeo HTTPS público, sem parâmetros de acesso, para compartilhar.", true); return; }
+    if (!playback) {
+      message("Abra um vídeo HTTPS público, sem parâmetros de acesso, para compartilhar.", true);
+      return;
+    }
+    await changePlayback({ action: "share", ...playback });
+  }
+
+  async function changePlayback(data) {
+    const active = room;
+    const currentVideo = session;
+    const started = performance.now();
+    active.command = true;
+    refreshRoomControls();
     try {
-      await send("playback", { action: "share", ...playback });
+      const result = await send("playback", data);
       if (room !== active) return;
-      if (session?.entry.url === playback.source.url) active.accepted = playback.source.url;
-      message("Vídeo compartilhado.");
-    } catch (error) { if (room === active) message(error.message, true); }
-  });
+      if (data.action === "share") {
+        if (session === currentVideo) active.accepted = data.source.url;
+        message("Vídeo compartilhado.");
+      }
+      if (result.playback?.revision >= (active.state.playback?.revision ?? 0)) {
+        active.state = { ...active.state, playback: result.playback, now: result.now };
+        active.received = snapshotTime(started);
+      }
+    } catch (error) {
+      if (room === active) message(error.message || "Não foi possível atualizar o vídeo da sala.", true);
+    } finally {
+      active.command = false;
+      if (room === active) {
+        refreshRoomControls();
+        applyPlayback();
+      }
+    }
+  }
 
   window.addEventListener("brisa-play-local-source", event => {
     if (!room?.accepted || event.detail === room.accepted) return;
@@ -798,14 +977,21 @@
     if (!current) return;
     room.accepted = current.source.url;
     applyPlayback();
-    if (!current.paused) void video.play().catch(() => { unlockVideo.hidden = false; });
+    if (!current.paused) playSharedVideo(room, session);
     hideChat();
     get("screen").scrollIntoView({ block: "nearest" });
   });
 
+  function playSharedVideo(active, currentVideo) {
+    void video.play().catch(error => {
+      if (room === active && session === currentVideo && !active.state.playback?.paused
+          && error.name === "NotAllowedError") unlockVideo.hidden = false;
+    });
+  }
+
   function applyPlayback() {
     const playback = room?.state?.playback;
-    if (!playback) return;
+    if (!playback || room.command) return;
     const { source } = playback;
     const accepted = room.accepted === source.url;
     acceptVideo.hidden = accepted;
@@ -823,38 +1009,66 @@
     }
     stopButton.hidden = true;
     get("shared-controls").hidden = false;
+    refreshRoomControls();
     refreshSeek();
-    if (video.readyState < 1) return;
-    const elapsed = (room.state.now - playback.updated + performance.now() - room.received) / 1000;
-    const target = Math.min(video.duration || Infinity, playback.position + (playback.paused ? 0 : elapsed));
-    const threshold = room.revision === playback.revision ? 2 : .45;
+    if (video.readyState < 1 || session?.failed) return;
+    const elapsed = Math.max(0, room.state.now - playback.updated + performance.now() - room.received) / 1000;
+    const expected = playback.position + (playback.paused ? 0 : elapsed);
+    const range = source.mode === "vod" ? seekRange() : null;
+    const target = range ? Math.max(range[0], Math.min(range[1], expected)) : expected;
+    const changed = room.revision !== playback.revision;
     room.revision = playback.revision;
-    if (source.mode === "vod" && Math.abs(video.currentTime - target) > threshold) video.currentTime = target;
+    if (source.mode === "vod" && !video.seeking && Math.abs(video.currentTime - target) > (changed ? 0.35 : 1.5)) {
+      video.currentTime = target;
+    }
     if (playback.paused) {
       video.pause();
       unlockVideo.hidden = true;
     } else if (video.paused && !video.ended && unlockVideo.hidden) {
-      void video.play().catch(error => {
-        if (error.name === "NotAllowedError" && room) unlockVideo.hidden = false;
-      });
+      playSharedVideo(room, session);
     }
   }
 
   video.addEventListener("loadedmetadata", applyPlayback);
   unlockVideo.addEventListener("click", async () => {
-    try { await video.play(); unlockVideo.hidden = true; }
-    catch { message("Não foi possível iniciar o vídeo neste aparelho.", true); }
+    const active = room;
+    const currentVideo = session;
+    if (!active?.accepted || active.state.playback?.paused) return;
+    try {
+      await video.play();
+      if (room === active && session === currentVideo) {
+        unlockVideo.hidden = true;
+        applyPlayback();
+      }
+    } catch {
+      if (room === active && session === currentVideo) message("Não foi possível iniciar o vídeo neste aparelho.", true);
+    }
   });
   for (const [id, action, delta] of [
     ["room-play", "play"], ["room-pause", "pause"], ["room-back", "seek", -10], ["room-forward", "seek", 10],
   ]) {
-    get(id).addEventListener("click", async () => {
-      const source = room?.state?.playback?.source.url;
-      if (!source || room.accepted !== source) return;
-      if (action === "play") void video.play().catch(() => {});
-      else if (action === "pause") video.pause();
-      try { await send("playback", { action, source, delta }); }
-      catch (error) { message(error.message, true); }
+    get(id).addEventListener("click", () => {
+      const playback = room?.state?.playback;
+      if (!isHost() || room.failures || room.command || !playback || room.accepted !== playback.source.url
+          || session?.entry.url !== playback.source.url) return;
+      const range = playback.source.mode === "vod" ? seekRange() : null;
+      if (action === "seek" && !range) return;
+      let position = video.currentTime;
+      if (action === "seek") {
+        position = Math.max(range[0], Math.min(range[1], position + delta));
+        video.currentTime = position;
+      } else if (action === "play") {
+        if (video.ended && range) {
+          position = range[0];
+          video.currentTime = position;
+        }
+        void video.play().catch(() => {});
+      } else {
+        video.pause();
+      }
+      const paused = action === "seek" ? video.paused : action === "pause";
+      const command = "host" in room.state ? { action: "sync", position, paused } : { action, delta };
+      void changePlayback({ ...command, source: playback.source.url });
     });
   }
 

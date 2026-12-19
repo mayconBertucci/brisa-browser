@@ -23,3 +23,9 @@ Reproduce un MP4 compatible bajo demanda en Brisa para Windows. En el menú de t
 - The Windows bridge handles discovery, relay ownership and teardown in `src/player_transport.rs`. The receiver accepts only the selected TV's IPv4 address. The control credential is independent of the media URL. The desktop cannot pass a replacement media address through the state message.
 - `src/tv_remote.rs` validates requests and exposes a narrow session state. The browser receiver in `src/tv_remote.html` reports position and handles input. The desktop follows the TV clock in `src/player.js`. Playback between devices is approximate and buffering can cause temporary drift.
 - Run the Rust tests and `node verify-tv-reads.mjs`. For the two-page smoke test use `node verify-tv-receiver.cjs <sample.mp4>` with playwright-core and Chrome available. The fixture should allow seeking and last at least 40 seconds. This test substitutes the desktop transport with a local test server. Confirm actual device pairing, pause, seek, autoplay and disconnection separately.
+
+## 1.0.20
+
+- PT-BR — O receptor pareado troca progresso e comandos na mesma conexão lógica. A retomada usa o histórico do PC. Vídeos sem suporte a saltos ficam no PC.
+- EN — The paired receiver exchanges progress and commands in one round trip. Resume uses PC history. Non-seekable playback stays on the PC.
+- ES — El receptor vinculado intercambia el progreso y los comandos en una misma petición. La reanudación usa el historial del PC. Los vídeos sin acceso aleatorio se reproducen solo en el PC.

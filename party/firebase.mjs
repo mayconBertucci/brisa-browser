@@ -64,15 +64,37 @@ async function googleIdentity(method, data, google = false) {
   throw new IdentityError(401, "Não foi possível entrar. Confira seus dados e a confirmação do e-mail.");
 }
 
-async function confirmAccount(idToken, refresh, google = false) {
-  const { users } = await googleIdentity("lookup", { idToken }, google);
+const webpPrefix = "data:image/webp;base64,";
+// Firebase Auth stores a URL (max. 2048 characters). Keep the small thumbnail
+// in the fragment so it is never sent as a request path or query string.
+const avatarPrefix = new URL("/brisa-play/#brisa-webp-v1=", process.env.BRISA_PARTY_ORIGIN
+  ?? process.env.RENDER_EXTERNAL_URL ?? `http://localhost:${process.env.PORT ?? 8787}`).href;
+function storedPhoto(value) {
+  if (!value.startsWith(webpPrefix)) return value;
+  return avatarPrefix + Buffer.from(value.slice(webpPrefix.length), "base64").toString("base64url");
+}
+
+function readPhoto(value) {
+  if (!value?.startsWith(avatarPrefix)) return value;
+  return webpPrefix + Buffer.from(value.slice(avatarPrefix.length), "base64url").toString("base64");
+}
+
+function cleanName(value) {
+  return typeof value === "string" ? value.replace(/[\p{C}]/gu, "").trim().slice(0, 48) : "";
+}
+
+async function confirmAccount(idToken, refresh, google = null) {
+  const { users } = await googleIdentity("lookup", { idToken }, !!google);
   const account = users?.[0];
   if (!account?.localId || !account.emailVerified || account.disabled) return null;
   const provider = account.providerUserInfo?.find(item => item.providerId === "google.com");
+  const googlePhoto = provider?.photoUrl || google?.photoUrl || "";
+  const googleName = cleanName(provider?.displayName) || cleanName(google?.displayName) || cleanName(google?.fullName);
   return {
     id: account.localId,
-    username: (account.displayName || provider?.displayName)?.replace(/[\p{C}]/gu, "").trim().slice(0, 48) || "Participante " + account.localId.slice(-5),
-    photo: account.photoUrl || provider?.photoUrl || "",
+    username: cleanName(account.displayName) || googleName || "Participante " + account.localId.slice(-5),
+    photo: readPhoto(account.photoUrl) || googlePhoto,
+    googlePhoto,
     refresh,
     idToken,
   };
@@ -123,7 +145,11 @@ export async function signInGoogle(credential, { rawNonce, expectedNonce }, orig
     throw new IdentityError(403, "Esta conta exige uma verificação adicional. Use o método de acesso cadastrado.");
   }
   if (typeof result.idToken !== "string" || !result.idToken) throw googleFailure();
-  const account = await confirmAccount(result.idToken, result.refreshToken, true);
+  // Only use fields from the credential after Firebase accepted it.
+  const account = await confirmAccount(result.idToken, result.refreshToken, {
+    displayName: result.displayName, fullName: result.fullName || claims.name,
+    photoUrl: result.photoUrl || claims.picture,
+  });
   if (!account) throw new IdentityError(401, "Use uma conta Google com e-mail verificado.");
   return { ...account, created: result.isNewUser === true };
 }
@@ -131,11 +157,18 @@ export async function signInGoogle(credential, { rawNonce, expectedNonce }, orig
 export async function updateFirebaseProfile(refresh, expectedId, { username, photo }) {
   const account = await restoreFirebaseAccount(refresh);
   if (account.id !== expectedId) throw new IdentityError(401, "Entre na sua conta novamente.");
+  const changes = {};
+  if (username !== undefined) changes.displayName = username;
+  if (photo) changes.photoUrl = storedPhoto(photo);
+  else if (photo === "") changes.deleteAttribute = ["PHOTO_URL"];
   const updated = await googleIdentity("update", {
-    idToken: account.idToken, displayName: username, ...(photo ? { photoUrl: photo } : { deleteAttribute: ["PHOTO_URL"] }),
-    returnSecureToken: true,
+    idToken: account.idToken, ...changes, returnSecureToken: true,
   });
-  return { username, photo, refresh: updated.refreshToken ?? account.refresh };
+  if (updated.localId !== expectedId || (username !== undefined && updated.displayName !== username)
+      || (photo !== undefined && (readPhoto(updated.photoUrl) || "") !== photo)) {
+    throw new IdentityError(502, "Não foi possível confirmar a alteração do perfil.");
+  }
+  return { googlePhoto: account.googlePhoto, refresh: updated.refreshToken ?? account.refresh };
 }
 
 export async function restoreFirebaseAccount(refresh) {
@@ -158,7 +191,7 @@ export async function restoreFirebaseAccount(refresh) {
   }
   if (!response.ok) throw new IdentityError(401, "Sua sessão expirou. Entre novamente.");
   const { id_token: idToken, refresh_token: next } = await response.json();
-  const account = await confirmAccount(idToken, next);
+  const account = await confirmAccount(idToken, next || refresh);
   if (!account) throw new IdentityError(401, "Entre com um endereço de e-mail confirmado.");
   return account;
 }

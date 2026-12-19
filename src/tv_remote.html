@@ -48,6 +48,7 @@
     #transport { margin-top: auto; padding: 1.35rem; background: #0b1512f5; border: 1px solid var(--edge); border-radius: 1rem; box-shadow: 0 1rem 3rem #0005 }
     #title { font-size: 2.7rem; font-size: clamp(1.75rem, 3.6vw, 3.6rem); line-height: 1.04; letter-spacing: -.04em; overflow-wrap: break-word }
     #episode { margin-top: .45rem }
+    #episode-art { float:right; width:clamp(7rem,15vw,14rem); aspect-ratio:16/9; object-fit:cover; margin:0 0 .6rem 1rem; border-radius:.6rem }
     #transport .row { margin-top: .9rem }
     progress { appearance: none; width: 100%; height: .42rem; border: 0; border-radius: 1rem; overflow: hidden; color: var(--mint); background: #334940 }
     progress::-webkit-progress-bar { background: #334940 }
@@ -100,6 +101,7 @@
           <span id="hint">Setas e OK para navegar · ← ou → para buscar com os controles ocultos</span>
         </header>
         <section id="transport" aria-labelledby="title">
+          <img id="episode-art" alt="" referrerpolicy="no-referrer" hidden>
           <h1 id="title">Brisa Play</h1>
           <p id="episode" class="muted"></p>
           <progress id="progress" max="1" value="0" aria-label="Progresso da reprodução"></progress>
@@ -346,12 +348,18 @@
           seconds: initialSeek === null || video.error ? video.currentTime : Math.max(0, initialSeek),
           duration: initialSeek === null && Number.isFinite(video.duration) ? video.duration : null,
           media: mediaSource,
+          ack: lastCommand,
           paused: video.paused,
           ended: video.ended,
           error: !!video.error
         }));
-        if (token === pairedToken && reply.status === 401) askForPin("A sessão terminou. Conecte a TV novamente.");
-      } catch (_) { /* The next poll sends a fresh position. */ }
+        if (token !== pairedToken) return;
+        if (reply.status === 401) return askForPin("A sessão terminou. Conecte a TV novamente.");
+        if (state && state.duplex) {
+          if (reply.status === 200) receiveState(reply);
+          else disconnected = true; // GET a new snapshot when media changes.
+        }
+      } catch (_) { if (token === pairedToken) disconnected = true; }
       finally {
         reporting = false;
         if (reportAgain) {
@@ -361,17 +369,7 @@
       }
     }
 
-    async function poll() {
-      if (!token) return;
-      const pairedToken = token;
-      try {
-        const reply = await request("GET", "/state");
-        if (token !== pairedToken) return;
-        if (reply.status === 401) {
-          askForPin("A sessão terminou. Conecte a TV novamente.");
-          return;
-        }
-        if (reply.status !== 200) throw new Error("state");
+    function receiveState(reply) {
         state = JSON.parse(reply.responseText);
         disconnected = false;
         if (!Array.isArray(state.episodes)) state.episodes = [];
@@ -379,6 +377,24 @@
         applyCommand(state.command);
         renderTransport();
         if (view !== "transport") renderEpisodes();
+    }
+
+    async function poll() {
+      if (!token) return;
+      const pairedToken = token;
+      try {
+        if (state && state.duplex && media && !disconnected) {
+          await reportProgress();
+          return;
+        }
+        const reply = await request("GET", "/state");
+        if (token !== pairedToken) return;
+        if (reply.status === 401) {
+          askForPin("A sessão terminou. Conecte a TV novamente.");
+          return;
+        }
+        if (reply.status !== 200) throw new Error("state");
+        receiveState(reply);
         reportProgress();
       } catch (_) {
         if (token !== pairedToken) return;
@@ -386,7 +402,10 @@
         disconnected = true;
         renderTransport();
       } finally {
-        if (token === pairedToken) pollTimer = setTimeout(poll, 1000);
+        if (token === pairedToken) {
+          const interval = disconnected ? 1600 : !state || !state.duplex ? 1000 : video.paused ? 850 : 550;
+          pollTimer = setTimeout(poll, interval);
+        }
       }
     }
 
@@ -457,6 +476,14 @@
         : !media ? "Aguardando vídeo do computador." : "");
       if (notice.textContent !== message) notice.textContent = message;
       if (!state) return;
+      const image = byId("episode-art");
+      if ((image.getAttribute("src") || "") !== (state.artwork || "")) {
+        image.hidden = true;
+        image.onload = () => { image.hidden = false; };
+        image.onerror = () => { image.hidden = true; };
+        if (state.artwork) image.src = state.artwork;
+        else image.removeAttribute("src");
+      }
       byId("title").textContent = state.title || "Brisa Play";
       const currentPosition = state.episodes.findIndex(item => item.index === state.current);
       const episode = state.episodes[currentPosition];
@@ -505,7 +532,7 @@
         if (view === "seasons") {
           button(container, seasonLabel(item), () => { season = item; page = 0; show("episodes"); });
         } else {
-          const control = button(container, episodeLabel(item), async () => {
+          const control = button(container, (item.watched ? "✓ " : "") + episodeLabel(item), async () => {
             if (await action("episode:" + item.index)) show("transport", "toggle");
           });
           if (item.index === state.current) control.setAttribute("aria-current", "true");

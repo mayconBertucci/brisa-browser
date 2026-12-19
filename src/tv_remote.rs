@@ -184,6 +184,7 @@ fn public_state(state: &Value, media: &str, ip: Ipv4Addr) -> Value {
                 "number": episode["number"].as_u64(),
                 "name": display_text(&episode["name"], 160),
                 "index": episode["index"].as_u64()?,
+                "watched": episode["watched"] == true,
             }))
         })
         .collect();
@@ -204,6 +205,12 @@ fn public_state(state: &Value, media: &str, ip: Ipv4Addr) -> Value {
 
     json!({
         "title": display_text(&state["title"], 240),
+        "artwork": state["artwork"].as_str().filter(|url| {
+            url.len() < 512 && !url.contains(['?', '#', '\\'])
+                && ["https://images.metahub.space/", "https://image.tmdb.org/", "https://m.media-amazon.com/"]
+                    .iter().any(|base| url.starts_with(base))
+        }),
+        "duplex": true,
         "episodes": episodes,
         "current": state["current"].as_u64(),
         "paused": state["paused"].as_bool().unwrap_or(false),
@@ -381,7 +388,7 @@ fn send(
         Connection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n\
         X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n\
         Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; \
-        connect-src 'self'; media-src http://{ip}:*; base-uri 'none'; frame-ancestors 'none'; form-action 'self'\r\n\r\n"
+        connect-src 'self'; img-src https://images.metahub.space https://image.tmdb.org https://m.media-amazon.com; media-src http://{ip}:*; base-uri 'none'; frame-ancestors 'none'; form-action 'self'\r\n\r\n"
     )?;
     socket.write_all(body.as_bytes())
 }
@@ -471,8 +478,18 @@ fn handle(
             let Some(progress) = parse_progress(&request.body, &session.state) else {
                 return text("400 Bad Request");
             };
+            let ack = progress["ack"].as_u64();
+            if ack.is_some() && ack == session.state["command"]["id"].as_u64() {
+                session.state["command"].take();
+            }
             session.progress = Some(progress);
-            text("204 No Content")
+            // Reuse the progress response for controls on the same connection.
+            // Legacy receivers continue fetching /state separately.
+            if session.progress.as_ref().is_some_and(|p| p["ack"].is_number()) {
+                ("200 OK", "application/json", session.state.to_string())
+            } else {
+                text("204 No Content")
+            }
         }
         _ => text("400 Bad Request"),
     }
@@ -519,6 +536,7 @@ fn parse_progress(body: &str, state: &Value) -> Option<Value> {
         "paused": value["paused"].as_bool()?,
         "ended": value["ended"].as_bool()?,
         "error": value["error"],
+        "ack": value["ack"].as_i64(),
     }))
 }
 

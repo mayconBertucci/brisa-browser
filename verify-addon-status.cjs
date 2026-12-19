@@ -7,6 +7,7 @@ let version='1.0',hits=0,offline=false;
 const url='https://test.example/private/manifest.json?key=hidden';
 await p.route('**/*',r=>{
  const u=new URL(r.request().url()),path=u.pathname;
+ if(u.hostname==='images.metahub.space')return r.fulfill({path:'src/play-icon.png'});
  if(u.hostname==='test.example'){
   const headers={'access-control-allow-origin':'*'};
   if(offline)return r.fulfill({status:503,headers,body:''});
@@ -30,6 +31,13 @@ await click('#feature-next');assert.equal(await p.innerText('#feature-title'),'S
 await click('#feature-prev');await click('#feature-details');
 assert.match(await p.innerText('#info-title'),/Duna/);
 
+await p.waitForFunction(()=> document.querySelectorAll('#info-row button').length===6 && [...document.querySelectorAll('#info-row img')].every(i=>!i.hidden && i.naturalWidth));
+for(const width of [1440,390]){
+ await p.setViewportSize({width,height:900});
+ const grid=await p.locator('#info-row').evaluate(el=>({rows:new Set([...el.children].map(c=>c.offsetTop)).size,overflow:el.scrollWidth>el.clientWidth+1}));
+ assert.deepEqual(grid,{rows:2,overflow:false});
+}
+await p.setViewportSize({width:1250,height:840});
 await click('#info-save');await click('#info-close');await p.reload();
 await click('[data-page-link=saved]');await p.waitForSelector('#items .catalog-entry');
 assert.equal(await p.locator('#items .catalog-entry').count(),1);
@@ -40,6 +48,11 @@ await click('[data-page-link=series]');assert.equal(await p.locator('#items .cat
 await click('[data-page-link=movie]');assert.equal(await p.locator('#items .catalog-entry').count(),8);
 await click('#nav-search');await p.fill('#search','Interestelar');await p.waitForFunction(()=>document.querySelectorAll('#items .catalog-entry').length===1);
 await click('#brand-home');
+await p.evaluate(()=>{showAddonSources(catalog.find(e=>e.imdb==='tt0138257'))});
+await p.waitForFunction(()=>document.querySelectorAll('#addon-details .related-titles button').length===6 && [...document.querySelectorAll('#addon-details .related-titles img')].filter(i=>!i.hidden && i.naturalWidth).length===6);
+console.log('PASS six covers for O Rei do Gado');
+await p.evaluate(()=>stop());
+
 for(const width of [1440,1024,390,350]){
  await p.setViewportSize({width,height:900});
 

@@ -53,7 +53,7 @@ pub fn start(
     if url.scheme() != "https" {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    start_for(ip, token, url, browser, false, mp4_only)
+    start_for(ip, token, url, browser, mp4_only)
 }
 
 // Only original HTTP media URLs use the isolated MP4 path.
@@ -66,14 +66,37 @@ pub fn start_queued(
     if !matches!(url.scheme(), "http" | "https") {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    start_for(ip, token, url, None, false, mp4_only)
+    start_for(ip, token, url, None, mp4_only)
 }
 
-pub fn desktop(token: &str, url: Url) -> io::Result<(Relay, String)> {
-    if url.scheme() != "http" {
+pub fn desktop(token: &str, mut url: Url) -> io::Result<((Relay, String), Option<Forward>)> {
+    if url.scheme() != "http" || token.len() != 48 || !token.bytes().all(|c| c.is_ascii_hexdigit())
+    {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    start_for(Ipv4Addr::LOCALHOST, token, url, None, true, true)
+    let original = url.clone();
+    let video = open_clear(&mut url, Some(0), true)?;
+    let bytes = video.prefix()?;
+    let (kind, ext) = container(video.mime, &bytes)?;
+    if !video.partial {
+        return forward_route(token, original, video, bytes, kind, ext);
+    }
+    let cache = Arc::new(Cache {
+        original: (original != url).then_some(original),
+        kind,
+        total: video.total.ok_or(io::ErrorKind::InvalidData)?,
+        bytes,
+        browser: None,
+    });
+    let prepared = (kind == "video/mp4").then(|| Prepared(url.clone(), cache.clone()));
+    let (mut relay, address) = listen(
+        Ipv4Addr::LOCALHOST,
+        token,
+        ext,
+        move |socket, path, stop, stage| serve(socket, path, url.clone(), stop, stage, &cache),
+    )?;
+    relay.2 = prepared;
+    Ok(((relay, address), None))
 }
 
 fn start_for(
@@ -81,13 +104,9 @@ fn start_for(
     token: &str,
     mut url: Url,
     browser: Option<BrowserRead>,
-    desktop: bool,
     mp4_only: bool,
 ) -> io::Result<(Relay, String)> {
-    if !(ip.is_private() || (desktop && ip == Ipv4Addr::LOCALHOST))
-        || token.len() != 48
-        || !token.bytes().all(|c| c.is_ascii_hexdigit())
-    {
+    if !ip.is_private() || token.len() != 48 || !token.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     // Buffer the beginning before asking a renderer to play. Some TVs issue several
@@ -120,9 +139,12 @@ fn start_for(
             2 * 1024 * 1024
         };
         let mut destination = url.clone();
-        let (response, kind, total) = open_video(&mut destination, Some((0, initial - 1)))?;
+        let (response, mut kind, total) = open_video(&mut destination, Some((0, initial - 1)))?;
         if isolated {
             url = destination;
+            if kind == BINARY {
+                kind = "video/mp4";
+            }
         }
         let mut bytes = vec![0; total.min(initial) as usize];
         let mut filled = 0;
@@ -151,12 +173,9 @@ fn start_for(
     {
         return Err(io::ErrorKind::Unsupported.into());
     }
-    let prepared = desktop.then(|| Prepared(url.clone(), cache.clone()));
-    let (mut relay, address) = listen(ip, token, "mp4", move |socket, path, stop, stage| {
+    listen(ip, token, "mp4", move |socket, path, stop, stage| {
         serve(socket, path, url.clone(), stop, stage, &cache)
-    })?;
-    relay.2 = prepared;
-    Ok((relay, address))
+    })
 }
 
 #[path = "tv_live.rs"]
@@ -281,6 +300,37 @@ fn renderer_resumes_after_long_pause() {
     assert!(received.ends_with(b"end"));
 }
 
+fn media_request(socket: &TcpStream, path: &str) -> io::Result<(bool, Option<(u64, u64)>)> {
+    // On Windows accepted sockets inherit the nonblocking listener mode.
+    // Each renderer connection has its own worker with bounded blocking I/O.
+    socket.set_nonblocking(false)?;
+    socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+    socket.set_write_timeout(Some(Duration::from_secs(15)))?;
+    let mut lines = BufReader::new(socket.take(8192)).lines();
+    let request = lines.next().ok_or(io::ErrorKind::InvalidInput)??;
+    let mut parts = request.split_ascii_whitespace();
+    let method = parts.next().unwrap_or("");
+    if !matches!(method, "HEAD" | "GET") || parts.next() != Some(path) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut requested = None;
+    for line in &mut lines {
+        let line = line?;
+        if line.is_empty() {
+            return Ok((method == "HEAD", requested));
+        }
+        if let Some((name, value)) = line.split_once(':')
+            && name.eq_ignore_ascii_case("range")
+        {
+            if requested.is_some() {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            requested = Some(range(value.trim()).ok_or(io::ErrorKind::InvalidInput)?);
+        }
+    }
+    Err(io::ErrorKind::InvalidInput.into())
+}
+
 fn serve(
     mut socket: TcpStream,
     path: &str,
@@ -289,30 +339,7 @@ fn serve(
     stage: &std::sync::atomic::AtomicU8,
     cache: &Cache,
 ) -> io::Result<()> {
-    // On Windows accepted sockets inherit the nonblocking listener mode.
-    // Each renderer connection has its own worker with bounded blocking I/O.
-    socket.set_nonblocking(false)?;
-    socket.set_read_timeout(Some(Duration::from_secs(5)))?;
-    socket.set_write_timeout(Some(Duration::from_secs(15)))?;
-    let mut lines = BufReader::new((&socket).take(8192)).lines();
-    let request = lines.next().ok_or(io::ErrorKind::InvalidInput)??;
-    let mut parts = request.split_ascii_whitespace();
-    let method = parts.next().unwrap_or("");
-    if !matches!(method, "HEAD" | "GET") || parts.next() != Some(path) {
-        return Ok(());
-    }
-    let mut requested = None;
-    for line in &mut lines {
-        let line = line?;
-        if line.is_empty() {
-            break;
-        }
-        if let Some((name, value)) = line.split_once(':')
-            && name.eq_ignore_ascii_case("range")
-        {
-            requested = Some(range(value.trim()).ok_or(io::ErrorKind::InvalidInput)?);
-        }
-    }
+    let (head, requested) = media_request(&socket, path)?;
     stage.fetch_max(2, Ordering::Relaxed);
     let (begin, end) = requested.unwrap_or((0, cache.total - 1));
     let end = end.min(cache.total - 1);
@@ -338,7 +365,7 @@ fn serve(
     headers.push_str("contentFeatures.dlna.org: DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000\r\nConnection: close\r\n\r\n");
     socket.write_all(headers.as_bytes())?;
     stage.fetch_max(4, Ordering::Relaxed);
-    if method == "HEAD" {
+    if head {
         return Ok(());
     }
     socket.set_write_timeout(None)?;
@@ -387,7 +414,7 @@ fn serve(
             }
             Err(error) => return Err(error),
         };
-        if total != cache.total || kind != cache.kind {
+        if total != cache.total || (kind != cache.kind && kind != BINARY) {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let before = cursor;
@@ -455,10 +482,77 @@ fn clear_destination(url: &Url) -> io::Result<(&str, u16)> {
     Ok((host, port))
 }
 
-fn open_clear_mp4(
-    url: &mut Url,
-    offset: u64,
-) -> io::Result<(super::Connection, &'static str, u64)> {
+const MAX_VIDEO: u64 = 128 * 1024 * 1024 * 1024;
+const BINARY: &str = "application/octet-stream";
+
+fn clear_mime(value: &str) -> io::Result<&'static str> {
+    match value
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "video/mp4" | "video/x-m4v" | "application/mp4" => Ok("video/mp4"),
+        "video/webm" => Ok("video/webm"),
+        "video/x-matroska" | "video/matroska" => Ok("video/x-matroska"),
+        BINARY | "binary/octet-stream" => Ok(BINARY),
+        _ => Err(io::ErrorKind::Unsupported.into()),
+    }
+}
+
+fn container(mime: &str, prefix: &[u8]) -> io::Result<(&'static str, &'static str)> {
+    // A filename or generic MIME type alone must never turn HTML into local media.
+    let detected = if prefix.get(4..8) == Some(b"ftyp") && prefix.len() >= 12 {
+        ("video/mp4", "mp4")
+    } else if prefix.starts_with(b"\x1a\x45\xdf\xa3") {
+        // EBML DocType identifies the container independently of the link extension.
+        if prefix.windows(7).any(|s| s == b"\x42\x82\x84webm") {
+            ("video/webm", "webm")
+        } else if prefix.windows(11).any(|s| s == b"\x42\x82\x88matroska") {
+            ("video/x-matroska", "mkv")
+        } else {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+    } else {
+        return Err(io::ErrorKind::Unsupported.into());
+    };
+    if mime != BINARY && mime != detected.0 {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok(detected)
+}
+
+struct ClearVideo {
+    source: super::Connection,
+    mime: &'static str,
+    total: Option<u64>,
+    partial: bool,
+}
+
+impl ClearVideo {
+    fn prefix(&self) -> io::Result<Vec<u8>> {
+        let limit = if self.partial { 128 * 1024 } else { 4096 };
+        let mut bytes = vec![0; self.total.unwrap_or(limit).min(limit) as usize];
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut filled = 0;
+        while filled < bytes.len() {
+            if Instant::now() >= deadline {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            let n = self.source.read(&mut bytes[filled..])?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        bytes.truncate(filled);
+        Ok(bytes)
+    }
+}
+
+fn open_clear(url: &mut Url, mut offset: Option<u64>, allow_full: bool) -> io::Result<ClearVideo> {
     let deadline = Instant::now() + Duration::from_secs(14);
     for _ in 0..5 {
         let (host, port) = clear_destination(url)?;
@@ -480,38 +574,269 @@ fn open_clear_mp4(
             "*/*",
             port,
             false,
-            Some((offset, u64::MAX)),
+            offset.map(|start| (start, u64::MAX)),
             Some(budget),
             Some(&url[url::Position::BeforeHost..url::Position::AfterPort]),
         )?;
-        match source.status()? {
+        let code = source.status()?;
+        match code {
             301 | 302 | 303 | 307 | 308 => {
                 *url = url.join(&source.location()?).map_err(io::Error::other)?;
                 url.set_fragment(None);
             }
-            206 => {
-                let mime = source.header(WINHTTP_QUERY_CONTENT_TYPE)?;
-                if !matches!(
-                    mime.split(';')
-                        .next()
-                        .unwrap_or("")
-                        .trim()
-                        .to_ascii_lowercase()
-                        .as_str(),
-                    "video/mp4" | "application/octet-stream"
-                ) {
-                    return Err(io::ErrorKind::Unsupported.into());
-                }
-                let total = range_total(&source.header(WINHTTP_QUERY_CONTENT_RANGE)?, offset)?;
-                if total > 128 * 1024 * 1024 * 1024u64 {
-                    return Err(io::ErrorKind::InvalidData.into());
-                }
-                return Ok((source, "video/mp4", total));
-            }
+            400 | 416 if allow_full && offset == Some(0) => offset = None,
+            200 | 206 => return clear_response(source, code, offset, allow_full),
             code => return Err(io::Error::other(format!("HTTP {code}"))),
         }
     }
     Err(io::ErrorKind::InvalidData.into())
+}
+
+fn clear_response(
+    source: super::Connection,
+    code: u32,
+    offset: Option<u64>,
+    allow_full: bool,
+) -> io::Result<ClearVideo> {
+    let mime = clear_mime(&source.header(WINHTTP_QUERY_CONTENT_TYPE)?)?;
+    let total = match code {
+        206 => {
+            let start = offset.ok_or(io::ErrorKind::InvalidData)?;
+            Some(range_total(
+                &source.header(WINHTTP_QUERY_CONTENT_RANGE)?,
+                start,
+            )?)
+        }
+        // A complete response is never valid once a seekable route was promised.
+        200 if allow_full && offset.unwrap_or_default() == 0 => {
+            match source.header(WINHTTP_QUERY_CONTENT_LENGTH) {
+                Ok(length) => Some(
+                    length
+                        .trim()
+                        .parse::<u64>()
+                        .map_err(|_| io::ErrorKind::InvalidData)?,
+                ),
+                Err(e)
+                    if e.raw_os_error() == Some(super::ERROR_WINHTTP_HEADER_NOT_FOUND as i32) =>
+                {
+                    None
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    };
+    if total.is_some_and(|size| size == 0 || size > MAX_VIDEO) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(ClearVideo {
+        source,
+        mime,
+        total,
+        partial: code == 206,
+    })
+}
+
+// A 200 response belongs to a single sequential GET, never the seek cache or TV.
+// Hand the first local socket to the WinHTTP owner so even a single-use link
+// works. Data moves directly under socket backpressure with no full-file copy.
+pub struct Forward {
+    first: std::sync::mpsc::Receiver<TcpStream>,
+    video: ClearVideo,
+    prefix: Vec<u8>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Forward {
+    pub fn run(self) {
+        if let Ok(socket) = self.first.recv_timeout(Duration::from_secs(30)) {
+            drop(self.first);
+            let _ = self.video.send(socket, &self.prefix, &self.stop);
+        }
+    }
+}
+
+impl ClearVideo {
+    fn send(self, mut socket: TcpStream, prefix: &[u8], stop: &AtomicBool) -> io::Result<()> {
+        socket.set_write_timeout(None)?;
+        socket.set_nonblocking(true)?;
+        write_media(&mut socket, prefix, stop)?;
+        let mut left = self.total.unwrap_or(MAX_VIDEO) - prefix.len() as u64;
+        let mut buffer = vec![0; 65536];
+        while left > 0 && !stop.load(Ordering::Acquire) {
+            let n = self.source.read(&mut buffer[..left.min(65536) as usize])?;
+            if n == 0 {
+                if self.total.is_some() {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+                break;
+            }
+            write_media(&mut socket, &buffer[..n], stop)?;
+            left -= n as u64;
+        }
+        Ok(())
+    }
+}
+
+fn forward_headers(kind: &str, total: Option<u64>) -> String {
+    let length = total
+        .map(|n| format!("Content-Length: {n}\r\n"))
+        .unwrap_or_default();
+    format!(
+        "HTTP/1.0 200 OK\r\nContent-Type: {kind}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nAccept-Ranges: none\r\n{length}Connection: close\r\n\r\n"
+    )
+}
+
+fn forward_route(
+    token: &str,
+    original: Url,
+    video: ClearVideo,
+    prefix: Vec<u8>,
+    kind: &'static str,
+    ext: &str,
+) -> io::Result<((Relay, String), Option<Forward>)> {
+    let (tx, first) = std::sync::mpsc::sync_channel(1);
+    let pending = std::sync::Mutex::new(Some(tx));
+    let total = video.total;
+    let headers = forward_headers(kind, total);
+    let route = listen(
+        Ipv4Addr::LOCALHOST,
+        token,
+        ext,
+        move |mut socket, path, stop, _| {
+            let (head, requested) = media_request(&socket, path)?;
+            if requested.is_some_and(|(start, _)| start > 0) {
+                return socket.write_all(b"HTTP/1.0 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+            socket.write_all(headers.as_bytes())?;
+            if head || stop.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            let sender = pending
+                .lock()
+                .map_err(|_| io::ErrorKind::BrokenPipe)?
+                .take();
+            if let Some(sender) = sender {
+                match sender.send(socket) {
+                    Ok(()) => return Ok(()),
+                    Err(e) => socket = e.0,
+                }
+            }
+            // A replay starts at zero with a fresh, independently validated request.
+            let next = open_clear(&mut original.clone(), None, true)?;
+            let bytes = next.prefix()?;
+            if next.total != total || container(next.mime, &bytes)?.0 != kind {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            next.send(socket, &bytes, stop)
+        },
+    )?;
+    let stop = route.0.0.clone();
+    Ok((
+        route,
+        Some(Forward {
+            first,
+            video,
+            prefix,
+            stop,
+        }),
+    ))
+}
+
+#[test]
+fn isolated_container_needs_video_bytes_and_matching_mime() {
+    let webm = b"\x1a\x45\xdf\xa3\x87\x42\x82\x84webm";
+    let mkv = b"\x1a\x45\xdf\xa3\x8b\x42\x82\x88matroska";
+    assert_eq!(container(BINARY, webm).unwrap(), ("video/webm", "webm"));
+    assert_eq!(container("video/x-matroska", mkv).unwrap().1, "mkv");
+    assert_eq!(
+        container(clear_mime("Video/MP4; x=y").unwrap(), b"\0\0\0\x18ftypisom")
+            .unwrap()
+            .1,
+        "mp4"
+    );
+    assert!(container("video/mp4", webm).is_err());
+    assert!(container(BINARY, b"\x1a\x45\xdf\xa3").is_err());
+    assert!(container(BINARY, b"<!doctype html>").is_err());
+    assert!(clear_mime("text/html").is_err());
+}
+
+#[test]
+fn progressive_loopback_preserves_prefix_and_never_promises_seeks() {
+    // Test WinHTTP directly against a fixture. The public-origin filter stays in
+    // place for all real opens, including redirects and replays.
+    let origin = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = origin.local_addr().unwrap().port();
+    let mut body = b"\0\0\0\x18ftypisom".to_vec();
+    body.extend((0..90_000).map(|i| (i % 251) as u8));
+    let sent = body.clone();
+    let provider = thread::spawn(move || {
+        let (mut stream, _) = origin.accept().unwrap();
+        let (head, requested) = media_request(&stream, "/clip").unwrap();
+        assert!(!head && requested == Some((0, i64::MAX as u64)));
+        stream
+            .write_all(b"HTTP/1.0 200 OK\r\nContent-Type: video/mp4\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        stream.write_all(&sent).unwrap();
+    });
+    let source = super::open_target(
+        "127.0.0.1",
+        "/clip",
+        "*/*",
+        port,
+        false,
+        Some((0, u64::MAX)),
+        None,
+        None,
+    )
+    .unwrap();
+    let status = source.status().unwrap();
+    let video = clear_response(source, status, Some(0), true).unwrap();
+    assert!(!video.partial && video.total.is_none());
+    let prefix = video.prefix().unwrap();
+    let (kind, ext) = container(video.mime, &prefix).unwrap();
+    let ((relay, address), forward) = forward_route(
+        &"a".repeat(48),
+        Url::parse("http://unused.invalid/").unwrap(),
+        video,
+        prefix,
+        kind,
+        ext,
+    )
+    .unwrap();
+    assert!(relay.2.is_none());
+    let receiver = thread::spawn(move || {
+        let url = Url::parse(&address).unwrap();
+        let request = |method: &str, start: u64| {
+            let mut socket =
+                TcpStream::connect((Ipv4Addr::LOCALHOST, url.port().unwrap())).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            write!(
+                socket,
+                "{method} {} HTTP/1.0\r\nRange: bytes={start}-\r\n\r\n",
+                url.path()
+            )
+            .unwrap();
+            let mut result = Vec::new();
+            socket.read_to_end(&mut result).unwrap();
+            result
+        };
+        assert_eq!(request("HEAD", 0), forward_headers(kind, None).as_bytes());
+        assert!(request("GET", 20).starts_with(b"HTTP/1.0 416 "));
+        let received = request("GET", 0);
+        assert_eq!(
+            received
+                .strip_prefix(forward_headers(kind, None).as_bytes())
+                .unwrap(),
+            body
+        );
+    });
+    forward.unwrap().run();
+    provider.join().unwrap();
+    receiver.join().unwrap();
+    assert!(forward_headers(kind, Some(1234)).contains("\r\nContent-Length: 1234\r\n"));
 }
 
 #[test]
@@ -533,7 +858,12 @@ fn open_video(
     requested: Option<(u64, u64)>,
 ) -> io::Result<(super::Connection, &'static str, u64)> {
     if url.scheme() == "http" {
-        return open_clear_mp4(url, requested.unwrap_or_default().0);
+        let video = open_clear(url, Some(requested.unwrap_or_default().0), false)?;
+        return Ok((
+            video.source,
+            video.mime,
+            video.total.ok_or(io::ErrorKind::InvalidData)?,
+        ));
     }
     let original = url.origin();
     let mut open_ended = false;

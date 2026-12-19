@@ -9,8 +9,8 @@ const server=http.createServer(async(req,res)=>{
  if(path==='/player-tv')return json(queue.shift()??null);
  if(path==='/player-tv-read')return json(null);
  if(path==='/pair'){paired=true;return res.end('test-token')}
- if(path==='/state')return json({...state,media:base+'/test.mp4'});
- if(path==='/progress'||path==='/action'){let body='';for await(const chunk of req)body+=chunk;if(path==='/progress')progress=JSON.parse(body);else action=body;res.writeHead(204);return res.end()}
+ if(path==='/state')return json({...state,duplex:true,media:base+'/test.mp4'});
+ if(path==='/progress'||path==='/action'){let body='';for await(const chunk of req)body+=chunk;if(path==='/progress'){progress=JSON.parse(body);return json({...state,duplex:true,media:base+'/test.mp4'})}else action=body;res.writeHead(204);return res.end()}
  if(/^\/[a-z0-9_-]+\.(js|css|html|json|png)$/.test(path)&&fs.existsSync('src'+path)){
  res.setHeader('content-type',({'js':'text/javascript','css':'text/css','html':'text/html','json':'application/json','png':'image/png'})[path.split('.').pop()]+';charset=utf-8');return res.end(fs.readFileSync('src'+path))}
  res.writeHead(404);res.end()

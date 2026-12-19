@@ -250,8 +250,36 @@ impl Drop for PendingTvRoute {
 
 struct Mp4Session {
     id: u32,
-    ready: Receiver<LocalRoute>,
-    active: std::cell::OnceCell<LocalRoute>,
+    ready: Receiver<std::io::Result<(LocalRoute, bool)>>,
+    active: std::cell::OnceCell<(LocalRoute, bool)>,
+}
+
+fn desktop_error(error: &std::io::Error) -> serde_json::Value {
+    use serde_json::json;
+    use std::io::ErrorKind;
+    if let Some(status) = error
+        .to_string()
+        .strip_prefix("HTTP ")
+        .and_then(|s| s.parse::<u16>().ok())
+        .filter(|s| (300..=599).contains(s))
+    {
+        return json!({"error":"http","status":status});
+    }
+    let category = match error.kind() {
+        ErrorKind::Unsupported => "unsupported",
+        ErrorKind::AddrNotAvailable
+        | ErrorKind::NetworkUnreachable
+        | ErrorKind::PermissionDenied => "blocked",
+        ErrorKind::InvalidInput | ErrorKind::InvalidData | ErrorKind::UnexpectedEof => "invalid",
+        ErrorKind::TimedOut => "timeout",
+        _ if error.raw_os_error()
+            == Some(windows_sys::Win32::Networking::WinHttp::ERROR_WINHTTP_TIMEOUT as i32) =>
+        {
+            "timeout"
+        }
+        _ => "network",
+    };
+    json!({"error":category})
 }
 
 type TvReply = std::sync::mpsc::SyncSender<(Vec<u8>, u64)>;
@@ -863,7 +891,7 @@ impl Playback {
                     .mp4
                     .as_ref()
                     .and_then(|m| m.active.get())
-                    .and_then(|(relay, _)| relay.2.clone());
+                    .and_then(|((relay, _), _)| relay.2.clone());
                 self.cast = CastSession::discover(id, ready);
             }
             Message::Mp4stop { id } => {
@@ -887,8 +915,17 @@ impl Playback {
                         .name("brisa-mp4".into())
                         .spawn(move || {
                             let _slot = slot;
-                            if let Ok(route) = crate::http::tv_relay::desktop(&token, url) {
-                                let _ = tx.send(route);
+                            match crate::http::tv_relay::desktop(&token, url) {
+                                Ok((route, forward)) => {
+                                    if tx.send(Ok((route, forward.is_none()))).is_ok()
+                                        && let Some(stream) = forward
+                                    {
+                                        stream.run();
+                                    }
+                                }
+                                Err(error) => {
+                                    let _ = tx.send(Err(error));
+                                }
                             }
                         });
                 }
@@ -1026,7 +1063,7 @@ impl Playback {
                 .mp4
                 .as_ref()
                 .and_then(|m| m.active.get())
-                .is_some_and(|(_, address)| uri == address)
+                .is_some_and(|((_, address), _)| uri == address)
     }
 
     pub fn response(&self, uri: &str, method: &str) -> Option<WebResourceResponse> {
@@ -1038,15 +1075,21 @@ impl Playback {
             {
                 if m.active.get().is_none() {
                     match m.ready.try_recv() {
-                        Ok(route) => {
+                        Ok(Ok(route)) => {
                             let _ = m.active.set(route);
                         }
+                        Ok(Err(error)) => data = desktop_error(&error).to_string(),
                         Err(TryRecvError::Empty) => data = "null".to_owned(),
                         _ => (),
                     }
                 }
-                if let Some((_, address)) = m.active.get() {
-                    data = serde_json::json!(address).to_string();
+                if let Some(((_, address), seekable)) = m.active.get() {
+                    data = if *seekable {
+                        serde_json::json!(address)
+                    } else {
+                        serde_json::json!({"address":address,"seekable":false})
+                    }
+                    .to_string();
                 }
             }
             return Some(
@@ -1143,6 +1186,24 @@ impl Playback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_failures_never_reflect_private_source_details() {
+        use serde_json::json;
+        use std::io::Error;
+        assert_eq!(
+            desktop_error(&Error::other("HTTP 403")),
+            json!({"error":"http","status":403})
+        );
+        assert_eq!(
+            desktop_error(&Error::other("HTTP 403 ?token=hidden")),
+            json!({"error":"network"})
+        );
+        assert_eq!(
+            desktop_error(&std::io::ErrorKind::NetworkUnreachable.into()),
+            json!({"error":"blocked"})
+        );
+    }
 
     #[test]
     fn remote_cast_requires_distinct_secret_and_vod_and_ignores_client_media() {
