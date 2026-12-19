@@ -6,7 +6,12 @@ O Brisa guarda configurações, marcadores, abas fixadas, histórico e, quando o
 
 As abas privadas usam uma sessão InPrivate do WebView2. As visitas dessas abas ficam fora do histórico do Brisa. Os arquivos baixados continuam na pasta de destino depois que você fecha a aba.
 
+Os favoritos do Brisa Play ficam no perfil local. A lista guarda identificadores derivados dos títulos e das fontes. Pessoas com acesso a esse perfil podem ver as preferências.
+
 ## Conexões com serviços
+
+- **Catálogo e complementos.** Ao abrir o Brisa Play, as capas podem ser carregadas de images.metahub.space. Ao abrir os complementos instalados ou o diagnóstico, o Brisa consulta os manifestos ativos, inclusive os endereços personalizados, diretamente nos servidores configurados. Os servidores recebem o IP da conexão. A verificação não inicia vídeos. Desative uma fonte para interromper essas verificações. Os resultados ficam temporariamente na memória. O botão de trailer abre o YouTube.
+- **Brisa Play TV experimental.** O receptor com PIN e a sincronização usam HTTP local sem criptografia. Use apenas em redes privadas de confiança e encerre a transmissão ao terminar.
 
 - **Páginas e pesquisas.** Ao navegar, o navegador comunica-se com os sites visitados. Ao pesquisar, envia o termo ao buscador selecionado. Com o Google selecionado, **Sugestões do Google ao digitar** envia termos parciais ao Google para obter sugestões em abas normais. Você pode desativar essa opção em **Configurações › Navegação**. [Política de Privacidade do Google](https://policies.google.com/privacy?hl=pt-BR)
 - **Atualizações.** No perfil padrão, o Brisa consulta as releases públicas do GitHub ao abrir e periodicamente. A requisição inclui a versão do Brisa no identificador do cliente. [Política de Privacidade do GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)

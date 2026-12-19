@@ -124,7 +124,7 @@
     auth.hidden = desktop || !!name;
     approval.hidden = !name || !pairId;
     if (pairId) get("approve-code").textContent = pairId.slice(0, 6).toUpperCase();
-    get("party-title").textContent = pairId ? (name ? "Autorizar este dispositivo" : "Entrar no Brisa Play") : "Assistir em grupo";
+    get("party-title").textContent = pairId ? (name ? "Autorizar este dispositivo" : "Entrar no Brisa Play") : "Salas do Brisa Play";
     if (standalone) {
       if (name) googleButton.hidden = true;
       return;
@@ -190,15 +190,76 @@
     return;
   }
 
+  const rooms = document.createElement("button");
+  rooms.type = "button";
+  rooms.id = "open-rooms";
+  rooms.title = "Criar uma sala ou entrar com um convite";
+  rooms.append(partyButton.querySelector("svg").cloneNode(true), "Salas");
+  get("open-profile").before(rooms);
+  get("party-login-panel").querySelector("p").textContent =
+    "Entre com e-mail ou Google para criar uma sala, convidar amigos e conversar durante o vídeo.";
+  get("join-code").placeholder = "Cole o código do convite";
+  rooms.addEventListener("click", () => {
+    if (room) {
+      showDock(true);
+      dock.scrollIntoView({ block: "nearest" });
+      get("chat-message").focus({ preventScroll: true });
+    } else if (dialog.open) dialog.close();
+    else void openDialog();
+  });
+
+  const largeChat = document.createElement("dialog");
+  largeChat.id = "large-chat";
+  largeChat.setAttribute("aria-label", "Conversa da sala");
+  playerBox.append(largeChat);
+  const expandChat = document.createElement("button");
+  expandChat.type = "button";
+  expandChat.id = "expand-chat";
+  expandChat.textContent = "Ampliar chat";
+  expandChat.setAttribute("aria-haspopup", "dialog");
+  const chatBar = document.createElement("div");
+  chatBar.className = "chat-bar";
+  const participants = document.createElement("span");
+  chatBar.append(participants, expandChat);
+  const chatLog = get("room-chat");
+  chatLog.before(chatBar);
+
+  function resizeChat(large) {
+    if (large === largeChat.open) return;
+    const bottom = chatLog.scrollHeight - chatLog.scrollTop - chatLog.clientHeight < 28;
+    const offset = chatLog.scrollTop;
+    expandChat.textContent = large ? "Reduzir chat" : "Ampliar chat";
+    if (large) {
+      largeChat.append(roomPanel);
+      largeChat.showModal();
+      get("chat-message").focus({ preventScroll: true });
+    } else {
+      largeChat.close();
+      dock.prepend(roomPanel);
+      expandChat.focus({ preventScroll: true });
+    }
+    chatLog.scrollTop = bottom ? chatLog.scrollHeight : offset;
+  }
+  expandChat.addEventListener("click", () => resizeChat(!largeChat.open));
+  largeChat.addEventListener("cancel", event => {
+    event.preventDefault();
+    resizeChat(false);
+  });
+
   function showDock(visible) {
+    if (!visible) resizeChat(false);
+    const reopening = dock.hidden && visible && room;
     dock.hidden = !visible;
+    if (reopening) chatLog.scrollTop = chatLog.scrollHeight;
+    rooms.classList.toggle("in-room", !!room);
+    rooms.title = room ? "Abrir chat da sala" : "Criar uma sala ou entrar com um convite";
     partyButton.setAttribute("aria-expanded", String(visible));
     iconLabel(partyButton, room ? "Chat da sala" : "Sala");
   }
 
   function hideChat() {
     showDock(false);
-    if (session) partyButton.focus({ preventScroll: true });
+    (session ? partyButton : rooms).focus({ preventScroll: true });
   }
 
   const invited = !desktop && linkParams.get("s");
@@ -256,10 +317,18 @@
   });
   get("hide-room").addEventListener("click", hideChat);
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && room && !dock.hidden) {
+    if (event.key !== "Escape") return;
+    if (profileDialog.open) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      profileDialog.close();
+      return;
+    }
+    if (room && !dock.hidden && !document.querySelector("dialog:modal:not(#large-chat)")) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      hideChat();
+      if (largeChat.open) resizeChat(false);
+      else hideChat();
     }
   }, { capture: true });
 
@@ -432,6 +501,15 @@
   }
 
   let chosenPhoto = "";
+  const photoLabel = profilePhoto.closest("label");
+  photoLabel.firstChild.textContent = "Alterar foto";
+  const photoHelp = document.createElement("small");
+  photoHelp.textContent = "JPG, PNG ou WebP · até 8 MB";
+  photoLabel.append(photoHelp);
+  profileName.addEventListener("input", () => {
+    profileStatus.textContent = "";
+    if (!chosenPhoto) get("profile-preview").replaceChildren(avatar(profileName.value, ""));
+  });
   profilePhoto.addEventListener("change", async () => {
     const file = profilePhoto.files[0];
     if (!file) return;
@@ -489,6 +567,8 @@
       const updated = await api("profile", { username: profileName.value, photo: chosenPhoto });
       if (!user || !profileDialog.open) return;
       account(updated);
+      profileName.value = user;
+      chosenPhoto = userPhoto;
       get("profile-preview").replaceChildren(avatar(user, userPhoto));
       profileStatus.textContent = "Perfil salvo.";
     } catch (error) {
@@ -531,21 +611,18 @@
       dialog.close();
       roomPanel.hidden = false;
       playerBox.classList.add("room-active");
-      showDock(!room.accepted);
+      showDock(true);
       get("room-code").textContent = result.code.slice(0, 6).toUpperCase();
       get("room-chat").replaceChildren();
+      get("chat-message").value = "";
       updateRoom(result);
-      if (dock.hidden) partyButton.focus({ preventScroll: true });
-      else {
-        get("copy-code").focus({ preventScroll: true });
-        dock.scrollIntoView({ block: "nearest" });
-      }
+      get("copy-code").focus({ preventScroll: true });
+      dock.scrollIntoView({ block: "nearest" });
       if (creating && playback && !result.playback) {
         try {
           await send("playback", { action: "share", ...playback });
           if (room === active && session === currentVideo) {
             room.accepted = playback.source.url;
-            hideChat();
           }
         } catch (error) {
           if (room === active) message(error.message, true);
@@ -597,6 +674,7 @@
     const members = get("room-members");
     const signature = JSON.stringify(state.members);
     if (members.dataset.state !== signature) {
+      participants.textContent = state.members.length === 1 ? "1 participante" : state.members.length + " participantes";
       members.dataset.state = signature;
       members.replaceChildren(...state.members.map(member => {
         const person = document.createElement("li");
@@ -657,7 +735,7 @@
   get("leave-room").addEventListener("click", () => {
     void send("leave").catch(() => {});
     closeRoom();
-    if (session) partyButton.focus({ preventScroll: true });
+    (session ? partyButton : rooms).focus({ preventScroll: true });
   });
   window.addEventListener("pagehide", stopVoice);
 

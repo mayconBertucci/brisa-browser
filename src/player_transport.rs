@@ -137,6 +137,12 @@ enum Message {
         #[serde(default)]
         live: bool,
         token: String,
+        #[serde(rename = "remoteSecret")]
+        remote_secret: Option<String>,
+    },
+    Tvremote {
+        id: u32,
+        state: serde_json::Value,
     },
     Tvqueue {
         id: u32,
@@ -201,6 +207,41 @@ struct PendingTvRoute {
     cancelled: Arc<AtomicBool>,
 }
 
+impl PendingTvRoute {
+    fn start(ip: std::net::Ipv4Addr, item: TvReplacement, mp4_only: bool) -> Option<Self> {
+        let slot = Slot::acquire()?;
+        let (tx, route) = sync_channel(1);
+        let track = item.track;
+        let immediate = item.immediate;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let worker_cancelled = cancelled.clone();
+        thread::Builder::new()
+            .name("brisa-next".into())
+            .spawn(move || {
+                let _slot = slot;
+                for (index, candidate) in item.candidates {
+                    if worker_cancelled.load(Ordering::Acquire) {
+                        break;
+                    }
+                    if let Ok(url) = Url::parse(&candidate)
+                        && let Ok(route) =
+                            crate::http::tv_relay::start_queued(ip, &item.token, url, mp4_only)
+                    {
+                        let _ = tx.send((index, route));
+                        break;
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self {
+            track,
+            immediate,
+            route,
+            cancelled,
+        })
+    }
+}
+
 impl Drop for PendingTvRoute {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Release);
@@ -228,7 +269,7 @@ struct CastSession {
     events: Receiver<String>,
 }
 
-// The DLNA worker owns the request. Do not edit the user's power plan.
+// The cast worker owns the request. Do not edit the user's power plan.
 #[derive(Default)]
 struct CastPower(bool);
 
@@ -268,6 +309,104 @@ fn cast_power_request_is_reversible() {
 }
 
 impl CastSession {
+    fn run_remote(
+        ip: std::net::Ipv4Addr,
+        secret: &str,
+        mut route: LocalRoute,
+        offset: u64,
+        input: Receiver<String>,
+        output: std::sync::mpsc::SyncSender<String>,
+    ) {
+        use serde_json::{Value, json};
+        let Ok(remote) = crate::tv_remote::Remote::start(ip, secret) else {
+            let _ = output.send(json!({"stage":6}).to_string());
+            return;
+        };
+        let initial = remote.poll(&json!({"offset":offset}), &route.1);
+        if output
+            .send(
+                json!({"address":initial["address"],"pin":initial["pin"],"paired":false})
+                    .to_string(),
+            )
+            .is_err()
+        {
+            return;
+        }
+        let mut power = CastPower::default();
+        let mut pending: Option<PendingTvRoute> = None;
+        let mut track = 0;
+        let mut source_index = None;
+        while let Ok(action) = input.recv_timeout(std::time::Duration::from_secs(90)) {
+            if action == "stop" {
+                let _ = output.send(r#""ok""#.into());
+                break;
+            }
+            if let Some(data) = action.strip_prefix("queue:") {
+                let replacement = serde_json::from_str::<TvReplacement>(data)
+                    .ok()
+                    .filter(|item| item.immediate && !item.token.eq_ignore_ascii_case(secret))
+                    .and_then(|item| PendingTvRoute::start(ip, item, true));
+                let reply = if replacement.is_some() {
+                    pending = replacement;
+                    r#""ok""#
+                } else {
+                    r#""unsupported""#
+                };
+                if output.send(reply.into()).is_err() {
+                    break;
+                }
+                continue;
+            }
+            let Some(mut state) = action
+                .strip_prefix("remote:")
+                .and_then(|data| serde_json::from_str::<Value>(data).ok())
+                .filter(Value::is_object)
+            else {
+                if output.send(r#""unsupported""#.into()).is_err() {
+                    break;
+                }
+                continue;
+            };
+            let mut failed_track = None;
+            if let Some(job) = pending.as_ref() {
+                match job.route.try_recv() {
+                    Ok((index, next)) => {
+                        route = next;
+                        track = job.track;
+                        source_index = Some(index);
+                        pending = None;
+                        // This snapshot still describes the previous episode.
+                        state["command"] = Value::Null;
+                        state["offset"] = 0.into();
+                    }
+                    Err(TryRecvError::Disconnected) => {
+                        failed_track = Some(job.track);
+                        pending = None;
+                    }
+                    Err(TryRecvError::Empty) => {}
+                }
+            }
+            if state["offset"].is_null() && track == 0 {
+                state["offset"] = offset.into();
+            }
+            let mut reply = remote.poll(&state, &route.1);
+            if reply.is_null() {
+                break;
+            }
+            power.set(reply["paired"] == true);
+            reply["track"] = track.into();
+            if let Some(index) = source_index {
+                reply["sourceIndex"] = index.into();
+            }
+            if let Some(failed) = failed_track {
+                reply["failedTrack"] = failed.into();
+            }
+            if output.send(reply.to_string()).is_err() {
+                break;
+            }
+        }
+    }
+
     fn discover(id: u32, prepared: Option<crate::http::tv_relay::Prepared>) -> Option<Self> {
         use std::{
             io::{BufRead, BufReader, Write},
@@ -380,6 +519,7 @@ impl CastSession {
                                 command["token"].as_str()?,
                                 Url::parse(command["url"].as_str()?).ok()?,
                                 None,
+                                command["remoteSecret"].is_string(),
                             )
                             .map_err(|error| {
                                 failure_stage = match error.kind() {
@@ -408,6 +548,7 @@ impl CastSession {
                                     token,
                                     url,
                                     Some(browser.clone()),
+                                    command["remoteSecret"].is_string(),
                                 )
                                 .map_err(|_| ())
                             })
@@ -420,11 +561,30 @@ impl CastSession {
                             false
                         }
                     }
-                    && writeln!(writer, "{command}").is_ok()
-                    && let Some(Ok(result)) = reader.next()
-                    && result == r#""playing""#
                 {
-                    if output.send(result).is_ok() {
+                    if let Some(secret) = command["remoteSecret"].as_str() {
+                        // Discovery only. Never send credentials or a playback request to UPnP.
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        if let Some(ip) = device["ip"].as_str().and_then(|s| s.parse().ok())
+                            && let Some(route) = relay.take()
+                        {
+                            Self::run_remote(
+                                ip,
+                                secret,
+                                route,
+                                command["seconds"].as_u64().unwrap_or(0),
+                                input,
+                                output,
+                            );
+                        }
+                        return;
+                    }
+                    if writeln!(writer, "{command}").is_ok()
+                        && let Some(Ok(result)) = reader.next()
+                        && result == r#""playing""#
+                        && output.send(result).is_ok()
+                    {
                         let mut power = CastPower::default();
                         power.set(true);
                         let mut stopped_since = None;
@@ -443,40 +603,7 @@ impl CastSession {
                                         return None;
                                     }
                                     let ip = device["ip"].as_str()?.parse().ok()?;
-                                    let slot = Slot::acquire()?;
-                                    let (tx, rx) = sync_channel(1);
-                                    let track = item.track;
-                                    let immediate = item.immediate;
-                                    let cancelled = Arc::new(AtomicBool::new(false));
-                                    let worker_cancelled = cancelled.clone();
-                                    thread::Builder::new()
-                                        .name("brisa-next".into())
-                                        .spawn(move || {
-                                            let _slot = slot;
-                                            for (index, candidate) in item.candidates {
-                                                if worker_cancelled.load(Ordering::Acquire) {
-                                                    break;
-                                                }
-                                                if let Ok(url) = Url::parse(&candidate)
-                                                    && let Ok(route) =
-                                                        crate::http::tv_relay::start_queued(
-                                                            ip,
-                                                            &item.token,
-                                                            url,
-                                                        )
-                                                {
-                                                    let _ = tx.send((index, route));
-                                                    break;
-                                                }
-                                            }
-                                        })
-                                        .ok()?;
-                                    pending = Some(PendingTvRoute {
-                                        track,
-                                        immediate,
-                                        route: rx,
-                                        cancelled,
-                                    });
+                                    pending = Some(PendingTvRoute::start(ip, item, false)?);
                                     Some(())
                                 })();
                                 let _ = output.try_send(
@@ -610,11 +737,12 @@ impl CastSession {
                                 break;
                             }
                         }
+                    } else {
+                        let stage = relay
+                            .as_ref()
+                            .map_or(failure_stage, |(relay, _)| relay.1.load(Ordering::Relaxed));
+                        let _ = output.send(serde_json::json!({"stage":stage}).to_string());
                     }
-                } else if let Some((relay, _)) = &relay {
-                    let _ = output.send(
-                        serde_json::json!({"stage":relay.1.load(Ordering::Relaxed)}).to_string(),
-                    );
                 } else {
                     let _ = output.send(
                         serde_json::json!({"stage":failure_stage, "http":http_status}).to_string(),
@@ -663,10 +791,21 @@ impl Playback {
         let Ok(message) = serde_json::from_str::<Message>(data) else {
             return false;
         };
-        if data.len() > 16_384 && !matches!(&message, Message::Tvqueue { .. }) {
+        if data.len() > 16_384
+            && !matches!(&message, Message::Tvqueue { .. } | Message::Tvremote { .. })
+        {
             return false;
         }
         match message {
+            Message::Tvremote { id, mut state } => {
+                if let Some(cast) = &self.cast
+                    && cast.id == id
+                    && let Some(object) = state.as_object_mut()
+                {
+                    object.remove("media");
+                    let _ = cast.commands.try_send(format!("remote:{state}"));
+                }
+            }
             Message::Tvqueue {
                 id,
                 url,
@@ -767,19 +906,30 @@ impl Playback {
                 hls,
                 live,
                 token,
+                remote_secret,
             } => {
                 if let Some(cast) = &self.cast
                     && cast.id == id
                     && index < 16
+                    && remote_secret.as_ref().is_none_or(|secret| {
+                        !hls && !live
+                            && secret.len() == 48
+                            && secret.bytes().all(|byte| byte.is_ascii_hexdigit())
+                            && !secret.eq_ignore_ascii_case(&token)
+                    })
                     && let Ok(uri) = Url::parse(&url)
                     && uri.scheme() == "https"
                     && uri.username().is_empty()
                     && uri.password().is_none()
                     && matches!(uri.host(), Some(Host::Domain(host)) if host.contains('.') && !host.ends_with(".local") && !host.ends_with(".invalid"))
                 {
-                    let _ = cast.commands.try_send(serde_json::json!({
+                    let mut command = serde_json::json!({
                         "index":index, "token":token, "url":uri.as_str(), "seconds":seconds.min(86399), "hls":hls,"live":live
-                    }).to_string());
+                    });
+                    if let Some(secret) = remote_secret {
+                        command["remoteSecret"] = secret.into();
+                    }
+                    let _ = cast.commands.try_send(command.to_string());
                 }
             }
             Message::Open { id, url } => self.open(id, Source::parse(&url)),
@@ -993,6 +1143,44 @@ impl Playback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_cast_requires_distinct_secret_and_vod_and_ignores_client_media() {
+        use serde_json::json;
+        let (commands, input) = sync_channel(3);
+        let mut playback = Playback {
+            cast: Some(CastSession {
+                id: 8,
+                reads: sync_channel(1).1,
+                pending: Default::default(),
+                commands,
+                events: sync_channel(1).1,
+            }),
+            ..Default::default()
+        };
+        let mut cast = json!({
+            "brisaTransport":"cast","id":8,"index":0,"url":"https://example.org/v.mp4",
+            "seconds":5,"token":"a".repeat(48),"remoteSecret":"a".repeat(48),"hls":false
+        });
+        assert!(playback.handle(&cast.to_string()));
+        assert!(input.try_recv().is_err());
+        cast["remoteSecret"] = "b".repeat(48).into();
+        for field in ["hls", "live"] {
+            cast[field] = true.into();
+            assert!(playback.handle(&cast.to_string()));
+            assert!(input.try_recv().is_err());
+            cast[field] = false.into();
+        }
+        assert!(playback.handle(&cast.to_string()));
+        let start = serde_json::from_str::<serde_json::Value>(&input.try_recv().unwrap()).unwrap();
+        assert_eq!(start["remoteSecret"], cast["remoteSecret"]);
+        assert!(playback.handle(
+            r#"{"brisaTransport":"tvremote","id":8,"state":{"media":"evil","title":"TV"}}"#
+        ));
+        assert_eq!(input.try_recv().unwrap(), r#"remote:{"title":"TV"}"#);
+        assert!(playback.handle(r#"{"brisaTransport":"cancelcast","id":8}"#));
+        assert_eq!(input.try_recv(), Err(TryRecvError::Disconnected));
+    }
 
     #[test]
     fn hls_resources_require_the_open_playlist_origin_and_a_bounded_range() {

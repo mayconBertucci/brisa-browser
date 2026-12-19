@@ -41,6 +41,8 @@ mod tools;
 #[cfg(windows)]
 mod translation;
 #[cfg(windows)]
+mod tv_remote;
+#[cfg(windows)]
 mod updates;
 
 #[cfg(windows)]

@@ -48,26 +48,32 @@ pub fn start(
     token: &str,
     url: Url,
     browser: Option<BrowserRead>,
+    mp4_only: bool,
 ) -> io::Result<(Relay, String)> {
     if url.scheme() != "https" {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    start_for(ip, token, url, browser, false)
+    start_for(ip, token, url, browser, false, mp4_only)
 }
 
 // Only original HTTP media URLs use the isolated MP4 path.
-pub fn start_queued(ip: Ipv4Addr, token: &str, url: Url) -> io::Result<(Relay, String)> {
+pub fn start_queued(
+    ip: Ipv4Addr,
+    token: &str,
+    url: Url,
+    mp4_only: bool,
+) -> io::Result<(Relay, String)> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    start_for(ip, token, url, None, false)
+    start_for(ip, token, url, None, false, mp4_only)
 }
 
 pub fn desktop(token: &str, url: Url) -> io::Result<(Relay, String)> {
     if url.scheme() != "http" {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    start_for(Ipv4Addr::LOCALHOST, token, url, None, true)
+    start_for(Ipv4Addr::LOCALHOST, token, url, None, true, true)
 }
 
 fn start_for(
@@ -76,6 +82,7 @@ fn start_for(
     mut url: Url,
     browser: Option<BrowserRead>,
     desktop: bool,
+    mp4_only: bool,
 ) -> io::Result<(Relay, String)> {
     if !(ip.is_private() || (desktop && ip == Ipv4Addr::LOCALHOST))
         || token.len() != 48
@@ -85,6 +92,7 @@ fn start_for(
     }
     // Buffer the beginning before asking a renderer to play. Some TVs issue several
     // probes in quick succession and time out while the origin negotiates TLS.
+    let isolated = url.scheme() == "http";
     let original = url.clone();
     let cache = if let Some(read) = browser {
         let (bytes, total) = read(0, 524287)?;
@@ -106,7 +114,6 @@ fn start_for(
             original: None,
         })
     } else {
-        let isolated = url.scheme() == "http";
         let initial = if isolated {
             128 * 1024
         } else {
@@ -130,9 +137,6 @@ fn start_for(
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
         bytes.truncate(filled);
-        if isolated && (kind != "video/mp4" || bytes.get(4..8) != Some(b"ftyp")) {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
         Arc::new(Cache {
             kind,
             total,
@@ -141,6 +145,12 @@ fn start_for(
             original: (isolated && original != url).then_some(original),
         })
     };
+    // The local TV page only accepts MP4, including browser reads and replacements.
+    if (mp4_only || isolated)
+        && (cache.kind != "video/mp4" || cache.bytes.get(4..8) != Some(b"ftyp"))
+    {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
     let prepared = desktop.then(|| Prepared(url.clone(), cache.clone()));
     let (mut relay, address) = listen(ip, token, "mp4", move |socket, path, stop, stage| {
         serve(socket, path, url.clone(), stop, stage, &cache)

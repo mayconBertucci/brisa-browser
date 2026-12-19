@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Brisa Play na TV</title>
+  <style>
+    :root {
+      color-scheme: dark; font-family: "Segoe UI", Arial, sans-serif; color: #f4fbf8; background: #0a110f;
+      --mint: #a9efd8; --muted: #acc1b9; --edge: #38524a;
+    }
+    * { box-sizing: border-box }
+    body { margin: 0 }
+    [hidden] { display: none !important }
+    .brand { display: inline-flex; align-items: center; gap: .75rem; font-size: 1.5rem; font-weight: 700 }
+    .brand::before { content: "▶"; display: grid; place-items: center; width: 2rem; height: 2rem; color: #09241b; background: var(--mint); border-radius: .55rem; font-size: .85em }
+    button {
+      appearance: none; min-height: 3.35rem; padding: .65rem 1.1rem; border: 1px solid var(--edge);
+      border-radius: .7rem; background: #14221e; color: inherit; font: inherit; font-weight: 650;
+    }
+    button:focus, button:hover { background: #254038 }
+    button:focus { outline: 3px solid var(--mint); outline-offset: 4px }
+    button[aria-disabled="true"] { opacity: .56 }
+    button.accent { background: var(--mint); color: #09241b; border-color: var(--mint) }
+    button[aria-current="true"] { border-color: var(--mint); color: var(--mint) }
+    h1, h2, p { margin: 0 }
+    .muted, #hint { color: var(--muted) }
+    .error { color: #ffc2b5 }
+    #video { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: black; object-fit: contain }
+    #overlay header, .time, .row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem }
+    #overlay header, .time { justify-content: space-between }
+    #pagination { margin-top: 1rem }
+    #notice { margin-top: .7rem; min-height: 1.3em }
+    #pairing {
+      display: grid; min-height: 100vh; align-content: center; justify-content: center; align-items: center;
+      gap: 5vw; grid-template-columns: minmax(0, 33rem) minmax(0, 27rem); padding: 5vh 6vw;
+      background: radial-gradient(ellipse at 74% 40%, #183b30, #0d1b16 40%, #090e0c 78%);
+    }
+    #pairing h1 { margin: 1.6rem 0 .7rem; font-size: 3.5rem; font-size: clamp(2.2rem, 5vw, 4.65rem); line-height: 1; letter-spacing: -.055em }
+    #pairing .muted { font-size: 1.2rem; line-height: 1.55; max-width: 27rem }
+    .key-card { padding: 1.5rem; border: 1px solid var(--edge); border-radius: 1.35rem; background: #0f1b17; box-shadow: 0 1.4rem 5rem #0005 }
+    #code { display: block; margin-bottom: 1.25rem; padding: .7rem; text-align: center; border-radius: .7rem; background: #080f0c; color: var(--mint); font-size: 2.4rem; letter-spacing: .23em; font-variant-numeric: tabular-nums }
+    #keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .7rem }
+    #keys button[data-digit] { font-size: 1.45rem }
+    #pair-error { margin-top: .9rem; min-height: 2.5em; line-height: 1.25 }
+    #overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; overflow: auto; padding: 5vh 5vw; display: flex; flex-direction: column; background: linear-gradient(#080e0bcf, transparent 30%, transparent 45%, #080e0bf5 92%) }
+    #overlay.panel { background: radial-gradient(ellipse at right top, #173329, #0a110f 66%) }
+    #transport { margin-top: auto; padding: 1.35rem; background: #0b1512f5; border: 1px solid var(--edge); border-radius: 1rem; box-shadow: 0 1rem 3rem #0005 }
+    #title { font-size: 2.7rem; font-size: clamp(1.75rem, 3.6vw, 3.6rem); line-height: 1.04; letter-spacing: -.04em; overflow-wrap: break-word }
+    #episode { margin-top: .45rem }
+    #transport .row { margin-top: .9rem }
+    progress { appearance: none; width: 100%; height: .42rem; border: 0; border-radius: 1rem; overflow: hidden; color: var(--mint); background: #334940 }
+    progress::-webkit-progress-bar { background: #334940 }
+    progress::-webkit-progress-value { background: #a9efd8 }
+    progress::-moz-progress-bar { background: #a9efd8 }
+    #progress { display: block; margin: 1rem 0 .45rem }
+    .time { font-variant-numeric: tabular-nums; font-size: .95rem }
+    #up-next { padding: .85rem; margin-top: .8rem; border-radius: .6rem; background: #19382d }
+    #episodes h2 { margin: 2rem 0 1rem; font-size: 2.3rem }
+    #options { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .8rem }
+    #options button { min-width: 0; min-height: 4rem; text-align: left; overflow-wrap: break-word }
+    #seek-preview { position: fixed; right: 5vw; bottom: 8vh; left: 5vw; padding: 1.1rem; background: #0b1512f5; border: 1px solid var(--edge); border-radius: .75rem }
+    #seek-time { font-variant-numeric: tabular-nums; font-size: 1.3rem }
+    #seek-progress { margin-top: .55rem }
+    @media (min-width: 100rem) { :root { font-size: 20px } }
+    @media (max-width: 44rem) {
+      #pairing { grid-template-columns: minmax(0, 25rem); gap: 1.2rem }
+      #pairing h1 { margin-top: .8rem }
+      #options { grid-template-columns: 1fr }
+    }
+    @media (max-height: 34rem) {
+      #overlay { padding: 1rem }
+      #keys button { min-height: 2.5rem }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="pairing" aria-labelledby="pair-title">
+      <div>
+        <span class="brand">Brisa Play</span>
+        <h1 id="pair-title">Conectar a TV</h1>
+        <p class="muted">Digite o código de seis dígitos que aparece no Brisa no computador.</p>
+      </div>
+      <div class="key-card">
+        <output id="code" aria-label="Código de conexão" aria-live="polite">······</output>
+        <div id="keys" role="group" aria-label="Teclado numérico"></div>
+        <p id="pair-error" class="error" role="status"></p>
+      </div>
+    </section>
+    <section id="player" aria-label="Reprodução na TV" hidden>
+      <video id="video" playsinline preload="auto" aria-label="Vídeo do Brisa Play"></video>
+      <div id="seek-preview" hidden aria-label="Posição prevista">
+        <p id="seek-time"></p>
+        <progress id="seek-progress" max="1" value="0" aria-label="Prévia da posição"></progress>
+      </div>
+      <div id="overlay">
+        <header>
+          <span class="brand">Brisa Play</span>
+          <span id="hint">Setas e OK para navegar · ← ou → para buscar com os controles ocultos</span>
+        </header>
+        <section id="transport" aria-labelledby="title">
+          <h1 id="title">Brisa Play</h1>
+          <p id="episode" class="muted"></p>
+          <progress id="progress" max="1" value="0" aria-label="Progresso da reprodução"></progress>
+          <div class="time muted"><span id="elapsed">0:00</span><span id="duration">–:––</span></div>
+          <section id="up-next" aria-label="Reprodução automática" hidden>
+            <p id="countdown"></p>
+            <div class="row">
+              <button id="now" class="accent" type="button">Assistir agora</button>
+              <button id="cancel" type="button">Cancelar</button>
+            </div>
+          </section>
+          <div class="row" role="group" aria-label="Controles da reprodução">
+            <button id="toggle" class="accent" type="button">Reproduzir</button>
+            <button id="back" type="button">Voltar 10 s</button>
+            <button id="forward" type="button">Avançar 10 s</button>
+            <button id="retry" type="button" hidden>Tentar novamente</button>
+            <button id="choose" type="button">Temporadas e episódios</button>
+            <button id="previous" type="button">Episódio anterior</button>
+            <button id="next" type="button">Próximo episódio</button>
+            <button id="hide" type="button">Ocultar controles</button>
+            <button id="stop" type="button">Encerrar</button>
+          </div>
+        </section>
+        <section id="episodes" aria-labelledby="options-title" hidden>
+          <h2 id="options-title"></h2>
+          <div id="options"></div>
+          <div class="row" id="pagination">
+            <button id="previous-page" type="button">Página anterior</button>
+            <span id="page" class="muted"></span>
+            <button id="next-page" type="button">Página seguinte</button>
+            <button id="return" type="button">Voltar</button>
+          </div>
+        </section>
+        <p id="notice" class="error" role="status"></p>
+      </div>
+    </section>
+  </main>
+  <script>
+    "use strict";
+    const byId = id => document.getElementById(id);
+    const video = byId("video");
+    const overlay = byId("overlay");
+    const keys = byId("keys");
+    const pageSize = 12;
+    let code = "", token = "", media = "", mediaSource = "", state, pending = false, pairing = false;
+    let actionSequence = 0, reporting = false, reportAgain = false;
+    let initialSeek = null, lastCommand = -1, autostartBlocked = false;
+    let disconnected = false, actionError = "", playGeneration = 0;
+    let stoppedMedia = "", preview = null, seekTimer;
+    let view = "transport", season = null, page = 0, renderedList = "";
+    let pollTimer;
+
+    function request(method, path, body) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open(method, path, true);
+        xhr.timeout = 5000;
+        if (token) xhr.setRequestHeader("X-Brisa", token);
+        if (path === "/action") xhr.setRequestHeader("X-Brisa-Seq", String(++actionSequence));
+        if (body !== undefined) xhr.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
+        xhr.onload = () => resolve(xhr);
+        xhr.onerror = xhr.ontimeout = () => reject(new Error("network"));
+        xhr.send(body);
+      });
+    }
+
+    function button(container, label, action) {
+      const element = document.createElement("button");
+      element.type = "button";
+      element.textContent = label;
+      element.addEventListener("click", action);
+      container.appendChild(element);
+      return element;
+    }
+
+    function pinKey(key) {
+      if (pairing) return;
+      byId("pair-error").textContent = "";
+      if (key === "delete") code = code.slice(0, -1);
+      else if (code.length < 6) code += key;
+      byId("code").textContent = (code + "······").slice(0, 6);
+      byId("connect").setAttribute("aria-disabled", code.length !== 6);
+      if (code.length === 6) byId("connect").focus();
+    }
+
+    function askForPin(message) {
+      clearTimeout(pollTimer);
+      token = "";
+      pending = false;
+      lastCommand = -1;
+      stoppedMedia = "";
+      actionSequence = 0;
+      disconnected = false;
+      actionError = "";
+      autostartBlocked = false;
+      state = null;
+      clearMedia();
+      byId("player").hidden = true;
+      byId("pairing").hidden = false;
+      code = "";
+      pinKey("delete");
+      byId("pair-error").textContent = message || "";
+      keys.firstElementChild.focus();
+    }
+
+    async function pair() {
+      if (pairing || code.length !== 6) return;
+      pairing = true;
+      byId("connect").setAttribute("aria-disabled", "true");
+      byId("pair-error").textContent = "Conectando…";
+      try {
+        const reply = await request("POST", "/pair", code);
+        if (reply.status !== 200 || !reply.responseText.trim()) {
+          byId("pair-error").textContent = reply.status === 429
+            ? "Muitas tentativas. Gere outro código no computador."
+             : reply.status === 409
+              ? "Esta sessão já foi usada. Gere outro código no computador."
+              : "Código recusado. Confira o código no computador e tente de novo.";
+          return;
+        }
+        token = reply.responseText.trim();
+        byId("pairing").hidden = true;
+        byId("player").hidden = false;
+        byId("notice").textContent = "Conectando ao Brisa…";
+        show("transport", "toggle");
+        poll();
+      } catch (_) {
+        byId("pair-error").textContent = "A TV não conseguiu se conectar ao Brisa no computador.";
+      } finally {
+        pairing = false;
+        byId("connect").setAttribute("aria-disabled", code.length !== 6);
+      }
+    }
+
+    function clearMedia() {
+      if (!media) return;
+      clearPreview();
+      playGeneration++;
+      media = "";
+      mediaSource = "";
+      initialSeek = null;
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
+
+    function play() {
+      if (!media || video.error) return;
+      const generation = ++playGeneration;
+      autostartBlocked = false;
+      const attempt = video.play();
+      if (attempt) attempt.then(() => {
+        if (generation !== playGeneration || video.paused) return;
+        if (view === "transport" && !showingCountdown()) hideControls();
+      }).catch(() => {
+        if (generation === playGeneration && !video.error) {
+          autostartBlocked = true;
+          show("transport", "toggle");
+          updatePlayback();
+        }
+      });
+    }
+
+    function pause() {
+      playGeneration++;
+      video.pause();
+      if (overlay.hidden) show("transport", "toggle");
+    }
+
+    function setMedia(value, start, paused) {
+      let next = "";
+      if (value) {
+        try {
+          const url = new URL(value);
+          if (url.protocol === "http:" && url.hostname === location.hostname && !url.username && !url.password) next = url.href;
+        } catch (_) { /* Invalid addresses are treated as no media. */ }
+      }
+      if (stoppedMedia && next !== stoppedMedia) stoppedMedia = "";
+      if (next === media || (stoppedMedia && next === stoppedMedia)) return;
+      clearMedia();
+      actionError = "";
+      autostartBlocked = false;
+      if (!next) return;
+      initialSeek = Number.isFinite(start) && start > 0 ? start : null;
+      media = next;
+      mediaSource = value;
+      video.src = media;
+      if (!paused) play();
+    }
+
+    function seek(seconds) {
+      if (!media || !Number.isFinite(seconds)) return;
+      if (video.readyState === 0) { initialSeek = seconds; return; }
+      initialSeek = null;
+      if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+      video.currentTime = Math.max(0, Math.min(seconds, video.duration));
+      updatePlayback();
+    }
+
+    function updatePlayback() {
+      renderTransport();
+      reportProgress();
+    }
+
+    video.addEventListener("loadedmetadata", () => {
+      if (initialSeek !== null) seek(initialSeek);
+      updatePlayback();
+    });
+    video.addEventListener("timeupdate", renderProgress);
+    ["play", "pause", "seeked", "ended"].forEach(event => video.addEventListener(event, updatePlayback));
+    video.addEventListener("ended", () => { if (overlay.hidden) show("transport", "toggle"); });
+    video.addEventListener("error", () => {
+      if (media && video.error) {
+        updatePlayback();
+        show("transport", "retry");
+      }
+    });
+    video.addEventListener("click", () => show("transport", "toggle"));
+
+    function applyCommand(command) {
+      if (!command || !Number.isInteger(command.id) || command.id <= lastCommand) return;
+      lastCommand = command.id;
+      clearPreview();
+      if (command.action === "pause") pause();
+      if (command.action === "resume") play();
+      const position = initialSeek === null ? video.currentTime : initialSeek;
+      if (command.action === "back") seek(position - 10);
+      if (command.action === "forward") seek(position + 10);
+      if (command.action === "seek") seek(command.seconds);
+      if (command.action === "stop") {
+        stoppedMedia = media || stoppedMedia;
+        clearMedia();
+        if (overlay.hidden) show("transport", "toggle");
+      }
+    }
+
+    async function reportProgress() {
+      if (!token || !media || disconnected) return;
+      if (reporting) { reportAgain = true; return; }
+      const pairedToken = token;
+      reporting = true;
+      try {
+        const reply = await request("POST", "/progress", JSON.stringify({
+          seconds: initialSeek === null || video.error ? video.currentTime : Math.max(0, initialSeek),
+          duration: initialSeek === null && Number.isFinite(video.duration) ? video.duration : null,
+          media: mediaSource,
+          paused: video.paused,
+          ended: video.ended,
+          error: !!video.error
+        }));
+        if (token === pairedToken && reply.status === 401) askForPin("A sessão terminou. Conecte a TV novamente.");
+      } catch (_) { /* The next poll sends a fresh position. */ }
+      finally {
+        reporting = false;
+        if (reportAgain) {
+          reportAgain = false;
+          reportProgress();
+        }
+      }
+    }
+
+    async function poll() {
+      if (!token) return;
+      const pairedToken = token;
+      try {
+        const reply = await request("GET", "/state");
+        if (token !== pairedToken) return;
+        if (reply.status === 401) {
+          askForPin("A sessão terminou. Conecte a TV novamente.");
+          return;
+        }
+        if (reply.status !== 200) throw new Error("state");
+        state = JSON.parse(reply.responseText);
+        disconnected = false;
+        if (!Array.isArray(state.episodes)) state.episodes = [];
+        setMedia(state.media, state.offset, state.paused);
+        applyCommand(state.command);
+        renderTransport();
+        if (view !== "transport") renderEpisodes();
+        reportProgress();
+      } catch (_) {
+        if (token !== pairedToken) return;
+        if (!disconnected && overlay.hidden) show("transport", "toggle");
+        disconnected = true;
+        renderTransport();
+      } finally {
+        if (token === pairedToken) pollTimer = setTimeout(poll, 1000);
+      }
+    }
+
+    async function action(value) {
+      if (!token || disconnected || pending || (state && state.busy && value !== "stop")) return false;
+      pending = true;
+      actionError = "";
+      const pairedToken = token;
+      try {
+        const reply = await request("POST", "/action", value);
+        if (token !== pairedToken) return false;
+        if (reply.status === 401) {
+          askForPin("A sessão terminou. Conecte a TV novamente.");
+          return false;
+        }
+        if (reply.status < 200 || reply.status >= 300) throw new Error("action");
+        return true;
+      } catch (_) {
+        if (token === pairedToken) {
+          actionError = "O Brisa não confirmou o comando. Tente novamente.";
+          renderTransport();
+        }
+        return false;
+      } finally {
+        if (token === pairedToken) pending = false;
+      }
+    }
+
+    function seasonLabel(value) {
+      if (value === 0) return "Especiais";
+      return value == null ? "Outros episódios" : "Temporada " + value;
+    }
+
+    function episodeLabel(item) {
+      const label = item.number == null ? "Episódio" : "Episódio " + item.number;
+      return item.name && item.name !== label ? label + " · " + item.name : label;
+    }
+
+    function timeLabel(value) {
+      if (!Number.isFinite(value)) return "–:––";
+      const seconds = Math.floor(Math.max(0, value));
+      const minutes = Math.floor(seconds / 60);
+      const hh = Math.floor(minutes / 60);
+      const mm = (hh && minutes % 60 < 10 ? "0" : "") + (hh ? minutes % 60 : minutes);
+      return (hh ? hh + ":" : "") + mm + ":" + ("0" + seconds % 60).slice(-2);
+    }
+
+    function renderProgress() {
+      const seconds = media ? video.currentTime : state && state.seconds;
+      const duration = media && Number.isFinite(video.duration) ? video.duration : state && state.duration;
+      const progress = byId("progress");
+      progress.max = duration > 0 ? duration : 1;
+      progress.value = Number.isFinite(seconds) ? Math.min(seconds, progress.max) : 0;
+      byId("elapsed").textContent = timeLabel(seconds || 0);
+      byId("duration").textContent = duration > 0 ? timeLabel(duration) : "–:––";
+    }
+
+    function showingCountdown() {
+      return state && state.autoplay && Number.isFinite(state.countdown) && state.countdown >= 0;
+    }
+
+    function renderTransport() {
+      const notice = byId("notice");
+      const message = disconnected ? "Conexão com o Brisa interrompida. Reconectando…"
+        : video.error ? "A TV não conseguiu abrir o vídeo. Tente novamente ou escolha outra fonte no computador."
+        : actionError || (state && state.busy ? "Carregando…"
+        : autostartBlocked ? "Pressione OK em Reproduzir para iniciar o vídeo."
+        : !media ? "Aguardando vídeo do computador." : "");
+      if (notice.textContent !== message) notice.textContent = message;
+      if (!state) return;
+      byId("title").textContent = state.title || "Brisa Play";
+      const currentPosition = state.episodes.findIndex(item => item.index === state.current);
+      const episode = state.episodes[currentPosition];
+      byId("episode").textContent = episode ? seasonLabel(episode.season) + " · " + episodeLabel(episode) : "";
+      const displayCountdown = showingCountdown();
+      const panel = byId("up-next");
+      if (displayCountdown && panel.hidden && view === "transport") {
+        overlay.hidden = false;
+      }
+      const focusCountdown = displayCountdown && panel.hidden && !overlay.contains(document.activeElement);
+      panel.hidden = !displayCountdown;
+      if (focusCountdown && view === "transport") { clearPreview(); focusFirst("now"); }
+      if (!displayCountdown && panel.contains(document.activeElement)) focusFirst("toggle");
+      if (displayCountdown) byId("countdown").textContent = "Próximo episódio em " + Math.ceil(state.countdown) + " s";
+      byId("toggle").textContent = video.paused ? "Reproduzir" : "Pausar";
+      byId("retry").hidden = !media || !video.error;
+      byId("choose").hidden = state.episodes.length === 0;
+      byId("previous").hidden = currentPosition < 1;
+      byId("next").hidden = !state.canNext || displayCountdown;
+      byId("back").hidden = byId("forward").hidden = state.canSeek === false;
+      ["toggle", "back", "forward", "previous", "next", "now", "cancel"].forEach(id => {
+        const playbackControl = ["toggle", "back", "forward"].indexOf(id) !== -1;
+        const disabled = !!state.busy || (playbackControl ? !media || !!video.error : disconnected);
+        byId(id).setAttribute("aria-disabled", disabled);
+      });
+      if (view === "transport" && !overlay.hidden && overlay.contains(document.activeElement)
+          && !document.activeElement.getClientRects().length) focusFirst(video.error ? "retry" : "toggle");
+      renderProgress();
+    }
+
+    function renderEpisodes() {
+      if (!state) return;
+      const seasons = Array.from(new Set(state.episodes.map(item => item.season)));
+      const list = view === "seasons" ? seasons : state.episodes.filter(item => item.season === season);
+      const pages = Math.max(1, Math.ceil(list.length / pageSize));
+      page = Math.max(0, Math.min(page, pages - 1));
+      const visible = list.slice(page * pageSize, (page + 1) * pageSize);
+      const key = JSON.stringify([view, season, page, visible, state.current]);
+      if (key === renderedList) return;
+      const container = byId("options");
+      const focusMoved = container.contains(document.activeElement);
+      renderedList = key;
+      container.textContent = "";
+      byId("options-title").textContent = view === "seasons" ? "Temporadas" : seasonLabel(season);
+      visible.forEach(item => {
+        if (view === "seasons") {
+          button(container, seasonLabel(item), () => { season = item; page = 0; show("episodes"); });
+        } else {
+          const control = button(container, episodeLabel(item), async () => {
+            if (await action("episode:" + item.index)) show("transport", "toggle");
+          });
+          if (item.index === state.current) control.setAttribute("aria-current", "true");
+        }
+      });
+      byId("page").textContent = pages > 1 ? (page + 1) + " de " + pages : "";
+      byId("previous-page").hidden = page === 0;
+      byId("next-page").hidden = page >= pages - 1;
+      if (focusMoved) focusFirst();
+    }
+
+    function focusFirst(id) {
+      const target = id && byId(id);
+      const scope = byId("pairing").hidden ? overlay : keys;
+      const first = target && target.getClientRects().length ? target : visibleButtons(scope)[0];
+      if (first) first.focus();
+    }
+
+    function show(section, focus) {
+      clearPreview();
+      view = section;
+      overlay.hidden = false;
+      overlay.classList.toggle("panel", view !== "transport");
+      byId("transport").hidden = view !== "transport";
+      byId("episodes").hidden = view === "transport";
+      if (view !== "transport") renderEpisodes();
+      focusFirst(focus);
+    }
+
+    function hideControls() {
+      if (!media || video.error || disconnected) return;
+      if (overlay.contains(document.activeElement)) document.activeElement.blur();
+      overlay.hidden = true;
+    }
+
+    function returnToPlayback() {
+      if (view === "episodes") { page = 0; show("seasons"); }
+      else if (view === "seasons") show("transport", "choose");
+      else if (!overlay.hidden) hideControls();
+      else show("transport", "toggle");
+    }
+
+    function visibleButtons(scope) {
+      return Array.from(scope.querySelectorAll("button")).filter(element => element.getClientRects().length);
+    }
+
+    function moveFocus(direction, scope) {
+      const options = visibleButtons(scope);
+      const focused = document.activeElement;
+      if (options.indexOf(focused) === -1) { focusFirst(); return; }
+      const origin = focused.getBoundingClientRect();
+      let nearest, distance = Infinity;
+      options.forEach(candidate => {
+        if (candidate === focused) return;
+        const rect = candidate.getBoundingClientRect();
+        const dx = (rect.left + rect.right - origin.left - origin.right) / 2;
+        const dy = (rect.top + rect.bottom - origin.top - origin.bottom) / 2;
+        const horizontal = direction === "ArrowLeft" || direction === "ArrowRight";
+        const along = (horizontal ? dx : dy) * (direction === "ArrowLeft" || direction === "ArrowUp" ? -1 : 1);
+        const across = Math.abs(horizontal ? dy : dx);
+        if (along <= 4) return;
+        const score = along + across * 4;
+        if (score < distance) { distance = score; nearest = candidate; }
+      });
+      if (nearest) nearest.focus();
+    }
+
+    function clearPreview() {
+      clearTimeout(seekTimer);
+      preview = null;
+      byId("seek-preview").hidden = true;
+    }
+
+    function commitPreview() {
+      if (!preview) return;
+      const seconds = preview.seconds;
+      clearPreview();
+      seek(seconds);
+      reportProgress();
+    }
+
+    function startPreview(key) {
+      if (!media || video.error || !(video.duration > 0) || !Number.isFinite(video.duration)
+          || (state && (state.busy || state.canSeek === false))) return false;
+      const direction = key === "ArrowLeft" ? -1 : 1;
+      if (!preview) preview = { seconds: video.currentTime, direction, repeats: 0 };
+      if (preview.direction !== direction) preview.repeats = 0;
+      preview.direction = direction;
+      const maxStep = Math.min(120, Math.max(10, Math.floor(video.duration / 200) * 5));
+      const step = Math.min(maxStep, 10 * Math.pow(2, Math.floor(preview.repeats++ / 4)));
+      preview.seconds = Math.max(0, Math.min(preview.seconds + step * direction, video.duration));
+      const control = byId("seek-progress");
+      byId("seek-time").textContent = timeLabel(preview.seconds) + " / " + timeLabel(video.duration);
+      control.max = video.duration;
+      control.value = preview.seconds;
+      byId("seek-preview").hidden = false;
+      // Some TV browsers do not send keyup for every remote action.
+      clearTimeout(seekTimer);
+      seekTimer = setTimeout(commitPreview, 700);
+      return true;
+    }
+
+    function changePage(delta) {
+      page += delta;
+      renderEpisodes();
+      focusFirst();
+    }
+
+    for (let digit = 1; digit <= 9; digit++) {
+      button(keys, String(digit), () => pinKey(String(digit))).setAttribute("data-digit", "");
+    }
+    button(keys, "Apagar", () => pinKey("delete"));
+    button(keys, "0", () => pinKey("0")).setAttribute("data-digit", "");
+    const connect = button(keys, "Conectar", pair);
+    connect.id = "connect";
+    connect.className = "accent";
+
+    byId("toggle").addEventListener("click", event => {
+      if (event.currentTarget.getAttribute("aria-disabled") === "true") return;
+      if (video.paused) play();
+      else pause();
+    });
+    byId("retry").addEventListener("click", () => {
+      if (!state || !media || !video.error || state.busy) return;
+      const source = mediaSource;
+      const position = video.currentTime;
+      clearMedia();
+      setMedia(source, position, false);
+      renderTransport();
+      focusFirst("toggle");
+    });
+    byId("choose").addEventListener("click", () => { page = 0; show("seasons"); });
+    byId("hide").addEventListener("click", hideControls);
+    byId("return").addEventListener("click", returnToPlayback);
+    byId("previous-page").addEventListener("click", () => changePage(-1));
+    byId("next-page").addEventListener("click", () => changePage(1));
+    byId("previous").addEventListener("click", () => {
+      const currentPosition = state.episodes.findIndex(item => item.index === state.current);
+      if (currentPosition > 0) action("episode:" + state.episodes[currentPosition - 1].index);
+    });
+    byId("now").addEventListener("click", () => action("next"));
+    ["back", "forward"].forEach(id => {
+      byId(id).addEventListener("click", event => {
+        if (event.currentTarget.getAttribute("aria-disabled") === "true") return;
+        seek(video.currentTime + (id === "back" ? -10 : 10));
+      });
+    });
+    ["next", "cancel", "stop"].forEach(id => {
+      byId(id).addEventListener("click", () => action(id));
+    });
+
+    document.addEventListener("keydown", event => {
+      const remoteKey = {13: "Enter", 37: "ArrowLeft", 38: "ArrowUp", 39: "ArrowRight", 40: "ArrowDown",
+        19: "MediaPause", 415: "MediaPlay", 461: "Escape", 10009: "Escape", 10252: "MediaPlayPause"}[event.keyCode];
+      const key = remoteKey || event.key;
+      const isBack = key === "Escape" || key === "Backspace" || key === "BrowserBack" || key === "GoBack";
+      if (!token && /^[0-9]$/.test(key)) {
+        event.preventDefault();
+        pinKey(key);
+      } else if (!token && key === "Backspace") {
+        event.preventDefault();
+        pinKey("delete");
+      } else if (token && isBack) {
+        event.preventDefault();
+        if (preview) clearPreview();
+        else returnToPlayback();
+      } else if (token && ["MediaPlayPause", "MediaPlay", "MediaPause"].indexOf(key) !== -1) {
+        event.preventDefault();
+        if (event.repeat || !media || video.error || (state && state.busy)) return;
+        if (key === "MediaPause" || (key === "MediaPlayPause" && !video.paused)) pause();
+        else play();
+      } else if (token && overlay.hidden && (key === "ArrowLeft" || key === "ArrowRight") && startPreview(key)) {
+        event.preventDefault();
+      } else if (token && overlay.hidden && (key === "Enter" || /^Arrow/.test(key))) {
+        event.preventDefault();
+        show("transport", "toggle");
+      } else if (/^Arrow/.test(key)) {
+        event.preventDefault();
+        moveFocus(key, token ? overlay : keys);
+      }
+    });
+
+    document.addEventListener("keyup", event => {
+      if (preview && (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.keyCode === 37 || event.keyCode === 39)) {
+        event.preventDefault();
+        commitPreview();
+      }
+    });
+
+    askForPin();
+    // Fragments stay out of HTTP request paths. Discard the one-use PIN immediately.
+    const launchCode = location.hash.slice(1);
+    if (/^[0-9]{6}$/.test(launchCode)) {
+      try { history.replaceState(null, "", "/"); } catch (_) { location.hash = ""; }
+      code = launchCode;
+      pair();
+    }
+  </script>
+</body>
+</html>

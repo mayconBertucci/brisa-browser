@@ -77,6 +77,7 @@ const MENU_HISTORY: u16 = 251;
 const MENU_BOOKMARKS: u16 = 252;
 const MENU_TOOLS: u16 = 253;
 const CHECK_UPDATES: u16 = 254;
+const ABOUT_BRISA: u16 = 255;
 const SITE_PERMISSIONS: u16 = 256;
 const MAX_DOWNLOADS: usize = 64;
 const PLAYER_METADATA_LIMIT: usize = 4_096;
@@ -1929,6 +1930,19 @@ impl Browser {
             SHELF => self.links(command)?,
             DOWNLOADS => self.downloads_menu()?,
             CHECK_UPDATES => self.check_updates()?,
+            ABOUT_BRISA => {
+                let details = format!(
+                    "Brisa\nVersão {}\n\nMotor: Microsoft Edge WebView2\nArquitetura: {}",
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::consts::ARCH,
+                );
+                dialog(
+                    self.runtime.hwnd,
+                    "Sobre o Brisa",
+                    &details,
+                    MB_ICONINFORMATION,
+                );
+            }
             SETTINGS => self.open_center(CenterPage::Settings)?,
             TOOLBOX => self.toolbox_menu()?,
             PICK_COLOR => self.pick_page_color()?,
@@ -3148,6 +3162,7 @@ impl Browser {
                             "Verificar atualizações".into()
                         },
                     ),
+                    MenuItem::action(ABOUT_BRISA, "Sobre o Brisa"),
                 ],
             };
             let command = chrome_menu::pick(

@@ -42,11 +42,30 @@
   </defs></svg>
   <main>
     <header class="player-header">
-      <h1><span class="brand-play" aria-hidden="true"></span>Brisa Play</h1>
+      <h1><button id="brand-home"><span class="brand-play" aria-hidden="true"></span>Brisa Play</button></h1>
+      <nav aria-label="Navegação do Brisa Play"><button type="button" data-page-link="home">Início</button><button type="button" data-page-link="movie">Filmes</button><button type="button" data-page-link="series">Séries</button><button type="button" data-page-link="novels">Novelas</button><button type="button" data-page-link="saved">Minha lista</button><button type="button" data-page-link="explore">Explorar</button></nav>
       <div class="open-file">
-        <button type="button" class="icon-button" id="open-playlist" aria-label="Importar lista de mídia" title="Importar lista de mídia"><svg aria-hidden="true" focusable="false"><use href="#icon-list"/></svg></button>
-        <button type="button" class="icon-button" id="open-video" aria-label="Abrir mídia local" title="Abrir mídia local"><svg aria-hidden="true" focusable="false"><use href="#icon-folder"/></svg></button>
+        <button id="nav-search" aria-label="Pesquisar" title="Pesquisar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" />
+</svg></button>
+        <button id="nav-tv" aria-label="Modo TV" title="Modo TV · Transmitir durante a reprodução" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m17 2-5 5-5-5" />
+  <rect width="20" height="15" x="2" y="7" rx="2" />
+</svg></button>
+        <button type="button" id="open-hub" aria-label="Complementos" title="Complementos" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h6a3 3 0 1 1 5 0h5v6a3 3 0 1 1 0 5v5h-6a3 3 0 1 0-5 0H4v-6a3 3 0 1 0 0-5Z"/></svg><span>Complementos</span></button>
         <button type="button" class="icon-button" id="open-profile" aria-label="Minha conta" title="Minha conta"><svg aria-hidden="true" focusable="false"><use href="#icon-user"/></svg></button>
+        <button popovertarget="media-menu" aria-label="Mais opções"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" />
+  <circle cx="12" cy="5" r="1" />
+  <circle cx="12" cy="19" r="1" />
+</svg></button>
+        <div popover id="media-menu">
+          <button id="nav-media"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13" />
+  <path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11" />
+  <path d="m9 15 6-6" />
+</svg>Adicionar link</button>
+        <button type="button" class="icon-button" id="open-playlist" aria-label="Importar lista de mídia" title="Importar lista de mídia"><svg aria-hidden="true" focusable="false"><use href="#icon-list"/></svg>Importar lista</button>
+        <button type="button" class="icon-button" id="open-video" aria-label="Abrir mídia local" title="Abrir mídia local"><svg aria-hidden="true" focusable="false"><use href="#icon-folder"/></svg>Abrir arquivo</button>
+
+        </div>
         <input type="file" id="playlist-file" accept=".m3u,.m3u8,.pls,.xspf,audio/x-mpegurl,application/vnd.apple.mpegurl" hidden>
         <input type="file" id="video-file" accept="video/*,audio/*,.mkv,.mp4,.webm,.mp3,.aac,.m4a,.flac,.ogg,.wav" hidden>
         <input type="file" id="subtitles-file" accept=".vtt,text/vtt" hidden>
@@ -243,6 +262,15 @@
     <dialog id="tv-dialog" aria-labelledby="tv-heading">
       <h2 id="tv-heading">Transmitir vídeo para a TV</h2>
       <p id="tv-message" role="status"></p>
+      <div id="tv-options" hidden>
+        <label for="tv-mode">Como transmitir</label>
+        <select id="tv-mode">
+          <option value="dlna">Direto na TV · DLNA</option>
+          <option value="receiver">Brisa Play TV · Navegador com PIN</option>
+        </select>
+        <label class="tv-both"><input type="checkbox" id="tv-mirror"> Assistir também neste computador</label>
+        <small>O modo com PIN requer vídeo MP4 compatível e navegador na TV. Para assistir nas duas telas, a fonte precisa aceitar leituras simultâneas.</small>
+      </div>
       <div class="source-tools" id="tv-devices"></div>
       <p>Escolha apenas uma TV de confiança. Mantenha o Brisa aberto. Em transmissões HLS, a TV recebe o link da mídia, que pode incluir uma chave temporária. Sua tela não será compartilhada.</p>
       <div class="source-tools">
@@ -250,6 +278,37 @@
         <button id="tv-system" type="button">Usar seletor do sistema</button>
       </div>
     </dialog>
+    <dialog id="addon-hub" aria-labelledby="hub-title">
+      <div class="hub-heading">
+        <h2 id="hub-title">Complementos</h2>
+        <button id="hub-close" type="button" aria-label="Fechar" autofocus>×</button>
+      </div>
+      <div id="hub-nav" role="group" aria-label="Gerenciar fontes">
+        <button type="button" data-hub="installed">Instalados</button>
+        <button type="button" data-hub="discover">Descobrir</button>
+        <button type="button" data-hub="iptv">Listas IPTV</button>
+        <button type="button" data-hub="diagnostics">Diagnóstico</button>
+        <button type="button" data-hub="add">＋ Adicionar</button>
+      </div>
+      <form id="hub-form" hidden>
+        <label for="hub-url">URL de instalação</label>
+        <input id="hub-url" type="password" dir="ltr" spellcheck="false" autocomplete="off" placeholder="https://…/manifest.json" maxlength="4096" required>
+        <div class="hub-actions">
+          <select id="hub-type" aria-label="Tipo da fonte">
+            <option value="all">Complemento</option>
+            <option value="live">Lista ao vivo</option>
+            <option value="vod">Lista sob demanda</option>
+          </select>
+          <button type="button" id="hub-reveal">Mostrar URL</button>
+          <button type="button" id="hub-test">Testar</button>
+          <button type="submit" class="hub-primary">Instalar</button>
+        </div>
+        <small>Use um manifesto Stremio ou Nuvio, ou uma lista M3U, PLS ou XSPF. Instale apenas fontes de confiança. Links podem conter chaves pessoais.</small>
+      </form>
+      <div id="hub-status" role="status" aria-live="polite"></div>
+      <div id="hub-content"></div>
+    </dialog>
+
     <dialog id="list-dialog" aria-labelledby="list-heading" aria-describedby="list-message">
       <h2 id="list-heading"></h2>
       <p id="list-message"></p>
@@ -281,7 +340,20 @@
       </form>
     </dialog>
 
+    <dialog id="info-dialog" aria-labelledby="info-title">
+      <button id="info-close" aria-label="Fechar detalhes">×</button>
+      <div class="info-scene"><img alt="" id="info-art"><h2 id="info-title"></h2>
+        <div class="hero-meta"><span id="info-score" class="imdb-badge"></span><span id="info-meta"></span></div>
+      </div>
+      <div class="info-copy"><p id="info-note"></p><div class="featured-actions">
+        <button id="info-play" class="primary">Assistir</button><button id="info-save">+ Minha lista</button>
+        <a id="info-trailer" target="_blank" rel="noopener noreferrer">Trailer</a></div>
+        <small>A reprodução depende das fontes disponíveis nos seus complementos.</small>
+        <section id="info-related"><h3>Você também pode gostar</h3><div id="info-row"></div></section>
+      </div>
+    </dialog>
     <section class="library" aria-label="Catálogo e minha lista">
+      <h2 id="collection-heading"></h2>
       <div class="library-bar">
         <div class="library-views" aria-label="Escolher biblioteca">
           <button type="button" data-library="catalog" aria-pressed="true">Catálogo Brisa</button>
@@ -295,12 +367,29 @@
       </div>
 
       <section class="featured" id="featured" aria-label="Em destaque" hidden>
+        <img id="feature-image" alt="" hidden>
+        <div id="feature-controls" hidden>
+          <button type="button" id="feature-prev" aria-label="Destaque anterior">‹</button>
+          <span id="feature-dots" aria-hidden="true"></span><button type="button" id="feature-next" aria-label="Próximo destaque">›</button>
+        </div>
         <div class="featured-copy">
-          <span class="featured-type" id="feature-type"></span>
-          <h2 id="feature-title"></h2>
+          <span class="hero-tag">Em destaque</span>
+          <h2 id="feature-title"></h2><div id="feature-subtitle"></div>
+          <div class="hero-meta"><span id="feature-rating" class="imdb-badge" hidden></span><span id="feature-type"></span></div>
           <p id="feature-note"></p>
           <div class="featured-actions">
-            <button type="button" id="feature-play" class="primary">Assistir agora</button>
+            <button type="button" id="feature-play" class="primary"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+</svg>Assistir</button>
+            <button type="button" id="feature-details"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" />
+  <path d="M12 16v-4" />
+  <path d="M12 8h.01" />
+</svg>Detalhes</button>
+            <a id="feature-trailer" target="_blank" rel="noopener noreferrer" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12.296 3.464 3.02 3.956" />
+  <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z" />
+  <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  <path d="m6.18 5.276 3.1 3.899" />
+</svg>Trailer</a>
+            <button type="button" id="feature-save" title="Minha lista">+</button>
             <button type="button" id="feature-live">Ver canais ao vivo</button>
           </div>
         </div>
@@ -333,10 +422,19 @@
         <label hidden><span>Ano</span><select id="period"><option value="">Qualquer ano</option></select></label>
         <label hidden><span>Região</span><select id="region"><option value="">Todas as regiões</option></select></label>
         <label hidden>
+          <span>Nota IMDb</span>
+          <select id="minimum-rating">
+            <option value="">Todas</option>
+            <option value="6">6+</option><option value="7">7+</option>
+            <option value="8">8+</option><option value="9">9+</option>
+          </select>
+        </label>
+        <label hidden>
           <span>Ordenar</span>
           <select id="catalog-order">
             <option value="">Ordem original</option>
             <option value="title">Título de A a Z</option>
+            <option value="rating">Maior nota IMDb</option>
             <option value="recent">Mais recentes</option>
           </select>
         </label>
