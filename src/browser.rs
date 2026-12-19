@@ -4841,12 +4841,13 @@ pub fn run() -> AppResult<()> {
                 .ok_or_else(|| "Endereço inicial inválido.".into())
         })
         .transpose()?;
-    let default_profile = options.profile.is_none();
+    // Preview builds must never use the stable release updater.
+    let default_profile = false;
     let path = match options.profile {
         Some(path) => path,
         None => {
             PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA indisponível.")?)
-                .join("BrisaBrowser")
+                .join("BrisaBrowserPreview")
                 .join("WebView2")
         }
     };
