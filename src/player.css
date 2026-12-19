@@ -554,7 +554,15 @@ body:has(.native-fullscreen) { overflow: hidden }
   grid-template-columns: repeat(var(--related-columns), minmax(0, 1fr));
   gap: clamp(.55rem, 1.8vw, 1rem);
   min-width: 0;
+  width: 100%;
+  max-width: 780px;
+  box-sizing: border-box;
+  justify-self: start;
+  align-self: flex-start;
   padding: .3rem;
+}
+@media (max-width: 540px) {
+  .related-titles { --related-columns: 2; }
 }
 .related-titles button {
   display: flex;
