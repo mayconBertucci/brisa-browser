@@ -23,35 +23,13 @@ const click=s=>p.locator(s).first().click(),tab=t=>click('[data-hub="'+t+'"]');
 const button=t=>p.locator('#addon-hub').getByRole('button',{name:t,exact:true}).first().click();
 const status=t=>p.waitForFunction(t=>document.querySelector('#hub-status').textContent.includes(t),t);
 await p.goto('https://brisa.invalid/player.html');
-await p.waitForSelector('#featured');
-assert.equal(await p.innerText('#feature-title'),'DUNA');
-await p.waitForSelector('#open-rooms');
-
-await click('#feature-next');assert.equal(await p.innerText('#feature-title'),'Stranger Things');
-await click('#feature-prev');await click('#feature-details');
-assert.match(await p.innerText('#info-title'),/Duna/);
-
-await p.waitForFunction(()=> document.querySelectorAll('#info-row button').length===6 && [...document.querySelectorAll('#info-row img')].every(i=>!i.hidden && i.naturalWidth));
-for(const width of [1440,390]){
- await p.setViewportSize({width,height:900});
- const grid=await p.locator('#info-row').evaluate(el=>({rows:new Set([...el.children].map(c=>c.offsetTop)).size,overflow:el.scrollWidth>el.clientWidth+1}));
- assert.deepEqual(grid,{rows:2,overflow:false});
-}
-await p.setViewportSize({width:1250,height:840});
-await click('#info-save');await click('#info-close');await p.reload();
-await click('[data-page-link=saved]');await p.waitForSelector('#items .catalog-entry');
-assert.equal(await p.locator('#items .catalog-entry').count(),1);
-await click('#items .catalog-entry');await click('#info-save');await click('#info-close');
-await click('[data-page-link=novels]');await p.waitForSelector('#items .catalog-entry');
-assert.equal(await p.locator('#items .catalog-entry').count(),3);
-await click('[data-page-link=series]');assert.equal(await p.locator('#items .catalog-entry').count(),5);
-await click('[data-page-link=movie]');assert.equal(await p.locator('#items .catalog-entry').count(),8);
-await click('#nav-search');await p.fill('#search','Interestelar');await p.waitForFunction(()=>document.querySelectorAll('#items .catalog-entry').length===1);
+await p.waitForSelector('#empty-add');
+assert.equal(await p.locator('#items .catalog-entry, [data-library=services], #featured:visible').count(),0);
+await click('#empty-add');await p.waitForSelector('#hub-url');await click('#hub-close');
+await click('#nav-search');await p.fill('#search','Interestelar');
+assert.equal(await p.locator('#items .catalog-entry').count(),0);
 await click('#brand-home');
-await p.evaluate(()=>{showAddonSources(catalog.find(e=>e.imdb==='tt0138257'))});
-await p.waitForFunction(()=>document.querySelectorAll('#addon-details .related-titles button').length===6 && [...document.querySelectorAll('#addon-details .related-titles img')].filter(i=>!i.hidden && i.naturalWidth).length===6);
-console.log('PASS six covers for O Rei do Gado');
-await p.evaluate(()=>stop());
+await p.waitForSelector('#open-rooms');
 
 for(const width of [1440,1024,390,350]){
  await p.setViewportSize({width,height:900});
@@ -59,7 +37,7 @@ for(const width of [1440,1024,390,350]){
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'width '+width);
 }
 await p.setViewportSize({width:1250,height:840});
-await click('#open-hub');await tab('discover');await tab('add');
+await click('#open-hub');await tab('add');
 await p.fill('#hub-url',url);await button('Testar');await status('Manifesto acessível');await button('Instalar');await status('Instalado');
 await p.waitForSelector('[data-health=up]');
 offline=true;await button('Verificar todos');await status('0 de 1');await p.waitForSelector('[data-health=down]');
@@ -69,6 +47,13 @@ assert(!(await p.locator('#addon-hub').innerText()).includes('key=hidden'));
 await click('#hub-close');
 await p.waitForSelector('#featured');
 assert.equal(await p.innerText('#feature-title'),'Teste');
+await click('#brand-home');await p.waitForSelector('#featured');
+assert.equal(await p.innerText('#feature-title'),'Teste');
+await click('#feature-details');await click('#info-save');await click('#info-close');
+await click('[data-page-link=saved]');assert.equal(await p.locator('#items .catalog-entry').count(),1);
+await click('[data-page-link=movie]');assert.equal(await p.locator('#items .catalog-entry').count(),1);
+await click('#nav-search');await p.fill('#search','Teste');assert.equal(await p.locator('#items .catalog-entry').count(),1);
+await p.fill('#search','');await click('[data-library=mine]');
 await p.selectOption('#minimum-rating','9');await p.waitForSelector('#featured',{state:'hidden'});
 await p.selectOption('#minimum-rating','');await click('#items .catalog-entry');
 await p.waitForSelector('.detail-trailer');

@@ -174,12 +174,12 @@ try {
   await once(ws, "open");
   await send("Runtime.enable"); await send("Network.enable");
   await send("Fetch.enable", { patterns: [{ urlPattern: `https://${fixtureHost}/*` }, { urlPattern: `https://${legacyHost}/*` }] });
-  await until(() => run("typeof playlists !== 'undefined' && catalog.length>10"), "Brisa Play ready");
+  await until(() => run("typeof playlists !== 'undefined' && typeof addonHub !== 'undefined'"), "Brisa Play ready");
   assert.deepEqual(await run(`(async () => {
     const original = loadAddonJson;
     try {
       loadAddonJson = async url => {
-        if (url === CINEMETA) return {catalogs:[{type:"series",id:"top"}]};
+        assert.notEqual(url, CINEMETA);
         if (url.pathname === "/manifest.json") return {name:"Sources", types:["series"], resources:["stream"]};
         throw new TypeError("Catalog redirect blocked");
       };

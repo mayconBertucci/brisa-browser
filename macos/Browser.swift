@@ -90,16 +90,7 @@ final class InternalPages: NSObject, WKURLSchemeHandler {
         "/hls.js": ("hls.js", "text/javascript"),
         "/dash.js": ("dash.js", "text/javascript"),
         "/mpegts.js": ("mpegts.js", "text/javascript"),
-        "/player-catalog.json": ("player-catalog.json", "application/json")
     ]
-
-    static var catalogSites: Set<URL> {
-        struct Entry: Decodable { let kind: String; let url: String }
-        guard let file = Bundle.main.url(forResource: "player-catalog", withExtension: "json"),
-              let data = try? Data(contentsOf: file),
-              let entries = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
-        return Set(entries.filter { $0.kind == "site" }.compactMap { webURL($0.url) })
-    }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url, task.request.httpMethod == "GET" else {
@@ -273,7 +264,6 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
 
     private let dataStore: WKWebsiteDataStore
     private let internalPages = InternalPages()
-    private let catalogSites = InternalPages.catalogSites
     private let tabView = NSTabView()
     private let address = NSTextField()
     private let status = NSTextField(labelWithString: "")
@@ -482,7 +472,7 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard action.navigationType == .linkActivated, let raw = action.request.url?.absoluteString,
               let url = webURL(raw), url.scheme == "https" else { return nil }
-        if web.url == playerURL, !catalogSites.contains(url), url.path == "/brisa-play/", url.query == nil,
+        if web.url == playerURL, url.path == "/brisa-play/", url.query == nil,
            url.fragment == nil || url.fragment?.range(of: "^pair=[0-9a-f]{32}$", options: .regularExpression) != nil,
            !localHost(url) {
             NSWorkspace.shared.open(url)

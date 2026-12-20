@@ -63,7 +63,7 @@ final class BrisaApp: NSObject, NSApplicationDelegate {
             do {
                 let result = try await view.runScript("""
                     for (let attempt = 0; attempt < 30; attempt++) {
-                      if (typeof Hls === 'function' && typeof catalog !== 'undefined' && catalog.length >= 20) {
+                      if (typeof Hls === 'function' && typeof sources !== 'undefined' && sources instanceof Map && typeof renderList === 'function') {
                         return document.documentElement.lang === 'pt-BR' && !!document.querySelector('video');
                       }
                       await new Promise(resolve => setTimeout(resolve, 200));
@@ -71,7 +71,7 @@ final class BrisaApp: NSObject, NSApplicationDelegate {
                     return false;
                     """, world: .page)
                 guard result as? Bool == true else {
-                    fputs("Recursos locais ou catálogo do player indisponíveis.\n", stderr)
+                    fputs("Recursos locais do player indisponíveis.\n", stderr)
                     exit(EXIT_FAILURE)
                 }
                 print("Brisa para macOS: filtro, janela WebKit e catálogo do player verificados.")

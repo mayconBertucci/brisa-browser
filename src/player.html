@@ -260,22 +260,16 @@
     </section>
 
     <dialog id="tv-dialog" aria-labelledby="tv-heading">
-      <h2 id="tv-heading">Transmitir vídeo para a TV</h2>
+      <h2 id="tv-heading">Transmitir vídeo para a TV via DLNA</h2>
       <p id="tv-message" role="status"></p>
       <div id="tv-options" hidden>
-        <label for="tv-mode">Como transmitir</label>
-        <select id="tv-mode">
-          <option value="dlna">Direto na TV · DLNA</option>
-          <option value="receiver">Brisa Play TV · Navegador com PIN</option>
-        </select>
         <label class="tv-both"><input type="checkbox" id="tv-mirror"> Assistir também neste computador</label>
-        <small>O modo com PIN requer vídeo MP4 compatível e navegador na TV. Para assistir nas duas telas, a fonte precisa aceitar leituras simultâneas.</small>
+        <small>Para assistir nas duas telas, a fonte precisa aceitar leituras simultâneas.</small>
       </div>
       <div class="source-tools" id="tv-devices"></div>
       <p>Escolha apenas uma TV de confiança. Mantenha o Brisa aberto. Em transmissões HLS, a TV recebe o link da mídia, que pode incluir uma chave temporária. Sua tela não será compartilhada.</p>
       <div class="source-tools">
         <button id="tv-close" type="button" autofocus>Fechar</button>
-        <button id="tv-system" type="button">Usar seletor do sistema</button>
       </div>
     </dialog>
     <dialog id="addon-hub" aria-labelledby="hub-title">
@@ -285,7 +279,6 @@
       </div>
       <div id="hub-nav" role="group" aria-label="Gerenciar fontes">
         <button type="button" data-hub="installed">Instalados</button>
-        <button type="button" data-hub="discover">Descobrir</button>
         <button type="button" data-hub="iptv">Listas IPTV</button>
         <button type="button" data-hub="diagnostics">Diagnóstico</button>
         <button type="button" data-hub="add">＋ Adicionar</button>
@@ -354,18 +347,68 @@
     </dialog>
     <section class="library" aria-label="Catálogo e minha lista">
       <h2 id="collection-heading"></h2>
-      <div class="library-bar">
-        <div class="library-views" aria-label="Escolher biblioteca">
-          <button type="button" data-library="catalog" aria-pressed="true">Catálogo Brisa</button>
-          <button type="button" data-library="mine" aria-pressed="false">Minhas listas</button>
-          <button type="button" data-library="services" aria-pressed="false">Sites oficiais</button>
+      <div class="catalog-controls">
+        <div class="library-bar">
+          <div class="library-views" role="group" aria-label="Escolher biblioteca">
+            <button type="button" data-library="catalog" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Todos os itens</button>
+            <button type="button" data-library="mine" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18M3 10h10M3 15h7M16 13l6 4-6 4z"/></svg>Minhas listas</button>
+          </div>
+          <label class="library-search">
+            <span class="visually-hidden">Buscar no catálogo ou na minha lista</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6"/></svg>
+            <input type="search" id="search" placeholder="Buscar canais, filmes ou grupos" maxlength="120">
+          </label>
         </div>
-        <label class="library-search">
-          <span class="visually-hidden">Buscar no catálogo ou na minha lista</span>
-          <input type="search" id="search" placeholder="Buscar canais, filmes ou grupos" maxlength="120">
-        </label>
-      </div>
 
+        <div class="filter-bar" role="group" aria-label="Tipo e fonte do catálogo">
+          <div class="library-filters" role="group" aria-label="Filtrar por tipo">
+            <button type="button" data-mode="all" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7l9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5"/></svg>Todos</button>
+            <button type="button" data-mode="live" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>Ao vivo</button>
+            <button type="button" data-mode="vod" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M10 8l6 4-6 4z"/></svg>Sob demanda</button>
+          </div>
+          <label class="library-source" hidden>
+            <span class="visually-hidden">Escolher lista</span>
+            <select id="playlist-filter"><option value="">Todas as listas</option></select>
+          </label>
+          <label id="addon-catalog-label" hidden>
+            <span class="visually-hidden">Escolher catálogo do complemento</span>
+            <select id="addon-catalog"></select>
+          </label>
+          <button type="button" id="group-by-theme" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h7l2 3h9v13H3zM3 10h18"/></svg>Por temas</button>
+        </div>
+        <div class="source-tools" id="source-tools" hidden>
+          <button type="button" id="refresh-list">Carregar ou atualizar lista</button>
+          <button type="button" id="list-info" aria-haspopup="dialog">URL da lista</button>
+          <button type="button" id="remove-list" aria-haspopup="dialog">Remover lista</button>
+        </div>
+        <div class="library-refinements" id="library-refinements" role="group" aria-label="Refinar e ordenar catálogo" hidden>
+          <label hidden><span>Tema</span><select id="topic"><option value="">Todos os temas</option></select></label>
+          <label hidden><span>Gênero</span><select id="genre"><option value="">Todos os gêneros</option></select></label>
+          <label hidden><span>Ano</span><select id="period"><option value="">Qualquer ano</option></select></label>
+          <label hidden><span>Região</span><select id="region"><option value="">Todas as regiões</option></select></label>
+          <label hidden>
+            <span>Nota IMDb</span>
+            <select id="minimum-rating">
+              <option value="">Todas</option>
+              <option value="6">6+</option><option value="7">7+</option>
+              <option value="8">8+</option><option value="9">9+</option>
+            </select>
+          </label>
+          <label hidden>
+            <span>Ordenar</span>
+            <select id="catalog-order">
+              <option value="">Ordem original</option>
+              <option value="title">Título de A a Z</option>
+              <option value="rating">Maior nota IMDb</option>
+              <option value="recent">Mais recentes</option>
+            </select>
+          </label>
+        </div>
+        <div class="library-results">
+          <p id="catalog-results" role="status"></p>
+          <button type="button" id="clear-catalog-filters" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>Limpar filtros</button>
+        </div>
+      </div>
       <section class="featured" id="featured" aria-label="Em destaque" hidden>
         <img id="feature-image" alt="" hidden>
         <div id="feature-controls" hidden>
@@ -395,54 +438,6 @@
         </div>
       </section>
 
-      <div class="filter-bar" role="group" aria-label="Tipo e fonte do catálogo">
-        <div class="library-filters" aria-label="Filtrar por tipo">
-          <button type="button" data-mode="all" aria-pressed="true">Todos</button>
-          <button type="button" data-mode="live" aria-pressed="false">Ao vivo</button>
-          <button type="button" data-mode="vod" aria-pressed="false">Sob demanda</button>
-        </div>
-        <label class="library-source" hidden>
-          <span class="visually-hidden">Escolher lista</span>
-          <select id="playlist-filter"><option value="">Todas as listas</option></select>
-        </label>
-        <label id="addon-catalog-label" hidden>
-          <span class="visually-hidden">Escolher catálogo do complemento</span>
-          <select id="addon-catalog"></select>
-        </label>
-        <button type="button" id="group-by-theme" aria-pressed="false">Por temas</button>
-      </div>
-      <div class="source-tools" id="source-tools" hidden>
-        <button type="button" id="refresh-list">Carregar ou atualizar lista</button>
-        <button type="button" id="list-info" aria-haspopup="dialog">URL da lista</button>
-        <button type="button" id="remove-list" aria-haspopup="dialog">Remover lista</button>
-      </div>
-      <div class="library-refinements" id="library-refinements" role="group" aria-label="Refinar e ordenar catálogo" hidden>
-        <label hidden><span>Tema</span><select id="topic"><option value="">Todos os temas</option></select></label>
-        <label hidden><span>Gênero</span><select id="genre"><option value="">Todos os gêneros</option></select></label>
-        <label hidden><span>Ano</span><select id="period"><option value="">Qualquer ano</option></select></label>
-        <label hidden><span>Região</span><select id="region"><option value="">Todas as regiões</option></select></label>
-        <label hidden>
-          <span>Nota IMDb</span>
-          <select id="minimum-rating">
-            <option value="">Todas</option>
-            <option value="6">6+</option><option value="7">7+</option>
-            <option value="8">8+</option><option value="9">9+</option>
-          </select>
-        </label>
-        <label hidden>
-          <span>Ordenar</span>
-          <select id="catalog-order">
-            <option value="">Ordem original</option>
-            <option value="title">Título de A a Z</option>
-            <option value="rating">Maior nota IMDb</option>
-            <option value="recent">Mais recentes</option>
-          </select>
-        </label>
-      </div>
-      <div class="library-results">
-        <p id="catalog-results" role="status"></p>
-        <button type="button" id="clear-catalog-filters" hidden>Limpar filtros</button>
-      </div>
       <div id="resume-shelf" hidden></div>
       <section id="addon-setup" class="addon-setup" aria-label="Configuração do complemento" hidden>
         <div>
@@ -455,7 +450,8 @@
         </div>
       </section>
       <div id="items"></div>
-      <p id="empty-list">Carregando catálogo…</p>
+      <p id="empty-list"></p>
+      <button id="empty-add" type="button" hidden>Listas e complementos</button>
       <button type="button" id="more-items" hidden>Carregar mais</button>
     </section>
   </main>

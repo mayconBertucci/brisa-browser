@@ -5,7 +5,6 @@ use windows_webview::WebResourceResponse;
 use crate::protection;
 
 pub const URL: &str = "https://brisa.invalid/player";
-const CATALOG: &str = include_str!("player-catalog.json");
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https:; media-src https: blob: http://127.0.0.1:*; img-src 'self' https: data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 pub fn party_page(uri: &str) -> Option<url::Url> {
@@ -112,9 +111,6 @@ pub fn response(uri: &str, method: &str) -> Option<WebResourceResponse> {
         "https://brisa.invalid/play-icon.png" => (include_bytes!("play-icon.png"), "image/png"),
         "https://brisa.invalid/player.css" => {
             (include_bytes!("player.css"), "text/css; charset=utf-8")
-        }
-        "https://brisa.invalid/player-catalog.json" => {
-            (CATALOG.as_bytes(), "application/json; charset=utf-8")
         }
         "https://brisa.invalid/center.css" => {
             (include_bytes!("center.css"), "text/css; charset=utf-8")
