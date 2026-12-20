@@ -126,10 +126,11 @@ function navigateLibrary(page, configure) {
   if (session) document.querySelector(".library").scrollIntoView();
   else window.scrollTo(0,0);
 }
-function displayHome(available) {
+function displayHome(available, rows) {
   function row(title, entries, page, configure) {
     if (!entries.length) return;
-    const shelf = makeShelf(title, page ? entries.slice(0,40) : entries, true, undefined, undefined, true);
+    const shelf = rows.add(title, page ? entries.slice(0,40) : entries);
+    if (!shelf) return;
     if (page) {
       const open = makeButton("Ver tudo  ›");
       open.className = "open-section";
@@ -141,7 +142,7 @@ function displayHome(available) {
       heading.replaceChildren(link);
       heading.after(open);
     }
-    items.append(shelf);
+
   }
   get("home-live").hidden = !available.some(item => item.mode === "live");
   row("Minha lista", savedEntries(available), "saved");
@@ -292,7 +293,7 @@ function isAddonManifest(url) {
 }
 
 const HISTORY_KEY = "brisa-play-progress-v1";
-const HISTORY_LIMIT = 24;
+const HISTORY_LIMIT = 120;
 let viewing = new Map();
 let reopenFile = null;
 try { autoplayNextSetting.checked = localStorage.getItem(NEXT_EPISODE_KEY) !== "off"; } catch {}
@@ -381,7 +382,7 @@ function rememberPosition(state, force = false) {
   const series = state.entry.mediaInfo?.episodeContext?.resume;
   if ((state.tvPosition != null ? state.tvEnded : video.ended) || (!series && duration - position < Math.min(20, duration * .04))) {
     markWatched(key);
-    if (viewing.delete(key)) persistViewing();
+    if (viewing.delete(key)) { persistViewing(); renderResume(); }
     return;
   }
   if (position < 3) return;
@@ -398,11 +399,13 @@ function rememberPosition(state, force = false) {
   const addon = info?.addon;
   const movie = !series && addon?.type === "movie" ? { id: addon.id, origin: addon.manifestUrl.origin,
     providerId: playlists.get("all " + addon.manifestUrl.href)?.providerId } : undefined;
-  viewing.set(key, { key, title: entry.title, position, duration, updated: now, local: !!entry.local, series, movie, scene, art,
+  const category = viewing.get(key)?.category === "novels" ? "novels" : videoCategory(info ?? entry);
+  viewing.set(key, { key, title: entry.title, category, position, duration, updated: now, local: !!entry.local, series, movie, scene, art,
     favorite: favoriteId(info ?? entry), year: addonText(info?.year, 30), rating: info?.rating,
     genres: historyGenres(info ?? entry),
     ...(entry.local || series || key.startsWith("movie:") ? {} : { url: entry.url, hls: entry.hls }) });
   persistViewing();
+  if (!state.resumeShown || force) { state.resumeShown = true; renderResume(); }
 }
 
 function formatTime(seconds) {
@@ -425,13 +428,14 @@ function resumeAddonEntry(item) {
   const imdb = /^movie:(tt\d+)$/u.exec(item.key)?.[1];
   const id = saved?.id ?? imdb;
   if (!addonId(id) || (item.series && !addonId(item.series.episodeId))) return;
-  if (imdb) {
+  if (imdb || saved) {
     const loaded = [...sources.values()].find(entry => entry.addon?.type === type
-      && entry.addon.id === id && installedAddonEntry(entry));
+      && entry.addon.id === id && (imdb || entry.addon.manifestUrl?.origin === saved.origin)
+      && installedAddonEntry(entry));
     if (loaded) return loaded;
   }
   const list = [...playlists.values()].find(list => activeAddon(list) && (saved
-    ? list.providerId === saved.providerId && makeSource(list.url)?.origin === saved.origin
+    ? (!saved.providerId || !list.providerId || list.providerId === saved.providerId) && makeSource(list.url)?.origin === saved.origin
     : list.streamSpecs?.length && supportsAddonResource(list.streamSpecs, type, id)));
   if (!list) return;
   const manifestUrl = makeSource(list.url);
@@ -516,23 +520,46 @@ function resumeCard(item, resumeAddon) {
     resumeArt: storedArt(item.art) };
 }
 
+function resumeCategory(item, addon) {
+  // Older history records predate the category field. Prefer catalog metadata over a title guess.
+  const source = addon || sources.get("vod " + item.url);
+  if (item.category === "novels" || isNovel(item) || (source && isNovel(source))) return "novels";
+  if (item.category === "movie" || item.category === "series") return item.category;
+  if (item.series || item.key.startsWith("series:")) return "series";
+  if (item.movie || item.key.startsWith("movie:")) return "movie";
+  return videoCategory(source || {...item, mode:"vod"});
+}
+
 function renderResume() {
   const area = get("resume-shelf");
-  area.replaceChildren();
-  area.hidden = pageKind !== "home" || libraryView !== "catalog" || Boolean(session || selectedAddonEntry
-    || search.value.trim() || hasRefinements() || filterMode === "live");
-  if (area.hidden) return;
+
   const entries = [];
   const seen = new Set();
+  let upgraded = false;
+  const section = ["movie","series","novels"].includes(pageKind) ? pageKind : null;
   for (const item of viewing.values()) {
+    if (item.position < 3 || (item.duration > 0 && item.position >= item.duration)) continue;
     const addon = resumeAddonEntry(item);
+    const category = resumeCategory(item, addon);
+    if (category === "novels" && item.category !== category) {
+      item.category = category;
+      upgraded = true;
+    }
+    if (section && category !== section) continue;
     if (!addon && !item.local && !makeSource(item.url)) continue;
     const identity = addon ? favoriteId(addon) : item.key;
     if (seen.has(identity)) continue;
     seen.add(identity);
     entries.push(resumeCard(item, addon));
   }
+  if (upgraded) persistViewing();
   area.hidden = !entries.length;
+  const signature = JSON.stringify(entries.map(item => [item.key,item.updated,item.position,item.art,item.scene,item.resumeAddon?.key]));
+  if (area.resumeSignature === signature) return;
+  area.resumeSignature = signature;
+  for (const track of area.querySelectorAll(".shelf-track")) shelfObserver.unobserve(track);
+  for (const tile of area.querySelectorAll("li")) previewObserver.unobserve(tile);
+  area.replaceChildren();
   if (area.hidden) return;
   area.append(makeShelf("Continuar assistindo", entries, true, item => {
     if (item.resumeAddon) {
@@ -1018,6 +1045,7 @@ function hydrateCard(tile, image, badge, entry) {
 
 function makeCard(entry, builtIn, selectEntry, removeEntry) {
   const tile = document.createElement("li");
+  tile.sourceEntry = entry;
   const card = makeButton("");
   card.className = "catalog-entry";
   card.dataset.entry = entry.key ?? "";
@@ -1127,7 +1155,7 @@ function makeShelf(label, entries, builtIn, selectEntry, removeEntry, horizontal
   }
   extendTrack();
   header.append(heading);
-  if (horizontal && entries.length > 1) {
+  if (horizontal) {
     const controls = document.createElement("div");
     controls.className = "shelf-controls";
     const previous = makeButton("←");
@@ -1157,6 +1185,11 @@ function makeShelf(label, entries, builtIn, selectEntry, removeEntry, horizontal
     track.updateControls = update;
     header.append(controls);
   }
+  section.updateEntries = next => {
+    entries = next;
+    reconcileCards(track, next.slice(0, Math.max(24,track.childElementCount)), builtIn);
+    track.updateControls?.();
+  };
   section.append(header, track);
   return section;
 }
@@ -1225,7 +1258,7 @@ async function loadLibraryPages(automatic = false) {
   try {
     for (let step = 0; step < 2; step++) {
       task = nextLibraryPage();
-      if (!task || (automatic && task.retry)) break;
+      if (!task || (automatic && (task.retry || task.offset > 0 && items.dataset.layout === "home"))) break;
       const { list, index, offset = 0, offsets } = task;
       const url = makeSource(list.url);
       let entries, result;
@@ -1280,19 +1313,7 @@ async function loadLibraryPages(automatic = false) {
     if (!request.signal.aborted) resetButton();
     if (ticket === loadTicket) {
       if (!automatic) listLimit += LIST_BATCH_SIZE;
-      const tracks = typeof items === "undefined" ? [] : [...items.querySelectorAll(".shelf-track")];
-      const positions = new Map(tracks.map(track => [track.parentElement.getAttribute("aria-label"),track.scrollLeft]));
-      const focus = typeof items !== "undefined" && items.contains(document.activeElement) ? document.activeElement.dataset.entry : null;
-      renderList();
-      if (positions.size) for (const track of items.querySelectorAll(".shelf-track")) {
-        const left = positions.get(track.parentElement.getAttribute("aria-label"));
-        if (left) {
-          track.scrollTo({left,behavior:"instant"});
-          track.updateControls?.();
-          track.scrollTo({left,behavior:"instant"});
-        }
-      }
-      if (focus) items.querySelector('[data-entry="' + CSS.escape(focus) + '"]')?.focus({preventScroll:true});
+      renderList(false, true);
       if (failed && !automatic) feedback("Não foi possível carregar mais itens. Tente novamente.", true);
     }
   }
@@ -1476,9 +1497,15 @@ function scheduleFeed() {
   const local = listFeed && listFeed.grid.childElementCount < listFeed.available.length;
   const task = nextLibraryPage();
   const editor = nextAddonPage();
+  // Home uses bounded rows. Only the full collection needs subsequent pages.
+  if (!local && task?.offset > 0 && items.dataset.layout === "home" && !task.retry) {
+    feedEnd.hidden = moreItems.hidden = true;
+    return;
+  }
   const retry = !local && (task?.retry || (editor && failedEditorPage));
   feedEnd.hidden = !local && !task && !editor;
   moreItems.hidden = !retry;
+  if (activeImport && !activeImport.signal.aborted) return;
   feedEnd.textContent = retry ? "Uma fonte não respondeu." : "";
   if (retry && !emptyList.hidden) emptyList.textContent = "Não há mais resultados nas fontes disponíveis.";
   if (feedEnd.hidden || retry || session || selectedAddonEntry || document.hidden) return;
@@ -1508,7 +1535,42 @@ moreItems.addEventListener("click", () => {
   else scheduleFeed();
 });
 
-function renderList(reset = false) {
+// Keep decoded images, focus and scroll offsets when another catalog page arrives.
+function reconcileCards(container, entries, builtIn) {
+  const tiles = new Map(Array.from(container.children, tile => [tile.sourceEntry, tile]));
+  let cursor = container.firstElementChild;
+  for (const entry of entries) {
+    const tile = tiles.get(entry) || makeCard(entry, builtIn);
+    tiles.delete(entry);
+    if (tile === cursor) cursor = cursor.nextElementSibling;
+    else container.insertBefore(tile, cursor);
+  }
+  for (const tile of tiles.values()) { previewObserver.unobserve(tile); tile.remove(); }
+}
+
+function shelfRows() {
+  const unused = new Set(items.children);
+  let cursor = items.firstElementChild;
+  return {
+    add(title, entries) {
+      const current = [...unused].find(node => node.getAttribute("aria-label") === title && node.updateEntries);
+      const shelf = current || makeShelf(title, entries, true, undefined, undefined, true);
+      if (current) { current.updateEntries(entries); unused.delete(current); }
+      if (cursor === shelf) cursor = cursor.nextElementSibling;
+      else items.insertBefore(shelf, cursor);
+      return current ? null : shelf;
+    },
+    finish() {
+      for (const node of unused) {
+        for (const track of node.querySelectorAll(".shelf-track")) shelfObserver.unobserve(track);
+        for (const tile of node.querySelectorAll("li")) previewObserver.unobserve(tile);
+        node.remove();
+      }
+    },
+  };
+}
+
+function renderList(reset = false, incremental = false) {
   if (reset) { listLimit = LIST_BATCH_SIZE; failedEditorPage = false; }
   const builtIn = libraryView !== "mine";
   const byTheme = libraryView === "catalog" && themeToggle.getAttribute("aria-pressed") === "true";
@@ -1603,16 +1665,22 @@ function renderList(reset = false) {
   const countText = available.length || activeFilters ? amount + (hasNext ? " nos itens carregados" : "") : "";
   resultCount.textContent = [countText, ...labels].filter(Boolean).join("  ·  ");
   resultCount.parentElement.hidden = home && !activeFilters && !byTheme;
-  shelfObserver.disconnect();
-  previewObserver.disconnect();
+  const layout = !activeFilters && home && !byTheme ? "home" : byTheme ? "topics" : "grid";
+  const reuse = incremental && items.dataset.layout === layout;
+  items.dataset.layout = layout;
+  if (!reuse || !available.length) {
+    for (const track of items.querySelectorAll(".shelf-track")) shelfObserver.unobserve(track);
+    for (const tile of items.querySelectorAll("li")) previewObserver.unobserve(tile);
+    items.replaceChildren();
+    listFeed = null;
+  }
   renderResume();
-  listFeed = null;
-  moreItems.hidden = true;
-  items.replaceChildren();
   queueMicrotask(scheduleFeed);
   if (!available.length && !hasNext) return;
   if (!activeFilters && home && !byTheme) {
-    displayHome(available);
+    const rows = shelfRows();
+    displayHome(available, rows);
+    rows.finish();
 
     return;
   }
@@ -1624,9 +1692,14 @@ function renderList(reset = false) {
       if (!groups.has(label)) groups.set(label, []);
       groups.get(label).push(entry);
     }
-    for (const [label, entries] of groups) {
-      items.append(makeShelf(label, entries, true, undefined, undefined, true));
-    }
+    const rows = shelfRows();
+    for (const [label, entries] of groups) rows.add(label, entries);
+    rows.finish();
+    return;
+  }
+  if (reuse && listFeed && listFeed.builtIn === builtIn) {
+    listFeed.available = available;
+    reconcileCards(listFeed.grid, available.slice(0,listLimit), builtIn);
     return;
   }
   const grid = document.createElement("ul");
@@ -3940,7 +4013,7 @@ function importEntries(entries, list, append = false) {
   playlists.set(list.key, list);
   if (append) {
     listLimit += LIST_BATCH_SIZE;
-    renderList();
+    renderList(false,true);
     feedback("");
     return;
   }

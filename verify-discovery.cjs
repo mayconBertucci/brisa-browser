@@ -20,8 +20,11 @@ await p.evaluate(()=>{
  playlists.set('A',make('A','series'));playlists.set('B',make('B','movie'));
  loadAddonJson=async url=>({metas:[{id:url.pathname.includes('/A/')?'tt1234567':'tt1234568',name:'Teste '+url.pathname}]});
  updatePlaylistOptions('A');navigateLibrary('home');
+ window.filmNode=document.querySelector('#items .shelf[aria-label="Filmes"] li');
+ window.filmArt=filmNode.querySelector("img");
 });
 await p.waitForFunction(()=>sources.size===102);
+assert(await p.evaluate(()=>filmNode.isConnected && filmNode.querySelector("img")===filmArt));
 const films = p.locator('.shelf[aria-label="Filmes"]');
 await films.locator('.shelf-controls button').first().click();
 await p.waitForFunction(()=>document.querySelector('.shelf[aria-label="Filmes"] ul').scrollLeft>0);
@@ -83,5 +86,35 @@ await p.selectOption('#topic',{label:'Clássicos'});
 assert.equal(await p.locator('.shelf-grid li').count(),1);
 await p.click('[data-page-link=novels]');
 assert.equal(await p.locator('.shelf-grid li').count(),1);
+await p.evaluate(()=>{
+ const progress={key:'movie:tt123',movie:{id:'tt123',origin:'https://cold.example'},title:'Filme da lista',position:600,duration:3600,updated:Date.now()};
+ const show = {key:'series:test',series:{id:'s1',episodeId:'s1:1:1',origin:'https://cold.example'},title:'Série de teste',position:343,duration:2500,updated:Date.now()};
+ const soap = {...show,key:'series:soap',series:{...show.series,id:'tt456',episodeId:'tt456:1:1'},title:'Novela da lista'};
+ const done = {...progress,key:'movie:done',title:'Terminado',position:3600};
+ localStorage.setItem('brisa-play-progress-v1',JSON.stringify([progress,show,soap,done]));
+});
+await p.reload();
+await p.waitForSelector('#resume-shelf .catalog-entry');
+await p.waitForFunction(()=>sources.size===2);
+for(const page of ['home','movie','series','novels','saved']){
+ await p.click('[data-page-link='+page+']');
+ assert(await p.isVisible('#resume-shelf .catalog-entry'),page);
+ const expected={movie:'Filme da lista',series:'Série de teste',novels:'Novela da lista'}[page];
+ const titles=await p.locator('#resume-shelf li strong').allTextContents();
+ assert.deepEqual(titles,expected?[expected]:['Filme da lista','Série de teste','Novela da lista']);
+}
+await p.click('#nav-search');
+await p.fill('#search','sem resultado');
+assert(await p.isVisible('#resume-shelf .catalog-entry'));
+await p.fill('#search','');
+await p.evaluate(()=>{
+ window.firstTile=items.querySelector("li");
+ window.firstResume=document.querySelector("#resume-shelf li");
+ for(let i=0;i<8;i++){
+   addEntries([{key:"test"+i,title:"A"+i,mode:"vod"}]);
+   renderList(false,true);
+ }
+});
+assert(await p.evaluate(()=>firstTile.isConnected && firstResume.isConnected));
 assert.deepEqual(errors,[]); console.log("OK");
 }finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1})
