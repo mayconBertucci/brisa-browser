@@ -12,6 +12,9 @@ use serde::Deserialize;
 use url::{Host, Url};
 use windows_webview::WebResourceResponse;
 
+#[path = "player_convert.rs"]
+mod convert;
+
 pub struct Source(Url);
 
 impl Source {
@@ -98,6 +101,15 @@ enum Packet {
 #[derive(Deserialize)]
 #[serde(tag = "brisaTransport", rename_all = "lowercase")]
 enum Message {
+    Convert {
+        id: u32,
+        token: String,
+        size: u64,
+        transcode: bool,
+    },
+    Convertstop {
+        id: u32,
+    },
     Mp4 {
         id: u32,
         url: String,
@@ -167,6 +179,7 @@ enum Message {
 
 #[derive(Default)]
 pub struct Playback {
+    conversion: Option<convert::Job>,
     mp4: Option<Mp4Session>,
     active: Option<(u32, Receiver<Packet>)>,
     cast: Option<CastSession>,
@@ -792,6 +805,12 @@ impl CastSession {
 
 impl Playback {
     pub fn handle(&mut self, data: &str) -> bool {
+        if data.starts_with(r#"{"localBytes":"#) && data.len() < 710000 {
+            if let Some(job) = &self.conversion {
+                job.write(data);
+            }
+            return true;
+        }
         if data.starts_with(r#"{"tvBytes":"#) && data.len() < 710000 {
             use base64::Engine;
             #[derive(Deserialize)]
@@ -825,6 +844,19 @@ impl Playback {
             return false;
         }
         match message {
+            Message::Convert {
+                id,
+                token,
+                size,
+                transcode,
+            } => {
+                self.conversion = Some(convert::Job::start(id, token, size, transcode));
+            }
+            Message::Convertstop { id } => {
+                if self.conversion.as_ref().is_some_and(|job| job.id == id) {
+                    self.conversion = None;
+                }
+            }
             Message::Tvremote { id, mut state } => {
                 if let Some(cast) = &self.cast
                     && cast.id == id
@@ -1059,14 +1091,27 @@ impl Playback {
 
     pub fn is_active_media(&self, uri: &str, method: &str) -> bool {
         matches!(method, "GET" | "HEAD")
-            && self
-                .mp4
-                .as_ref()
-                .and_then(|m| m.active.get())
-                .is_some_and(|((_, address), _)| uri == address)
+            && (self.conversion.as_ref().and_then(convert::Job::address) == Some(uri)
+                || self
+                    .mp4
+                    .as_ref()
+                    .and_then(|m| m.active.get())
+                    .is_some_and(|((_, address), _)| uri == address))
     }
 
     pub fn response(&self, uri: &str, method: &str) -> Option<WebResourceResponse> {
+        if let Some(raw) = uri.strip_prefix("https://brisa.invalid/player-convert?id=") {
+            let data = self
+                .conversion
+                .as_ref()
+                .filter(|job| method == "GET" && Some(job.id) == raw.parse().ok())
+                .map_or(serde_json::Value::Bool(false), convert::Job::poll);
+            return Some(
+                WebResourceResponse::new(data.to_string().into_bytes())
+                    .content_type("application/json")
+                    .header("Cache-Control", "no-store"),
+            );
+        }
         if let Some(raw) = uri.strip_prefix("https://brisa.invalid/player-mp4?id=") {
             let mut data = "false".to_owned();
             if let Some(m) = &self.mp4

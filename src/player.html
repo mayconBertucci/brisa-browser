@@ -43,7 +43,7 @@
   <main>
     <header class="player-header">
       <h1><button id="brand-home"><span class="brand-play" aria-hidden="true"></span>Brisa Play</button></h1>
-      <nav aria-label="Navegação do Brisa Play"><button type="button" data-page-link="home">Início</button><button type="button" data-page-link="movie">Filmes</button><button type="button" data-page-link="series">Séries</button><button type="button" data-page-link="novels">Novelas</button><button type="button" data-page-link="saved">Minha lista</button><button type="button" data-page-link="explore">Explorar</button></nav>
+      <nav aria-label="Navegação do Brisa Play"><button type="button" data-page-link="home">Início</button><button type="button" data-page-link="movie">Filmes</button><button type="button" data-page-link="series">Séries</button><button type="button" data-page-link="novels">Novelas</button><button type="button" data-page-link="saved">Minha lista</button></nav>
       <div class="open-file">
         <button id="nav-search" aria-label="Pesquisar" title="Pesquisar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" />
   <circle cx="11" cy="11" r="8" />
@@ -175,6 +175,13 @@
               <button type="button" class="icon-button" id="close-preview" aria-label="Fechar ficha" title="Fechar ficha" hidden><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
             </div>
             <p id="playback-status" role="status"></p>
+            <details id="local-conversion" hidden>
+              <summary>Compatibilidade com FFmpeg</summary>
+              <p class="subtle">Usa o FFmpeg instalado no Windows. Mantém o arquivo original e cria um MP4 temporário com o primeiro vídeo e o primeiro áudio. Limite de 4 GiB por arquivo.</p>
+              <button type="button" id="local-remux">Remontar MP4 sem recodificar</button>
+              <button type="button" id="local-transcode">Converter para H.264 e AAC</button>
+              <button type="button" id="local-original" hidden>Voltar ao original</button>
+            </details>
             <small id="playing-credit" class="subtle" hidden></small>
             <a id="open-official-media" target="_blank" rel="noopener noreferrer" hidden>Abrir na Pluto TV</a>
             <section id="addon-stream-panel" aria-label="Fontes e episódios" hidden>
@@ -254,6 +261,19 @@
               <button type="button" id="party-logout">Sair da conta</button>
             </div>
           </form>
+          <details id="party-friends" hidden>
+            <summary>Amigos e convites</summary>
+            <p>Compartilhe seu código para receber pedidos. Seu nome de perfil aparece para a outra pessoa. Pedidos duram 7 dias e convites de sala, 15 minutos.</p>
+            <output id="friend-code"></output>
+            <button type="button" id="copy-friend-code">Copiar meu código</button>
+            <form id="friend-request">
+              <input id="friend-target" aria-label="Código de amizade" placeholder="Código de amizade" autocomplete="off" required maxlength="20" pattern="[a-fA-F0-9]{20}">
+              <button type="submit">Pedir amizade</button>
+            </form>
+            <button type="button" id="refresh-friends">Atualizar lista</button>
+            <p id="friends-status" role="status"></p>
+            <ul id="friends-list"></ul>
+          </details>
           <p id="party-status" role="status"></p>
         </dialog>
       </aside>
@@ -321,6 +341,7 @@
     </dialog>
     <dialog id="profile-dialog" aria-labelledby="profile-title">
       <header><h2 id="profile-title">Meu perfil</h2><form method="dialog"><button type="submit" class="icon-button" id="close-profile" aria-label="Fechar perfil" title="Fechar perfil"><svg aria-hidden="true" focusable="false"><use href="#icon-close"/></svg></button></form></header>
+      <p id="profile-account" dir="auto"></p>
       <form id="profile-form">
         <div id="profile-preview"></div>
         <label for="profile-name">Nome no chat <input id="profile-name" required maxlength="48" autocomplete="nickname"></label>
@@ -331,6 +352,18 @@
           <button type="button" id="room-logout">Sair da conta</button>
         </div>
       </form>
+      <details id="library-sync" hidden>
+        <summary>Sincronizar listas e complementos</summary>
+        <p>Junta as fontes online deste perfil com as da conta acima. Links com dados de acesso serão criptografados. Arquivos e histórico ficam neste computador.</p>
+        <p>As fontes continuam disponíveis aqui ao sair da conta. Use apenas um perfil do navegador de uso pessoal. Remoções locais não apagam a cópia da conta.</p>
+        <form id="library-sync-form" autocomplete="off">
+          <label for="library-password">Senha da cópia (12 caracteres ou mais)</label>
+          <input id="library-password" type="password" minlength="12" maxlength="256" required autocomplete="off" aria-describedby="library-password-help">
+          <small id="library-password-help">Crie uma senha diferente da do Google e repita-a em cada computador. Não é possível recuperá-la.</small>
+          <button type="submit" class="primary">Sincronizar agora</button>
+        </form>
+        <p role="status" id="library-sync-status"></p>
+      </details>
     </dialog>
 
     <dialog id="info-dialog" aria-labelledby="info-title">
@@ -349,6 +382,7 @@
       <h2 id="collection-heading"></h2>
       <div class="catalog-controls">
         <div class="library-bar">
+          <button type="button" id="toggle-filters" aria-expanded="false" aria-controls="catalog-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m4 0h11M3 17h11m4 0h3"/><circle cx="8" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg><span>Filtros</span></button>
           <div class="library-views" role="group" aria-label="Escolher biblioteca">
             <button type="button" data-library="catalog" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Todos os itens</button>
             <button type="button" data-library="mine" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18M3 10h10M3 15h7M16 13l6 4-6 4z"/></svg>Minhas listas</button>
@@ -356,16 +390,18 @@
           <label class="library-search">
             <span class="visually-hidden">Buscar no catálogo ou na minha lista</span>
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6"/></svg>
-            <input type="search" id="search" placeholder="Buscar canais, filmes ou grupos" maxlength="120">
+            <input type="search" id="search" placeholder="Buscar títulos e canais" maxlength="120">
           </label>
         </div>
 
+        <div id="catalog-panel" hidden>
         <div class="filter-bar" role="group" aria-label="Tipo e fonte do catálogo">
           <div class="library-filters" role="group" aria-label="Filtrar por tipo">
             <button type="button" data-mode="all" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7l9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5"/></svg>Todos</button>
             <button type="button" data-mode="live" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>Ao vivo</button>
             <button type="button" data-mode="vod" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M10 8l6 4-6 4z"/></svg>Sob demanda</button>
           </div>
+          <label id="origin-label"><span class="visually-hidden">Filtrar por lista</span><select id="origin-filter"><option value="">Todas as listas</option></select></label>
           <label class="library-source" hidden>
             <span class="visually-hidden">Escolher lista</span>
             <select id="playlist-filter"><option value="">Todas as listas</option></select>
@@ -404,6 +440,7 @@
             </select>
           </label>
         </div>
+        </div>
         <div class="library-results">
           <p id="catalog-results" role="status"></p>
           <button type="button" id="clear-catalog-filters" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>Limpar filtros</button>
@@ -438,6 +475,12 @@
         </div>
       </section>
 
+      <div id="home-browse" aria-label="Explorar o catálogo" role="group">
+        <button type="button" data-page-link="explore">Todos os títulos <span aria-hidden="true">›</span></button>
+        <button type="button" id="home-genres">Gêneros e filtros</button>
+        <button type="button" id="home-live" hidden>Ao vivo</button>
+        <button type="button" id="home-lists">Minhas listas</button>
+      </div>
       <div id="resume-shelf" hidden></div>
       <section id="addon-setup" class="addon-setup" aria-label="Configuração do complemento" hidden>
         <div>
@@ -452,7 +495,8 @@
       <div id="items"></div>
       <p id="empty-list"></p>
       <button id="empty-add" type="button" hidden>Listas e complementos</button>
-      <button type="button" id="more-items" hidden>Carregar mais</button>
+      <div id="feed-end" role="status" hidden></div>
+      <button type="button" id="more-items" hidden>Tentar novamente</button>
     </section>
   </main>
 

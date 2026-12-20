@@ -91,7 +91,7 @@ async function confirmAccount(idToken, refresh, google = null) {
   const googlePhoto = provider?.photoUrl || google?.photoUrl || "";
   const googleName = cleanName(provider?.displayName) || cleanName(google?.displayName) || cleanName(google?.fullName);
   return {
-    id: account.localId,
+    id: account.localId, email: account.email,
     username: cleanName(account.displayName) || googleName || "Participante " + account.localId.slice(-5),
     photo: readPhoto(account.photoUrl) || googlePhoto,
     googlePhoto,

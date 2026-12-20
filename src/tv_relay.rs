@@ -30,7 +30,7 @@ impl Prepared {
         }
         let Self(url, cache) = self.clone();
         listen(ip, token, "mp4", move |socket, path, stop, stage| {
-            serve(socket, path, url.clone(), stop, stage, &cache)
+            serve(socket, path, Some(url.clone()), stop, stage, &cache)
         })
     }
 }
@@ -93,10 +93,56 @@ pub fn desktop(token: &str, mut url: Url) -> io::Result<((Relay, String), Option
         Ipv4Addr::LOCALHOST,
         token,
         ext,
-        move |socket, path, stop, stage| serve(socket, path, url.clone(), stop, stage, &cache),
+        move |socket, path, stop, stage| {
+            serve(socket, path, Some(url.clone()), stop, stage, &cache)
+        },
     )?;
     relay.2 = prepared;
     Ok(((relay, address), None))
+}
+
+// Converted files never have a network fallback or a LAN route.
+pub fn desktop_file(token: &str, total: u64, read: BrowserRead) -> io::Result<(Relay, String)> {
+    if token.len() != 48 || !token.bytes().all(|c| c.is_ascii_hexdigit()) || total == 0 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let cache = Cache {
+        original: None,
+        kind: "video/mp4",
+        total,
+        bytes: Vec::new(),
+        browser: Some(read),
+    };
+    listen(
+        Ipv4Addr::LOCALHOST,
+        token,
+        "mp4",
+        move |socket, path, stop, stage| serve(socket, path, None, stop, stage, &cache),
+    )
+}
+
+#[test]
+fn converted_video_supports_byte_ranges_on_loopback() {
+    let token = "b".repeat(48);
+    let read: BrowserRead =
+        Arc::new(|begin, end| Ok((b"abcdefghij"[begin as usize..=end as usize].to_vec(), 10)));
+    let (_relay, address) = desktop_file(&token, 10, read).unwrap();
+    let url = Url::parse(&address).unwrap();
+    assert_eq!(url.host_str(), Some("127.0.0.1"));
+    let mut socket = TcpStream::connect((Ipv4Addr::LOCALHOST, url.port().unwrap())).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    write!(
+        socket,
+        "GET /{token}.mp4 HTTP/1.0\r\nRange: bytes=3-5\r\n\r\n"
+    )
+    .unwrap();
+    let mut result = String::new();
+    socket.read_to_string(&mut result).unwrap();
+    assert!(result.starts_with("HTTP/1.0 206"));
+    assert!(result.contains("Content-Range: bytes 3-5/10"));
+    assert!(result.ends_with("\r\n\r\ndef"));
 }
 
 fn start_for(
@@ -174,7 +220,7 @@ fn start_for(
         return Err(io::ErrorKind::Unsupported.into());
     }
     listen(ip, token, "mp4", move |socket, path, stop, stage| {
-        serve(socket, path, url.clone(), stop, stage, &cache)
+        serve(socket, path, Some(url.clone()), stop, stage, &cache)
     })
 }
 
@@ -334,7 +380,7 @@ fn media_request(socket: &TcpStream, path: &str) -> io::Result<(bool, Option<(u6
 fn serve(
     mut socket: TcpStream,
     path: &str,
-    url: Url,
+    url: Option<Url>,
     stop: &AtomicBool,
     stage: &std::sync::atomic::AtomicU8,
     cache: &Cache,
@@ -399,7 +445,7 @@ fn serve(
     }
     // A provider can cap each range. Continue until the TV's full request is served.
     let mut buf = vec![0; 65536];
-    let mut destination = url;
+    let mut destination = url.ok_or(io::ErrorKind::InvalidInput)?;
     let mut retries = 0;
     while cursor <= end && !stop.load(Ordering::Acquire) {
         // A redirected link can expire while the renderer is paused. Reopen

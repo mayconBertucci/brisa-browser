@@ -28,9 +28,10 @@ function Invoke-Transport($action, [object[]]$parameters) {
     $null = $target.InvokeAction($action, $parameters, [ref]$outArgs)
     return $outArgs
 }
-function Read-Seconds([string]$value) {
-    if ($value -match '^([0-9]+):([0-5][0-9]):([0-5][0-9])') {
-        return 3600 * [int]$Matches[1] + 60 * [int]$Matches[2] + [int]$Matches[3]
+function Read-Seconds([string]$value, [bool]$precise = $false) {
+    if ($value -match '^([0-9]+):([0-5][0-9]):([0-5][0-9])(?:[.]([0-9]+))?') {
+        $fraction = if ($precise -and $Matches[4]) { [double]('0.' + $Matches[4]) } else { 0 }
+        return $fraction + 3600 * [int]$Matches[1] + 60 * [int]$Matches[2] + [int]$Matches[3]
     }
     return $null
 }
@@ -81,7 +82,7 @@ for ($i=0; $i -lt 24; $i++) {
                         $settleUntil = [DateTime]::UtcNow.AddSeconds(4)
                     }
                 }
-                $current = Read-Seconds $position[4]
+                $current = Read-Seconds $position[4] ($action -eq 'position')
                 $duration = Read-Seconds $position[1]
                 if ($action -eq 'position') {
                     $transport = Invoke-Transport 'GetTransportInfo' @($instance)

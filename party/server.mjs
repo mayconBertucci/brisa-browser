@@ -103,15 +103,15 @@ function throttle(key, max, window = 60_000) {
   if (++bucket.count > max) fail(429, "Muitas tentativas. Aguarde um momento.");
 }
 
-async function body(req, desktop) {
+async function body(req, desktop, limit = 24_576) {
   if (desktop ? !desktopOrigins.has(req.headers.origin) : req.headers.origin !== origin.origin) fail(403, "Origem inválida.");
   if (req.headers["content-type"]?.split(";")[0] !== "application/json") fail(415, "Envie JSON.");
   const parts = [];
   let length = 0;
-  if (Number(req.headers["content-length"]) > 24_576) fail(413, "Pedido muito grande.");
+  if (Number(req.headers["content-length"]) > limit) fail(413, "Pedido muito grande.");
   for await (const part of req) {
     length += part.length;
-    if (length > 24_576) fail(413, "Pedido muito grande.");
+    if (length > limit) fail(413, "Pedido muito grande.");
     parts.push(part);
   }
   let result;
@@ -174,6 +174,7 @@ function profilePhoto(value) {
 function publicProfile(account) {
   return {
     accountId: account?.id ? hashToken("brisa-profile:" + account.id) : null,
+    email: account?.email,
     username: account?.username ?? null,
     photo: profilePhoto(account?.photo) || profilePhoto(account?.googlePhoto),
   };
@@ -233,6 +234,50 @@ async function changeProfile(account, data) {
   finally { if (profileWrites.get(account.id) === write) profileWrites.delete(account.id); }
 }
 
+// The authenticated Firebase UID, never a caller-supplied path, selects the document.
+async function libraryRequest(account, data) {
+  const project = process.env.BRISA_FIREBASE_PROJECT_ID;
+  if (!firebaseEnabled || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/u.test(project || "")) {
+    fail(503, "A sincronização ainda não está configurada neste servidor.");
+  }
+  throttle("library:" + account.id, 12);
+  if (account.accountId !== data.accountId) fail(403, "A conta mudou. Abra o perfil novamente.");
+  const writing = data.action === "save";
+  if (!writing && data.action !== "read") fail(400, "Ação inválida.");
+  const valid = value => typeof value === "string" && value.length <= 410000
+    && /^v1\.[A-Za-z0-9+/]{64,}={0,2}$/u.test(value);
+  if (writing && (!valid(data.payload) || typeof data.revision !== "string"
+      || (data.revision && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/u.test(data.revision)))) {
+    fail(400, "Cópia inválida ou muito grande.");
+  }
+  const identity = await restoreFirebaseAccount(account.refresh);
+  const active = sessions.get(account.digest);
+  if (!active || active.expires < Date.now() || identity.id !== account.id || identity.email !== account.email) {
+    fail(401, "Entre novamente para sincronizar.");
+  }
+  active.refresh = identity.refresh;
+  const url = new URL("https://firestore.googleapis.com/v1/projects/" + project
+    + "/databases/(default)/documents/brisaLibraries/" + encodeURIComponent(account.id));
+  if (writing) {
+    if (data.revision) url.searchParams.set("currentDocument.updateTime", data.revision);
+    else url.searchParams.set("currentDocument.exists", "false");
+  }
+  const response = await fetch(url, {
+    method: writing ? "PATCH" : "GET",
+    headers: { Authorization: "Bearer " + identity.idToken, "Content-Type": "application/json" },
+    body: writing ? JSON.stringify({ fields: { payload: { stringValue: data.payload } } }) : undefined,
+    signal: AbortSignal.timeout(10000), redirect: "error",
+  });
+  const result = await response.json();
+  if (!writing && response.status === 404 && result.error?.status === "NOT_FOUND") return { revision: "", payload: "" };
+  if (writing && ["FAILED_PRECONDITION", "ALREADY_EXISTS", "ABORTED", "NOT_FOUND"].includes(result.error?.status)) {
+    fail(409, "Outra alteração ocorreu. Sincronize novamente.");
+  }
+  const payload = result.fields?.payload?.stringValue;
+  if (!response.ok || !result.updateTime || !valid(payload)) fail(503, "Não foi possível acessar a cópia da conta.");
+  return { revision: result.updateTime, payload };
+}
+
 function issueSession(req, res, account, extraCookies = []) {
   if (sessions.size >= 3000) fail(429, "Serviço ocupado. Tente novamente em instantes.");
   const profile = syncProfile({ ...account, ...readProfile?.get(account.id) });
@@ -272,6 +317,79 @@ function networkKey(req) {
     if (forwarded && isIP(forwarded)) return forwarded;
   }
   return req.socket.remoteAddress;
+}
+
+// Only store opaque account IDs and the display names used for requests.
+const friendsDb = database ?? new DatabaseSync(process.env.BRISA_PARTY_DB ?? "brisa-party.sqlite");
+friendsDb.exec(`
+  CREATE TABLE IF NOT EXISTS friend_profiles (
+    owner TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS friendships (
+    id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, expires INTEGER
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS friend_sender ON friendships(sender);
+  CREATE INDEX IF NOT EXISTS friend_recipient ON friendships(recipient);
+  CREATE INDEX IF NOT EXISTS friend_expiry ON friendships(expires);
+`);
+// Rooms live in this process. Invitations survive a reconnect, but never a room.
+const invitations = new Map();
+function activeInvitation(id, now) {
+  const invite = invitations.get(id);
+  if (!invite) return;
+  const room = rooms.get(invite.code);
+  const host = room?.members.get(invite.session);
+  if (invite.expires > now && host?.peer === invite.peer && host.seen >= now - memberTimeout) return invite;
+  invitations.delete(id);
+}
+
+function friendsRequest(account, data) {
+  const owner = account.accountId, now = Date.now();
+  if (owner !== data.accountId) fail(403, "A conta mudou. Abra a lista novamente.");
+  throttle("friends:" + owner, 40);
+  friendsDb.prepare("DELETE FROM friendships WHERE expires <= ?").run(now);
+  friendsDb.prepare(`INSERT INTO friend_profiles VALUES (?, ?, ?)
+    ON CONFLICT(owner) DO UPDATE SET name = excluded.name`).run(owner, token(10), account.username);
+  const list = friendsDb.prepare(`SELECT f.id, f.sender, f.recipient, f.expires, p.name
+    FROM friendships f JOIN friend_profiles p ON p.owner = CASE WHEN f.sender = ? THEN f.recipient ELSE f.sender END
+    WHERE f.sender = ? OR f.recipient = ? ORDER BY f.expires DESC, p.name`);
+  const contacts = () => list.all(owner, owner, owner);
+  if (data.action === "request") {
+    throttle("friend-request:" + owner, 10);
+    const code = typeof data.code === "string" ? data.code.trim().toLowerCase() : "";
+    const target = friendsDb.prepare("SELECT owner FROM friend_profiles WHERE code = ?").get(code)?.owner;
+    if (!target || target === owner) fail(400, "Confira o código de amizade de outra pessoa.");
+    if (contacts().some(row => row.sender === target || row.recipient === target)) fail(409, "Essa pessoa já está na lista.");
+    const count = friendsDb.prepare("SELECT count(*) AS n FROM friendships WHERE sender = ? OR recipient = ?");
+    if ([owner, target].some(user => count.get(user, user).n >= 100)) fail(409, "Limite de amizades e pedidos atingido.");
+    friendsDb.prepare("INSERT INTO friendships VALUES (?, ?, ?, ?)").run(token(12), owner, target, now + 7 * 86400000);
+  } else if (data.action !== "list") {
+    const row = contacts().find(item => item.id === data.id);
+    if (!row) fail(404, "Pedido ou amizade indisponível.");
+    if (data.action === "remove") {
+      friendsDb.prepare("DELETE FROM friendships WHERE id = ?").run(row.id);
+      invitations.delete(row.id);
+    } else if (data.action === "accept" && row.expires && row.recipient === owner) {
+      friendsDb.prepare("UPDATE friendships SET expires = NULL WHERE id = ?").run(row.id);
+    } else if (data.action === "invite" && !row.expires) {
+      throttle("room-invite:" + owner, 12);
+      const { room, member } = roomFor(account, data.code);
+      if (hostPeer(room) !== member.peer) fail(403, "Apenas o anfitrião pode convidar.");
+      if (activeInvitation(row.id, now)) fail(409, "Já existe um convite pendente.");
+      invitations.set(row.id, { id: token(12), to: row.sender === owner ? row.recipient : row.sender,
+        code: room.code, session: account.digest, peer: member.peer, expires: now + 15 * 60000 });
+    } else if (data.action === "dismiss" && activeInvitation(row.id, now)?.id === data.invitation) {
+      invitations.delete(row.id);
+    } else fail(409, "Ação indisponível. Atualize a lista.");
+  }
+  return {
+    code: friendsDb.prepare("SELECT code FROM friend_profiles WHERE owner = ?").get(owner).code,
+    contacts: contacts().map(({ id, name, sender, expires }) => {
+      const invite = activeInvitation(id, now);
+      return { id, name, status: !expires ? "friend" : sender === owner ? "sent" : "received",
+        invitation: invite && { id: invite.id, incoming: invite.to === owner, expires: invite.expires } };
+    }),
+  };
 }
 
 function roomFor(account, code) {
@@ -402,7 +520,9 @@ function roomAction(code, action, account, data) {
     throttle(`chat:${member.peer}`, 30);
     const message = typeof data.message === "string" ? data.message.trim() : "";
     if (!message || message.length > 500) fail(400, "Escreva uma mensagem de até 500 caracteres.");
-    room.messages.push({ id: ++room.cursor, peer: member.peer, name: member.name, photo: member.photo, message, time: now });
+    const original = room.messages.find(item => item.id === data.replyTo);
+    const reply = original && { name: original.name, message: original.message.slice(0,120) };
+    room.messages.push({ id: ++room.cursor, peer: member.peer, name: member.name, photo: member.photo, message, time: now, reply });
     if (room.messages.length > 60) room.messages.shift();
   } else if (action === "voice") {
     member.voice = data.enabled === true;
@@ -479,7 +599,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
         return;
       }
       if (req.method !== "POST") fail(405, "Use POST.");
-      if (!["/api/pair", "/api/claim", "/api/session", "/api/resume", "/api/logout", "/api/profile", "/api/create", "/api/join"].includes(path)
+      if (!["/api/pair", "/api/claim", "/api/session", "/api/resume", "/api/logout", "/api/profile", "/api/friends", "/api/library", "/api/create", "/api/join"].includes(path)
           && !path.startsWith("/api/r/")) fail(404, "Recurso indisponível.");
     }
     if (req.method === "GET" || req.method === "HEAD") {
@@ -520,7 +640,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       }
     }
     if (req.method !== "POST" || !path.startsWith("/api/")) fail(404, "Página não encontrada.");
-    const data = await body(req, desktop);
+    const data = await body(req, desktop, path === "/api/library" ? 420_000 : undefined);
     if ((desktop && ["/api/pair", "/api/claim"].includes(path)) || (!desktop && path === "/api/approve")) {
       reply(res, 200, desktopPair(req, path, data));
       return;
@@ -546,6 +666,14 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
     }
     const account = readSession(req, desktop);
     if (!account) fail(401, "Entre na sua conta para continuar.");
+    if (path === "/api/friends") {
+      reply(res, 200, friendsRequest(account, data));
+      return;
+    }
+    if (path === "/api/library") {
+      reply(res, 200, await libraryRequest(account, data));
+      return;
+    }
     if (path === "/api/profile") {
       reply(res, 200, await changeProfile(account, data));
       return;
@@ -559,6 +687,12 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       throttle(`rooms:${account.digest}`, 12);
       const creating = path === "/api/create";
       if (creating && rooms.size >= roomLimit) fail(409, "Limite de salas atingido. Tente mais tarde.");
+      if (!creating && data.friend != null) {
+        const invite = activeInvitation(data.friend, Date.now());
+        if (!invite || invite.id !== data.invitation || invite.to !== account.accountId || data.accountId !== account.accountId)
+          fail(404, "Convite indisponível ou expirado.");
+        data.code = invite.code;
+      }
       const code = creating ? token(12) : typeof data.code === "string" ? data.code.trim().toLowerCase() : "";
       const room = creating ? { code, creator: account.id, members: new Map(), messages: [], signals: [], playback: null, cursor: 0 } : rooms.get(code);
       if (!room) fail(404, "Convite inválido ou sala encerrada.");
@@ -569,6 +703,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       }
       for (const other of rooms.values()) if (other !== room) other.members.delete(account.digest);
       rooms.set(code, room);
+      if (!creating && data.friend != null) invitations.delete(data.friend);
       reply(res, 200, snapshot(room, room.members.get(account.digest), 0));
       return;
     }
@@ -586,6 +721,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
 setInterval(() => {
   const now = Date.now();
   for (const [key, account] of sessions) if (account.expires < now) sessions.delete(key);
+  for (const id of invitations.keys()) activeInvitation(id, now);
   for (const [key, pair] of desktopPairs) if (pair.expires < now) desktopPairs.delete(key);
   for (const [key, expires] of challenges) if (expires < now) challenges.delete(key);
   for (const [key, limit] of throttles) if (limit.until < now) throttles.delete(key);
