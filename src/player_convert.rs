@@ -172,9 +172,9 @@ fn command(exe: PathBuf, transcode: bool) -> Command {
             "-threads",
             "2",
             "-preset",
-            "veryfast",
+            "medium",
             "-crf",
-            "22",
+            "18",
             "-vf",
             "pad=ceil(iw/2)*2:ceil(ih/2)*2",
             "-pix_fmt",
@@ -184,7 +184,7 @@ fn command(exe: PathBuf, transcode: bool) -> Command {
             "-ac",
             "2",
             "-b:a",
-            "160k",
+            "192k",
         ]);
     } else {
         cmd.args(["-c", "copy"]);

@@ -4674,7 +4674,7 @@ function togglePlayback() {
 
 function refreshCastButton() {
   const connected = Boolean(tvRequest?.playing);
-  castVideo.hidden = !connected && (!transportBridge() || !session || session.failed || !video.videoWidth || session.isolated && !session.mp4Ready);
+  castVideo.hidden = !connected && (!transportBridge() || !session || session.failed || session.isolated && !session.mp4Ready);
   castVideo.setAttribute("aria-pressed", String(connected));
   iconLabel(castVideo, connected ? "Controlar reprodução na TV" : "Transmitir vídeo");
 }
@@ -4926,6 +4926,7 @@ function cancelTvSearch() {
   if (tvRequest) transportBridge()?.postMessage({ brisaTransport: "cancelcast", id: tvRequest.id });
   tvRequest = null;
   refreshSeek();
+  refreshCastButton();
 }
 tvDialog.addEventListener("close", () => {
   if (!tvRequest || tvDialog.open || tvRequest.playing) return;
@@ -5156,7 +5157,7 @@ function adoptTvTrack(request,track,sourceIndex = 0) {
   const wasOpen=tvDialog.open;
   // Rebind the paused desktop player while keeping the TV's native relay alive.
   tvRequest=null;
-  start(entry,0,0,false);
+  start(entry,0,0,request.mirror);
   tvRequest=request;
   request.track=track;
   request.transitionAt=performance.now();
@@ -5537,7 +5538,7 @@ function startTvSearch(target) {
     tvMessage.textContent = "Esta fonte não tem um link HTTPS compatível com a TV. Escolha outra fonte.";
     return;
   }
-  tvMessage.textContent = "Procurando TVs DLNA na rede local. A primeira busca pode levar cerca de 10 segundos…";
+  tvMessage.textContent = "Procurando TVs DLNA na rede local. Os resultados aparecem conforme forem encontrados…";
   tvRequest = {id:crypto.getRandomValues(new Uint32Array(1))[0], state:session, preferredDevice, controller:new AbortController()};
   transportBridge().postMessage({brisaTransport:"discover", id:tvRequest.id});
   void pollTv(tvRequest);

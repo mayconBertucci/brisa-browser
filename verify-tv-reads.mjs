@@ -24,7 +24,7 @@ for (const mode of ["full","partial","hidden","wrong"]) {
     if(mode!=="hidden") headers["content-range"]="bytes "+(mode==="wrong"?2:start)+"-"+end+"/10";
     return response(206,"0123456789".slice(start,end+1),headers);
   };
-  const readBytes=vm.runInNewContext(read+";readTvBytes",{fetch,makeSource:value=>new URL(value),btoa});
+  const readBytes=vm.runInNewContext(read+";readTvBytes",{fetch,makeSource:value=>new URL(value),btoa,mediaBase64:bytes=>Buffer.from(bytes).toString("base64")});
   const request={state:{entry:{url}},controller:new AbortController()};
   if (mode==="wrong") {
     await assert.rejects(readBytes(request,{begin:0,end:3}));

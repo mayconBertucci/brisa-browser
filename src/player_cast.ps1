@@ -1,9 +1,57 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+Add-Type -TypeDefinition @'
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+[ComVisible(true)]
+[Guid("415A984A-88B3-49F3-92AF-0508BEDF0D6C")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IBrisaDeviceFinderCallback
+{
+    void DeviceAdded(int findData, [MarshalAs(UnmanagedType.Interface)] object device);
+    void DeviceRemoved(int findData, [MarshalAs(UnmanagedType.BStr)] string udn);
+    void SearchComplete(int findData);
+}
+
+[ComVisible(true)]
+[ClassInterface(ClassInterfaceType.None)]
+public sealed class BrisaDeviceFinderCallback : IBrisaDeviceFinderCallback
+{
+    public readonly ConcurrentQueue<object> Devices = new ConcurrentQueue<object>();
+    public int Completed;
+
+    public void DeviceAdded(int findData, object device) { Devices.Enqueue(device); }
+    public void DeviceRemoved(int findData, string udn) { }
+    public void SearchComplete(int findData) { Interlocked.Exchange(ref Completed, 1); }
+}
+'@
+
 $finder = New-Object -ComObject UPnP.UPnPDeviceFinder
+$callback = New-Object BrisaDeviceFinderCallback
+$devices = New-Object System.Collections.ArrayList
+$findData = $finder.CreateAsyncFind('urn:schemas-upnp-org:device:MediaRenderer:1', 0, $callback)
+$finder.StartAsyncFind($findData)
+$deadline = [Environment]::TickCount64 + 11000
+$lastFound = 0L
+while ([Environment]::TickCount64 -lt $deadline) {
+    $device = $null
+    while ($callback.Devices.TryDequeue([ref]$device)) {
+        [void]$devices.Add($device)
+        $lastFound = [Environment]::TickCount64
+        $device = $null
+    }
+    $now = [Environment]::TickCount64
+    if ($devices.Count -gt 0 -and $now - $lastFound -ge 650) { break }
+    if ([System.Threading.Volatile]::Read([ref]$callback.Completed) -ne 0) { break }
+    Start-Sleep -Milliseconds 50
+}
+try { $finder.CancelAsyncFind($findData) } catch {}
+
 $targets = @()
 $names = @()
-foreach ($device in $finder.FindByType('urn:schemas-upnp-org:device:MediaRenderer:1', 0)) {
+foreach ($device in $devices) {
     foreach ($service in $device.Services) {
         if ($service.ServiceTypeIdentifier -match '^urn:schemas-upnp-org:service:AVTransport:\d+$') {
             $targets += $service
