@@ -4001,20 +4001,46 @@ async function openRoomAddon(source, position = 0) {
       || item.addon?.id === resolvedId));
   const localLists = localEntries.flatMap(entry => [...(entry.playlists ?? [])]
     .map(key => playlists.get(key)).filter(item => activeAddon(item)));
-  const allLocalLists = [...playlists.values()].filter(item => activeAddon(item) && makeSource(item.url));
-  const candidates = [...new Set([...localLists, ...allLocalLists])];
-  const list = candidates.find(item => item.providerId === source.providerId) ?? candidates[0];
-  if (!list) throw new Error("Nenhum complemento ativo neste Brisa encontrou o identificador do conteúdo. Instale uma fonte compatível.");
-  const manifestUrl = makeSource(list.url);
-  if (!manifestUrl) throw new Error("O endereço do complemento local não é válido.");
-  if (!list.addon) {
-    const manifest = await loadAddonJson(manifestUrl, AbortSignal.timeout(8000));
-    const streams = addonResourceSpecs(manifest, "stream");
-    const metadata = addonResourceSpecs(manifest, "meta");
-    list.providerId ||= addonId(manifest.id) ? manifest.id : undefined;
-    list.streamSpecs = streams;
-    list.addon = { catalogs: addonCatalogs(manifest), index: -1, catalogUrl: manifestUrl, streams, metadata };
+  const candidates = [...new Set([...localLists,
+    ...[...playlists.values()].filter(item => activeAddon(item) && item.providerId === source.providerId)])];
+  let list = candidates.find(item => item.providerId === source.providerId && makeSource(item.url));
+  let manifestUrl = list && makeSource(list.url);
+  async function prepareAddon(candidate) {
+    const url = makeSource(candidate?.url);
+    if (!url) return null;
+    if (!candidate.addon) {
+      const manifest = await loadAddonJson(url, AbortSignal.timeout(8000));
+      const streams = addonResourceSpecs(manifest, "stream");
+      const metadata = addonResourceSpecs(manifest, "meta");
+      candidate.providerId ||= addonId(manifest.id) ? manifest.id : undefined;
+      candidate.streamSpecs = streams;
+      candidate.addon = { catalogs: addonCatalogs(manifest), index: -1, catalogUrl: url, streams, metadata };
+    }
+    return url;
   }
+  if (list) manifestUrl = await prepareAddon(list);
+  if (!list && canonical?.[1]) {
+    const alternatives = [...playlists.values()].filter(item => activeAddon(item) && makeSource(item.url));
+    for (const candidate of alternatives) {
+      try {
+        const url = await prepareAddon(candidate);
+        if (!url) continue;
+        const metaType = addonResourceType(candidate.addon.metadata, source.type, resolvedId);
+        if (!metaType) continue;
+        const result = await loadAddonJson(addonResource(url, "meta", metaType, resolvedId),
+          AbortSignal.timeout(6500), "meta");
+        const meta = result?.meta ?? result;
+        if (addonCanonicalIdentity(meta, source.type, resolvedId) !== contentKey) continue;
+        list = candidate;
+        manifestUrl = url;
+        break;
+      } catch {
+        // A provider that cannot resolve this canonical ID is skipped without exposing its URL.
+      }
+    }
+  }
+  if (!list || !manifestUrl) throw new Error("Nenhum complemento ativo conseguiu confirmar este título pelo identificador IMDb/TMDb/TVDb. Confira os complementos instalados.");
+
   const existing = [...sources.values()].find(item => item.addon?.type === source.type
     && item.addon?.manifestUrl?.href === manifestUrl.href
     && (item.identity === contentKey || item.addon?.id === source.id || item.addon?.id === resolvedId));
