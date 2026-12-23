@@ -24,7 +24,7 @@ function load(file, names, indent = "") {
   }
 }
 load("./src/player.js", ["resetPlaybackSync", "alignPlayback", "tvClock", "followTv", "waitForTv"]);
-load("./src/party.js", ["snapshotTime", "syncRoomClock"], "  ");
+load("./src/party.js", ["snapshotTime", "isHost", "sourceKey", "sourceIsLocal", "syncRoomClock"], "  ");
 const sample = (seconds, paused = false) => ({seconds, paused, moving: !paused, delayMs: 100});
 const follow = (seconds, paused) => env.followTv(tv, sample(seconds, paused));
 assert.equal(env.tvClock({}, sample(12.25)).target, 12.35);
@@ -117,4 +117,46 @@ for (let i = 0; i < 50; i++) {
   assert.ok(Math.abs(video.playbackRate - 1) <= .056);
 }
 assert.ok(Math.abs(reference - video.currentTime) < .3);
+// A room guest with a TV uses the locally resolved add-on, synchronizing
+// playback without passing the remote media URL to another participant.
+const addon = {kind: "addon", providerId: "test-provider", type: "series",
+  id: "series-1", episodeId: "episode-2", mode: "vod"};
+const addonKey = env.sourceKey(addon);
+const controls = [];
+const tvState = {remote: true, receiver: true, paused: false, position: 10};
+env.brisaRoomMedia = {
+  state: () => tvState,
+  matches: candidate => env.sourceKey(candidate) === addonKey,
+  control: (action, position) => { controls.push([action, position]); return Promise.resolve(); },
+};
+env.tvRequest = {playing: true};
+env.room = {
+  state: {host: "host", self: "guest", now: 500,
+    playback: {source: addon, position: 30, paused: true, updated: 500, revision: 1}},
+  received: now, accepted: addonKey,
+};
+env.syncRoomClock();
+assert.deepEqual(controls, [["pause", undefined], ["seek", 30]]);
+controls.length = 0;
+tvState.paused = true;
+tvState.position = 30;
+env.syncRoomClock();
+assert.deepEqual(controls, [], "avoid redundant TV commands");
+env.room.accepted = "different-source";
+env.syncRoomClock();
+assert.deepEqual(controls, [], "never control a TV with an unaccepted source");
+
+// A host's TV acts as the room clock while the host is casting.
+const updates = [];
+env.room.accepted = addonKey;
+env.room.state.self = "host";
+env.currentShare = () => ({source: addon, position: tvState.position, paused: tvState.paused});
+env.changePlayback = update => { updates.push(update); return Promise.resolve(); };
+env.syncRoomClock();
+assert.equal(updates.length, 1);
+assert.equal(updates[0].action, "sync");
+assert.equal(updates[0].source, addonKey);
+assert.equal(updates[0].position, 30);
+assert.equal(updates[0].paused, true);
+
 console.log("DLNA and room clock checks passed");
