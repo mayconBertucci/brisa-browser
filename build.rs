@@ -22,7 +22,7 @@ fn main() {
         .expect("Could not read Windows resource template");
     let resource = resource_template
         .replace("@FILE_VERSION@", &file_version)
-        .replace("@PRODUCT_VERSION@", &format!("{version}.0"));
+        .replace("@PRODUCT_VERSION@", &version);
     let resource_path = output.join("brisa-generated.rc");
     fs::write(&resource_path, resource).expect("Could not write generated Windows resource");
 
