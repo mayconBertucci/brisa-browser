@@ -1,0 +1,96 @@
+name: Publicar release
+
+on:
+  workflow_run:
+    workflows:
+      - Instalador Windows
+      - Instalador macOS
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirmar builds Windows e macOS do mesmo commit
+        id: builds
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const sha = context.payload.workflow_run.head_sha;
+            const { data } = await github.rest.actions.listWorkflowRunsForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              head_sha: sha,
+              per_page: 100
+            });
+            const windows = data.workflow_runs.find(run => run.workflow_id === 432165549 && run.event === 'push' && run.conclusion === 'success');
+            const macos = data.workflow_runs.find(run => run.workflow_id === 440225055 && run.event === 'push' && run.conclusion === 'success');
+            if (!windows || !macos) {
+              core.notice('Aguardando os dois builds bem-sucedidos para o mesmo commit.');
+              core.setOutput('ready', 'false');
+              return;
+            }
+            core.setOutput('ready', 'true');
+            core.setOutput('windows_run_id', String(windows.id));
+            core.setOutput('macos_run_id', String(macos.id));
+
+      - name: Baixar instalador Windows
+        if: steps.builds.outputs.ready == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: brisa-release-windows
+          path: release/windows
+          run-id: ${{ steps.builds.outputs.windows_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Baixar instalador macOS
+        if: steps.builds.outputs.ready == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: brisa-release-macos
+          path: release/macos
+          run-id: ${{ steps.builds.outputs.macos_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Preparar assets e validar versão
+        if: steps.builds.outputs.ready == 'true'
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          test -n "$VERSION"
+          WINDOWS="release/windows/Brisa-${VERSION}-Windows-x64.exe"
+          MACOS="release/macos/Brisa-${VERSION}-macOS.dmg"
+          test -s "$WINDOWS"
+          test -s "$MACOS"
+          test -s release/windows/SHA256SUMS.txt
+          test -s release/macos/SHA256SUMS-macOS.txt
+          mkdir -p release/assets
+          cp "$WINDOWS" release/assets/
+          cp "$MACOS" release/assets/
+          cp release/windows/Brisa-Windows-x64.exe release/assets/
+          cp release/macos/Brisa-macOS.dmg release/assets/
+          cp release/windows/SHA256SUMS.txt release/assets/
+          cp release/macos/SHA256SUMS-macOS.txt release/assets/
+          (cd release/assets && sha256sum * > SHA256SUMS-Release.txt)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Publicar GitHub Release
+        if: steps.builds.outputs.ready == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.event.workflow_run.head_sha }}
+          name: Brisa ${{ steps.release.outputs.tag }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            release/assets/*
