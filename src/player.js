@@ -3994,8 +3994,11 @@ async function openRoomAddon(source, position = 0) {
       || source.episode != null && !Number.isInteger(source.episode)) {
     throw new Error("A identificação compartilhada do conteúdo é inválida.");
   }
+  const canonical = /^(?:imdb:(tt\d{5,12})|tmdb:(?:movie|series):(\d{1,12})|tvdb:(?:movie|series):(\d{1,12}))$/u.exec(contentKey);
+  const resolvedId = canonical?.[1] || canonical?.[2] || canonical?.[3] || source.id;
   const localEntries = [...sources.values()].filter(item => item.addon?.type === source.type
-    && item.addon?.manifestUrl?.href && (item.identity === contentKey || item.addon?.id === source.id));
+    && item.addon?.manifestUrl?.href && (item.identity === contentKey || item.addon?.id === source.id
+      || item.addon?.id === resolvedId));
   const localLists = localEntries.flatMap(entry => [...(entry.playlists ?? [])]
     .map(key => playlists.get(key)).filter(item => activeAddon(item)));
   const list = localLists.find(item => item.providerId === source.providerId)
@@ -4014,11 +4017,11 @@ async function openRoomAddon(source, position = 0) {
   }
   const existing = [...sources.values()].find(item => item.addon?.type === source.type
     && item.addon?.manifestUrl?.href === manifestUrl.href
-    && (item.identity === contentKey || item.addon?.id === source.id));
+    && (item.identity === contentKey || item.addon?.id === source.id || item.addon?.id === resolvedId));
   const entry = existing ?? {
-    key: JSON.stringify([manifestUrl.href, source.type, source.id]), title: source.title,
+    key: JSON.stringify([manifestUrl.href, source.type, resolvedId]), title: source.title,
     mode: source.mode, addon: {
-      manifestUrl, catalogUrl: list.addon.catalogUrl ?? manifestUrl, type: source.type, id: source.id,
+      manifestUrl, catalogUrl: list.addon.catalogUrl ?? manifestUrl, type: source.type, id: resolvedId,
       declaration: "", streams: list.streamSpecs ?? list.addon.streams ?? [],
       metadata: list.addon.metadata ?? [], defaultVideoId: undefined, videos: [],
     },
