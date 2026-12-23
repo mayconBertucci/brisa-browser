@@ -453,7 +453,7 @@ function sharedSource(value) {
     const contentKey = legacy ? type && validId(value.id) ? type + ":" + value.id : "" : value.contentKey;
     const validCoordinate = item => item == null || Number.isInteger(item) && item >= 0 && item <= 99_999;
     const canonical = /^imdb:tt\d{5,12}$/u.test(contentKey)
-      || new RegExp("^(?:tmdb|tvdb):" + type + ":\\d{1,12}$", "u").test(contentKey)
+      || /^(?:tmdb|tvdb):(?:movie|series):\d{1,12}$/u.test(contentKey)
       || contentKey === type + ":" + value.id;
     if (!type || !validId(value.id) || !validId(contentKey) || contentKey.length > 700 || !canonical
         || value.providerId != null && !validId(value.providerId)
