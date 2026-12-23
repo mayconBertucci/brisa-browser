@@ -4002,10 +4002,8 @@ async function openRoomAddon(source, position = 0) {
       || item.addon?.id === resolvedId));
   const localLists = localEntries.flatMap(entry => [...(entry.playlists ?? [])]
     .map(key => playlists.get(key)).filter(item => activeAddon(item)));
-  const candidates = [...new Set([...localLists,
-    ...[...playlists.values()].filter(item => activeAddon(item) && item.providerId === source.providerId)])];
-  let list = candidates.find(item => item.providerId === source.providerId && makeSource(item.url));
-  let manifestUrl = list && makeSource(list.url);
+  const installed = [...new Set([...localLists, ...playlists.values()])]
+    .filter(item => activeAddon(item) && makeSource(item.url));
   async function prepareAddon(candidate) {
     const url = makeSource(candidate?.url);
     if (!url) return null;
@@ -4019,10 +4017,13 @@ async function openRoomAddon(source, position = 0) {
     }
     return url;
   }
-  if (list) manifestUrl = await prepareAddon(list);
-  if (!list && canonical) {
-    const alternatives = [...playlists.values()].filter(item => activeAddon(item) && makeSource(item.url));
-    for (const candidate of alternatives) {
+  let list = null;
+  let manifestUrl = null;
+  if (canonical) {
+    // The host provider is only a preference. Every provider must prove the same canonical title.
+    const preferred = installed.filter(item => item.providerId === source.providerId);
+    const candidates = [...new Set([...preferred, ...installed.filter(item => item.providerId !== source.providerId)])];
+    for (const candidate of candidates) {
       try {
         const url = await prepareAddon(candidate);
         if (!url) continue;
@@ -4039,8 +4040,14 @@ async function openRoomAddon(source, position = 0) {
         // A provider that cannot resolve this canonical ID is skipped without exposing its URL.
       }
     }
+  } else {
+    list = installed.find(item => item.providerId === source.providerId)
+      ?? localLists.find(item => item.url && makeSource(item.url));
+    if (list) manifestUrl = await prepareAddon(list);
   }
-  if (!list || !manifestUrl) throw new Error("Nenhum complemento ativo conseguiu confirmar este título pelo identificador IMDb/TMDb/TVDb. Confira os complementos instalados.");
+  if (!list || !manifestUrl) throw new Error(canonical
+    ? "Nenhum complemento ativo conseguiu confirmar este título pelo identificador IMDb/TMDb/TVDb. Confira os complementos instalados."
+    : "Nenhum complemento local corresponde a esta fonte. Sem um identificador IMDb/TMDb/TVDb, não é seguro escolher outro título apenas pelo nome.");
 
   const existing = [...sources.values()].find(item => item.addon?.type === source.type
     && item.addon?.manifestUrl?.href === manifestUrl.href
