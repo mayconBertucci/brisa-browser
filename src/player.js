@@ -3683,7 +3683,9 @@ function renderEpisodes(entry, episodes, preferredId, request, autoplay = true, 
     return saved && (latest < 0 || saved.updated > viewing.get(episodeKeys[latest]).updated) ? index : latest;
   }, -1) : -1;
   const preferredIndex = episodes.findIndex(episode => episode.id === preferredId);
-  const requestedIndex = resumeItem ? episodes.findIndex(episode => episode.id === resumeItem.series?.episodeId) : -1;
+  const requestedIndex = resumeItem ? episodes.findIndex(episode => episode.id === resumeItem.series?.episodeId
+    || Number.isInteger(resumeItem.series?.season) && Number.isInteger(resumeItem.series?.number)
+      && episode.season === resumeItem.series.season && episode.number === resumeItem.series.number) : -1;
   const firstRegular = episodes.findIndex(episode => episode.season > 0);
   const first = requestedIndex >= 0 ? requestedIndex
     : resumeIndex >= 0 ? resumeIndex : firstRegular >= 0 ? firstRegular : Math.max(0, preferredIndex);
@@ -3943,29 +3945,46 @@ function roomAddonDescriptor() {
   const item = entry?.mediaInfo;
   const addon = item?.addon;
   const list = addon?.manifestUrl && playlists.get("all " + addon.manifestUrl.href);
-  if (!entry || !addon || !activeAddon(list) || !addonId(list.providerId) || !addonId(addon.id)) return null;
+  if (!entry || !addon || !activeAddon(list) || !addonId(addon.id) || !addonType(addon.type)) return null;
+  const episode = item.episodeContext?.episode;
+  const season = episodeNumber(episode?.season);
+  const number = episodeNumber(episode?.number);
   return {
-    kind: "addon", providerId: list.providerId, type: addon.type, id: addon.id,
-    episodeId: addonId(item.episodeContext?.episode?.id) ? item.episodeContext.episode.id : null,
-    mode: entry.mode, title: entry.title,
+    kind: "addon", providerId: addonId(list.providerId) ? list.providerId : null,
+    type: addon.type, id: addon.id, contentKey: addon.type + ":" + addon.id,
+    episodeId: addonId(episode?.id) ? episode.id : null,
+    season, episode: number, mode: entry.mode, title: entry.title,
   };
 }
 
 function roomAddonMatches(source) {
   const current = roomAddonDescriptor();
-  return Boolean(current && source?.kind === "addon" && current.providerId === source.providerId
-    && current.type === source.type && current.id === source.id && current.episodeId === (source.episodeId ?? null));
+  if (!current || source?.kind !== "addon" || current.contentKey !== (source.contentKey || source.type + ":" + source.id)) return false;
+  if (Number.isInteger(source.season) && Number.isInteger(source.episode)
+      && Number.isInteger(current.season) && Number.isInteger(current.episode))
+    return current.season === source.season && current.episode === source.episode;
+  return current.episodeId === (source.episodeId ?? null);
 }
 
 async function openRoomAddon(source, position = 0) {
-  if (source?.kind !== "addon" || !addonId(source.providerId) || !addonId(source.type)
-      || !addonId(source.id) || source.episodeId != null && !addonId(source.episodeId)) {
-    throw new Error("A fonte compartilhada tem uma identificação inválida.");
+  const contentKey = source?.contentKey || (addonType(source?.type) && addonId(source?.id) ? source.type + ":" + source.id : "");
+  if (source?.kind !== "addon" || !addonType(source.type) || !addonId(source.id)
+      || !addonId(contentKey) || contentKey.length > 700
+      || source.episodeId != null && !addonId(source.episodeId)
+      || source.season != null && !Number.isInteger(source.season)
+      || source.episode != null && !Number.isInteger(source.episode)) {
+    throw new Error("A identificação compartilhada do conteúdo é inválida.");
   }
-  const list = [...playlists.values()].find(item => activeAddon(item) && item.providerId === source.providerId
-    && makeSource(item.url));
-  if (!list) throw new Error("Instale ou ative o mesmo complemento usado pelo anfitrião.");
+  const localEntries = [...sources.values()].filter(item => item.addon?.id === source.id
+    && item.addon?.type === source.type && item.addon?.manifestUrl?.href);
+  const localLists = localEntries.flatMap(entry => [...(entry.playlists ?? [])]
+    .map(key => playlists.get(key)).filter(item => activeAddon(item)));
+  const list = localLists.find(item => item.providerId === source.providerId)
+    ?? localLists[0]
+    ?? [...playlists.values()].find(item => activeAddon(item) && item.providerId === source.providerId && makeSource(item.url));
+  if (!list) throw new Error("Nenhum complemento ativo neste Brisa encontrou o identificador do conteúdo. Instale uma fonte compatível.");
   const manifestUrl = makeSource(list.url);
+  if (!manifestUrl) throw new Error("O endereço do complemento local não é válido.");
   if (!list.addon) {
     const manifest = await loadAddonJson(manifestUrl, AbortSignal.timeout(8000));
     const streams = addonResourceSpecs(manifest, "stream");
@@ -3984,9 +4003,12 @@ async function openRoomAddon(source, position = 0) {
       metadata: list.addon.metadata ?? [], defaultVideoId: undefined, videos: [],
     },
   };
+  const series = source.episodeId || Number.isInteger(source.season) && Number.isInteger(source.episode)
+    ? { ...(source.episodeId && { episodeId: source.episodeId }),
+        ...(Number.isInteger(source.season) && { season: source.season }),
+        ...(Number.isInteger(source.episode) && { number: source.episode }) } : undefined;
   await openAddonEntry({ ...entry, title: source.title, mode: source.mode }, true,
-    { position: Number.isFinite(position) ? Math.max(0, position) : 0,
-      ...(source.episodeId && { series: { episodeId: source.episodeId } }) });
+    { position: Number.isFinite(position) ? Math.max(0, position) : 0, ...(series && { series }) });
 }
 
 globalThis.brisaRoomMedia = Object.freeze({
