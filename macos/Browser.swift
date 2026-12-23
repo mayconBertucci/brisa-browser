@@ -361,7 +361,9 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
             let transport = PlayerTransport()
             config.setURLSchemeHandler(InternalPages(transport: transport), forURLScheme: "brisa-local")
             config.userContentController.add(transport, name: "brisaTransport")
-            config.preferences.isElementFullscreenEnabled = true
+            if #available(macOS 12.3, *) {
+                config.preferences.isElementFullscreenEnabled = true
+            }
             config.mediaTypesRequiringUserActionForPlayback = []
             config.userContentController.add(PlayerLogin(), name: "brisaPartyLogin")
             config.userContentController.add(playerMetadata, name: "brisaMetadataTranslate")
