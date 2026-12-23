@@ -75,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "brisa-browser"
-version = "1.0.25"
+version = "1.0.26"
 dependencies = [
  "adblock",
  "base64",
