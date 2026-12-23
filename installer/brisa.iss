@@ -1,4 +1,7 @@
-#define AppVersion "1.0.26"
+#define AppVersion GetEnv("BRISA_VERSION")
+#if AppVersion == ""
+  #error BRISA_VERSION environment variable is required
+#endif
 
 [Setup]
 AppId={{BB6FD759-7F2E-4520-AC26-CCD7100E0DFB}
