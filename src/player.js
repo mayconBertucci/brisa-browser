@@ -2835,14 +2835,15 @@ function addonCanonicalIdentity(meta, type, id) {
   const imdb = [meta?.imdb_id, meta?.imdbId, meta?.imdb, ids.imdb, ids.imdb_id]
     .find(value => typeof value === "string" && /^tt\d{5,12}$/u.test(value));
   if (imdb) return "imdb:" + imdb;
+  const canonicalType = isSeriesType(type) ? "series" : "movie";
   const tmdb = [meta?.tmdb_id, meta?.tmdbId, ids.tmdb, ids.tmdb_id]
     .find(value => typeof value === "string" && /^\d{1,12}$/u.test(value)
       || Number.isSafeInteger(value) && value > 0);
-  if (tmdb != null) return "tmdb:" + type + ":" + String(tmdb);
+  if (tmdb != null) return "tmdb:" + canonicalType + ":" + String(tmdb);
   const tvdb = [meta?.tvdb_id, meta?.tvdbId, ids.tvdb, ids.tvdb_id]
     .find(value => typeof value === "string" && /^\d{1,12}$/u.test(value)
       || Number.isSafeInteger(value) && value > 0);
-  if (tvdb != null) return "tvdb:" + type + ":" + String(tvdb);
+  if (tvdb != null) return "tvdb:" + canonicalType + ":" + String(tvdb);
   if (/^tt\d{5,12}$/u.test(id)) return "imdb:" + id;
   return type + ":" + id;
 }
