@@ -2829,6 +2829,24 @@ function detailTrailer(meta) {
   return "";
 }
 
+function addonCanonicalIdentity(meta, type, id) {
+  const ids = meta?.externalIds && typeof meta.externalIds === "object" ? meta.externalIds
+    : meta?.ids && typeof meta.ids === "object" ? meta.ids : {};
+  const imdb = [meta?.imdb_id, meta?.imdbId, meta?.imdb, ids.imdb, ids.imdb_id]
+    .find(value => typeof value === "string" && /^tt\d{5,12}$/u.test(value));
+  if (imdb) return "imdb:" + imdb;
+  const tmdb = [meta?.tmdb_id, meta?.tmdbId, ids.tmdb, ids.tmdb_id]
+    .find(value => typeof value === "string" && /^\d{1,12}$/u.test(value)
+      || Number.isSafeInteger(value) && value > 0);
+  if (tmdb != null) return "tmdb:" + type + ":" + String(tmdb);
+  const tvdb = [meta?.tvdb_id, meta?.tvdbId, ids.tvdb, ids.tvdb_id]
+    .find(value => typeof value === "string" && /^\d{1,12}$/u.test(value)
+      || Number.isSafeInteger(value) && value > 0);
+  if (tvdb != null) return "tvdb:" + type + ":" + String(tvdb);
+  if (/^tt\d{5,12}$/u.test(id)) return "imdb:" + id;
+  return type + ":" + id;
+}
+
 function addonDetails(meta, base) {
   const rating = Number(String(meta?.imdbRating ?? "").replace(",", "."));
   const descriptionPt = portugueseField(meta?.description) || addonText(meta?.descriptionPtBr, 2200)
@@ -3888,6 +3906,7 @@ async function openAddonEntry(entry, autoplay = true, resumeItem) {
     if (request.signal.aborted) return;
     if (meta) {
       const fields = addonDetails(meta, entry.addon.manifestUrl);
+      fields.identity = addonCanonicalIdentity(meta, type, id);
       for (const record of records) {
         if (!record || record === meta) continue;
         const fallback = addonDetails(record, entry.addon.manifestUrl);
@@ -3951,7 +3970,7 @@ function roomAddonDescriptor() {
   const number = episodeNumber(episode?.number);
   return {
     kind: "addon", providerId: addonId(list.providerId) ? list.providerId : null,
-    type: addon.type, id: addon.id, contentKey: addon.type + ":" + addon.id,
+    type: addon.type, id: addon.id, contentKey: item.identity || addon.type + ":" + addon.id,
     episodeId: addonId(episode?.id) ? episode.id : null,
     season, episode: number, mode: entry.mode, title: entry.title,
   };
@@ -3975,8 +3994,8 @@ async function openRoomAddon(source, position = 0) {
       || source.episode != null && !Number.isInteger(source.episode)) {
     throw new Error("A identificação compartilhada do conteúdo é inválida.");
   }
-  const localEntries = [...sources.values()].filter(item => item.addon?.id === source.id
-    && item.addon?.type === source.type && item.addon?.manifestUrl?.href);
+  const localEntries = [...sources.values()].filter(item => item.addon?.type === source.type
+    && item.addon?.manifestUrl?.href && (item.identity === contentKey || item.addon?.id === source.id));
   const localLists = localEntries.flatMap(entry => [...(entry.playlists ?? [])]
     .map(key => playlists.get(key)).filter(item => activeAddon(item)));
   const list = localLists.find(item => item.providerId === source.providerId)
@@ -3993,8 +4012,9 @@ async function openRoomAddon(source, position = 0) {
     list.streamSpecs = streams;
     list.addon = { catalogs: addonCatalogs(manifest), index: -1, catalogUrl: manifestUrl, streams, metadata };
   }
-  const existing = [...sources.values()].find(item => item.addon?.id === source.id && item.addon?.type === source.type
-    && item.addon?.manifestUrl?.href === manifestUrl.href);
+  const existing = [...sources.values()].find(item => item.addon?.type === source.type
+    && item.addon?.manifestUrl?.href === manifestUrl.href
+    && (item.identity === contentKey || item.addon?.id === source.id));
   const entry = existing ?? {
     key: JSON.stringify([manifestUrl.href, source.type, source.id]), title: source.title,
     mode: source.mode, addon: {
@@ -4003,10 +4023,9 @@ async function openRoomAddon(source, position = 0) {
       metadata: list.addon.metadata ?? [], defaultVideoId: undefined, videos: [],
     },
   };
-  const series = source.episodeId || Number.isInteger(source.season) && Number.isInteger(source.episode)
-    ? { ...(source.episodeId && { episodeId: source.episodeId }),
-        ...(Number.isInteger(source.season) && { season: source.season }),
-        ...(Number.isInteger(source.episode) && { number: source.episode }) } : undefined;
+  const series = Number.isInteger(source.season) && Number.isInteger(source.episode)
+    ? { season: source.season, number: source.episode }
+    : source.episodeId && existing?.addon?.id === source.id ? { episodeId: source.episodeId } : undefined;
   await openAddonEntry({ ...entry, title: source.title, mode: source.mode }, true,
     { position: Number.isFinite(position) ? Math.max(0, position) : 0, ...(series && { series }) });
 }
