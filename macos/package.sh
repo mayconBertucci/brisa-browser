@@ -37,6 +37,9 @@ cp src/translation-package.json "$resources/translation/package.json"
 cp macos/Info.plist "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" "$app/Contents/Info.plist"
+for key in CFBundleShortVersionString CFBundleVersion; do
+    test "$(/usr/libexec/PlistBuddy -c "Print :$key" "$app/Contents/Info.plist")" = "$version"
+done
 for size in 16 32 128 256 512; do
     sips -z "$size" "$size" docs/brisa.png --out "$work/Brisa.iconset/icon_${size}x${size}.png" >/dev/null
     twice=$((size * 2))
@@ -64,5 +67,6 @@ codesign --verify --strict "$app"
 ln -s /Applications "$work/image/Applications"
 distribution="target/distribution/Brisa-$version-macOS.dmg"
 hdiutil create -quiet -ov -format UDZO -volname Brisa -srcfolder "$work/image" "$distribution"
+hdiutil verify "$distribution"
 cp "$distribution" target/distribution/Brisa-macOS.dmg
 (cd target/distribution && shasum -a 256 "Brisa-$version-macOS.dmg" Brisa-macOS.dmg > SHA256SUMS-macOS.txt)

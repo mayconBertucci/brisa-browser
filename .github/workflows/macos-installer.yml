@@ -1,25 +1,11 @@
 name: Instalador macOS
 
 on:
-  push:
-    branches: [main, 'codex/brisa-*']
-    paths:
-      - 'macos/**'
-      - 'src/player*'
-      - 'src/play-icon.png'
-      - 'src/party.js'
-      - 'src/home.html'
-      - 'src/translate*'
-      - 'src/translation*'
-      - 'src/center.css'
-      - 'vendor/hls.js/**'
-      - 'vendor/mpegts.js/**'
-      - 'vendor/dash.js/**'
-      - 'installer/**'
-      - 'docs/brisa.png'
-      - 'Cargo.*'
-      - '.github/workflows/macos-installer.yml'
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -44,6 +30,7 @@ jobs:
         with:
           name: brisa-release-macos
           path: |
-            target/distribution/*.dmg
+            target/distribution/Brisa-${{ inputs.version }}-macOS.dmg
+            target/distribution/Brisa-macOS.dmg
             target/distribution/SHA256SUMS-macOS.txt
           if-no-files-found: error

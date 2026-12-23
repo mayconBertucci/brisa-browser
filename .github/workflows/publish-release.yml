@@ -1,96 +1,139 @@
-name: Publicar release
+name: CI/CD Brisa
 
 on:
-  workflow_run:
-    workflows:
-      - Instalador Windows
-      - Instalador macOS
-    types: [completed]
+  push:
     branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
-  actions: read
-  contents: write
+  contents: read
+
+# Never interrupt an active publication. A newer pending run replaces an older one.
+concurrency:
+  group: brisa-ci-CD-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  release:
-    if: github.event.workflow_run.conclusion == 'success'
+  validate:
+    name: Validar versão e pipeline
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Confirmar builds Windows e macOS do mesmo commit
-        id: builds
-        uses: actions/github-script@v7
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          script: |
-            const sha = context.payload.workflow_run.head_sha;
-            const { data } = await github.rest.actions.listWorkflowRunsForRepo({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              head_sha: sha,
-              per_page: 100
-            });
-            const windows = data.workflow_runs.find(run => run.workflow_id === 432165549 && run.event === 'push' && run.conclusion === 'success');
-            const macos = data.workflow_runs.find(run => run.workflow_id === 440225055 && run.event === 'push' && run.conclusion === 'success');
-            if (!windows || !macos) {
-              core.notice('Aguardando os dois builds bem-sucedidos para o mesmo commit.');
-              core.setOutput('ready', 'false');
-              return;
-            }
-            core.setOutput('ready', 'true');
-            core.setOutput('windows_run_id', String(windows.id));
-            core.setOutput('macos_run_id', String(macos.id));
+          persist-credentials: false
+      - name: Validar Cargo.toml e Cargo.lock
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(python3 scripts/verify_release.py version)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Testar as verificações de release
+        run: python3 -m unittest discover -s scripts -p 'test_verify_release.py'
 
-      - name: Baixar instalador Windows
-        if: steps.builds.outputs.ready == 'true'
-        uses: actions/download-artifact@v4
+  windows:
+    name: Windows x64
+    needs: validate
+    uses: ./.github/workflows/windows-installer.yml
+    with:
+      version: ${{ needs.validate.outputs.version }}
+
+  macos:
+    name: macOS universal
+    needs: validate
+    uses: ./.github/workflows/macos-installer.yml
+    with:
+      version: ${{ needs.validate.outputs.version }}
+
+  release:
+    name: Validar e publicar release
+    needs: [validate, windows, macos]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.validate.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Baixar Windows do mesmo run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: brisa-release-windows
           path: release/windows
-          run-id: ${{ steps.builds.outputs.windows_run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Baixar instalador macOS
-        if: steps.builds.outputs.ready == 'true'
-        uses: actions/download-artifact@v4
+      - name: Baixar macOS do mesmo run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: brisa-release-macos
           path: release/macos
-          run-id: ${{ steps.builds.outputs.macos_run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Preparar assets e validar versão
-        if: steps.builds.outputs.ready == 'true'
-        id: release
+      - name: Validar nomes, versões, aliases e SHA-256
+        run: python3 scripts/verify_release.py prepare --version "$VERSION" --windows release/windows --macos release/macos --output release/assets
+
+      - name: Publicar somente uma release completa e nova
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
-          test -n "$VERSION"
-          WINDOWS="release/windows/Brisa-${VERSION}-Windows-x64.exe"
-          MACOS="release/macos/Brisa-${VERSION}-macOS.dmg"
-          test -s "$WINDOWS"
-          test -s "$MACOS"
-          test -s release/windows/SHA256SUMS.txt
-          test -s release/macos/SHA256SUMS-macOS.txt
-          mkdir -p release/assets
-          cp "$WINDOWS" release/assets/
-          cp "$MACOS" release/assets/
-          cp release/windows/Brisa-Windows-x64.exe release/assets/
-          cp release/macos/Brisa-macOS.dmg release/assets/
-          cp release/windows/SHA256SUMS.txt release/assets/
-          cp release/macos/SHA256SUMS-macOS.txt release/assets/
-          (cd release/assets && sha256sum * > SHA256SUMS-Release.txt)
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Publicar GitHub Release
-        if: steps.builds.outputs.ready == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.release.outputs.tag }}
-          target_commitish: ${{ github.event.workflow_run.head_sha }}
-          name: Brisa ${{ steps.release.outputs.tag }}
-          generate_release_notes: true
-          make_latest: true
-          files: |
-            release/assets/*
+          tag="v$VERSION"
+          head="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "::notice::Main avançou durante o build; o próximo run publicará a versão."
+            exit 0
+          fi
+          # Never replace assets of an already published version.
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > releases.json
+          decision="$(python3 - "$tag" <<'PY'
+          import json, re, sys
+          tag = sys.argv[1]
+          version = tuple(map(int, tag[1:].split(".")))
+          releases = [r for page in json.load(open("releases.json")) for r in page]
+          for r in releases:
+              if r["tag_name"] == tag:
+                  print("draft" if r["draft"] else "published")
+                  break
+          else:
+              newer = any(
+                  not r["draft"] and not r["prerelease"]
+                  and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", r["tag_name"])
+                  and tuple(map(int, r["tag_name"][1:].split("."))) > version
+                  for r in releases
+              )
+              print("older" if newer else "new")
+          PY
+          )"
+          case "$decision" in
+            published) echo "::notice::$tag já está publicada; os assets permanecem imutáveis."; exit 0 ;;
+            older) echo "::error::Versão inferior a uma release publicada."; exit 1 ;;
+            draft) echo "::error::Existe um rascunho para $tag. Revise-o antes de repetir a publicação."; exit 1 ;;
+            new) ;;
+            *) exit 1 ;;
+          esac
+          # Do not silently attach a release to a pre-existing, possibly different tag.
+          existing="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")"
+          if [[ -n "$existing" ]]; then
+            echo "::error::A tag $tag já existe sem release; verifique seu commit."
+            exit 1
+          fi
+          gh release create "$tag" release/assets/* --draft --target "$GITHUB_SHA" --title "Brisa $tag" --generate-notes
+          gh release view "$tag" --json isDraft,targetCommitish,assets > draft.json
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          draft = json.load(open("draft.json"))
+          expected = {p.name: p.stat().st_size for p in Path("release/assets").iterdir()}
+          actual = {a["name"]: a["size"] for a in draft["assets"]}
+          if not draft["isDraft"] or draft["targetCommitish"] != os.environ["GITHUB_SHA"] or actual != expected:
+              raise SystemExit("Rascunho incompleto ou divergente; não será publicado.")
+          PY
+          gh release edit "$tag" --draft=false --latest

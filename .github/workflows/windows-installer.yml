@@ -1,20 +1,11 @@
 name: Instalador Windows
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'src/**'
-      - 'assets/**'
-      - 'vendor/**'
-      - 'installer/**'
-      - 'docs/**'
-      - 'Cargo.*'
-      - 'build.rs'
-      - 'build.ps1'
-      - 'package.ps1'
-      - '.github/workflows/windows-installer.yml'
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -30,14 +21,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-
-      - name: Identificar a versão
-        id: release
-        run: |
-          $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([0-9]+\.[0-9]+\.[0-9]+)"\r?$').Groups[1].Value
-          if (!$version) { throw 'A versão do Cargo.toml está ausente ou é inválida.' }
-          "version=$version" >> $env:GITHUB_OUTPUT
-          "filename=Brisa-$version-Windows-x64.exe" >> $env:GITHUB_OUTPUT
 
       - name: Compilar e empacotar
         run: |
@@ -60,7 +43,7 @@ jobs:
         with:
           name: brisa-release-windows
           path: |
-            target/distribution/${{ steps.release.outputs.filename }}
+            target/distribution/Brisa-${{ inputs.version }}-Windows-x64.exe
             target/distribution/Brisa-Windows-x64.exe
             target/distribution/SHA256SUMS.txt
           if-no-files-found: error
