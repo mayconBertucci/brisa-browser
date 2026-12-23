@@ -2829,6 +2829,25 @@ function detailTrailer(meta) {
   return "";
 }
 
+function addonCanonicalIdentity(meta, type, id) {
+  const ids = meta?.externalIds && typeof meta.externalIds === "object" ? meta.externalIds
+    : meta?.ids && typeof meta.ids === "object" ? meta.ids : {};
+  const imdb = [meta?.imdb_id, meta?.imdbId, meta?.imdb, ids.imdb, ids.imdb_id]
+    .find(value => typeof value === "string" && /^tt\d{5,12}$/u.test(value));
+  if (imdb) return "imdb:" + imdb;
+  const canonicalType = isSeriesType(type) ? "series" : "movie";
+  const tmdb = [meta?.tmdb_id, meta?.tmdbId, ids.tmdb, ids.tmdb_id]
+    .find(value => typeof value === "string" && /^\d{1,12}$/u.test(value)
+      || Number.isSafeInteger(value) && value > 0);
+  if (tmdb != null) return "tmdb:" + canonicalType + ":" + String(tmdb);
+  const tvdb = [meta?.tvdb_id, meta?.tvdbId, ids.tvdb, ids.tvdb_id]
+    .find(value => typeof value === "string" && /^\d{1,12}$/u.test(value)
+      || Number.isSafeInteger(value) && value > 0);
+  if (tvdb != null) return "tvdb:" + canonicalType + ":" + String(tvdb);
+  if (/^tt\d{5,12}$/u.test(id)) return "imdb:" + id;
+  return type + ":" + id;
+}
+
 function addonDetails(meta, base) {
   const rating = Number(String(meta?.imdbRating ?? "").replace(",", "."));
   const descriptionPt = portugueseField(meta?.description) || addonText(meta?.descriptionPtBr, 2200)
@@ -3683,7 +3702,9 @@ function renderEpisodes(entry, episodes, preferredId, request, autoplay = true, 
     return saved && (latest < 0 || saved.updated > viewing.get(episodeKeys[latest]).updated) ? index : latest;
   }, -1) : -1;
   const preferredIndex = episodes.findIndex(episode => episode.id === preferredId);
-  const requestedIndex = resumeItem ? episodes.findIndex(episode => episode.id === resumeItem.series?.episodeId) : -1;
+  const requestedIndex = resumeItem ? episodes.findIndex(episode => episode.id === resumeItem.series?.episodeId
+    || Number.isInteger(resumeItem.series?.season) && Number.isInteger(resumeItem.series?.number)
+      && episode.season === resumeItem.series.season && episode.number === resumeItem.series.number) : -1;
   const firstRegular = episodes.findIndex(episode => episode.season > 0);
   const first = requestedIndex >= 0 ? requestedIndex
     : resumeIndex >= 0 ? resumeIndex : firstRegular >= 0 ? firstRegular : Math.max(0, preferredIndex);
@@ -3886,6 +3907,8 @@ async function openAddonEntry(entry, autoplay = true, resumeItem) {
     if (request.signal.aborted) return;
     if (meta) {
       const fields = addonDetails(meta, entry.addon.manifestUrl);
+      const identityMeta = [meta, ...records].find(record => record && addonCanonicalIdentity(record, type, id) !== type + ":" + id);
+      fields.identity = addonCanonicalIdentity(identityMeta ?? meta, type, id);
       for (const record of records) {
         if (!record || record === meta) continue;
         const fallback = addonDetails(record, entry.addon.manifestUrl);
@@ -3943,50 +3966,106 @@ function roomAddonDescriptor() {
   const item = entry?.mediaInfo;
   const addon = item?.addon;
   const list = addon?.manifestUrl && playlists.get("all " + addon.manifestUrl.href);
-  if (!entry || !addon || !activeAddon(list) || !addonId(list.providerId) || !addonId(addon.id)) return null;
+  if (!entry || !addon || !activeAddon(list) || !addonId(addon.id) || !addonType(addon.type)) return null;
+  const episode = item.episodeContext?.episode;
+  const season = episodeNumber(episode?.season);
+  const number = episodeNumber(episode?.number);
   return {
-    kind: "addon", providerId: list.providerId, type: addon.type, id: addon.id,
-    episodeId: addonId(item.episodeContext?.episode?.id) ? item.episodeContext.episode.id : null,
-    mode: entry.mode, title: entry.title,
+    kind: "addon", providerId: addonId(list.providerId) ? list.providerId : null,
+    type: addon.type, id: addon.id, contentKey: item.identity || addon.type + ":" + addon.id,
+    episodeId: addonId(episode?.id) ? episode.id : null,
+    season, episode: number, mode: entry.mode, title: entry.title,
   };
 }
 
 function roomAddonMatches(source) {
   const current = roomAddonDescriptor();
-  return Boolean(current && source?.kind === "addon" && current.providerId === source.providerId
-    && current.type === source.type && current.id === source.id && current.episodeId === (source.episodeId ?? null));
+  if (!current || source?.kind !== "addon" || current.contentKey !== (source.contentKey || source.type + ":" + source.id)) return false;
+  if (Number.isInteger(source.season) && Number.isInteger(source.episode)
+      && Number.isInteger(current.season) && Number.isInteger(current.episode))
+    return current.season === source.season && current.episode === source.episode;
+  return current.episodeId === (source.episodeId ?? null);
 }
 
 async function openRoomAddon(source, position = 0) {
-  if (source?.kind !== "addon" || !addonId(source.providerId) || !addonId(source.type)
-      || !addonId(source.id) || source.episodeId != null && !addonId(source.episodeId)) {
-    throw new Error("A fonte compartilhada tem uma identificação inválida.");
+  const contentKey = source?.contentKey || (addonType(source?.type) && addonId(source?.id) ? source.type + ":" + source.id : "");
+  if (source?.kind !== "addon" || !addonType(source.type) || !addonId(source.id)
+      || !addonId(contentKey) || contentKey.length > 700
+      || source.episodeId != null && !addonId(source.episodeId)
+      || source.season != null && !Number.isInteger(source.season)
+      || source.episode != null && !Number.isInteger(source.episode)) {
+    throw new Error("A identificação compartilhada do conteúdo é inválida.");
   }
-  const list = [...playlists.values()].find(item => activeAddon(item) && item.providerId === source.providerId
-    && makeSource(item.url));
-  if (!list) throw new Error("Instale ou ative o mesmo complemento usado pelo anfitrião.");
-  const manifestUrl = makeSource(list.url);
-  if (!list.addon) {
-    const manifest = await loadAddonJson(manifestUrl, AbortSignal.timeout(8000));
-    const streams = addonResourceSpecs(manifest, "stream");
-    const metadata = addonResourceSpecs(manifest, "meta");
-    list.providerId ||= addonId(manifest.id) ? manifest.id : undefined;
-    list.streamSpecs = streams;
-    list.addon = { catalogs: addonCatalogs(manifest), index: -1, catalogUrl: manifestUrl, streams, metadata };
+  const canonical = /^(?:imdb:(tt\d{5,12})|tmdb:(?:movie|series):(\d{1,12})|tvdb:(?:movie|series):(\d{1,12}))$/u.exec(contentKey);
+  const resolvedId = canonical?.[1] || canonical?.[2] || canonical?.[3] || source.id;
+  const localEntries = [...sources.values()].filter(item => item.addon?.type === source.type
+    && item.addon?.manifestUrl?.href && (item.identity === contentKey || item.addon?.id === source.id
+      || item.addon?.id === resolvedId));
+  const localLists = localEntries.flatMap(entry => [...(entry.playlists ?? [])]
+    .map(key => playlists.get(key)).filter(item => activeAddon(item)));
+  const installed = [...new Set([...localLists, ...playlists.values()])]
+    .filter(item => activeAddon(item) && makeSource(item.url));
+  async function prepareAddon(candidate) {
+    const url = makeSource(candidate?.url);
+    if (!url) return null;
+    if (!candidate.addon) {
+      const manifest = await loadAddonJson(url, AbortSignal.timeout(8000));
+      const streams = addonResourceSpecs(manifest, "stream");
+      const metadata = addonResourceSpecs(manifest, "meta");
+      candidate.providerId ||= addonId(manifest.id) ? manifest.id : undefined;
+      candidate.streamSpecs = streams;
+      candidate.addon = { catalogs: addonCatalogs(manifest), index: -1, catalogUrl: url, streams, metadata };
+    }
+    return url;
   }
-  const existing = [...sources.values()].find(item => item.addon?.id === source.id && item.addon?.type === source.type
-    && item.addon?.manifestUrl?.href === manifestUrl.href);
+  let list = null;
+  let manifestUrl = null;
+  if (canonical) {
+    // The host provider is only a preference. Every provider must prove the same canonical title.
+    const preferred = installed.filter(item => item.providerId === source.providerId);
+    const candidates = [...new Set([...preferred, ...installed.filter(item => item.providerId !== source.providerId)])];
+    for (const candidate of candidates) {
+      try {
+        const url = await prepareAddon(candidate);
+        if (!url) continue;
+        const metaType = addonResourceType(candidate.addon.metadata, source.type, resolvedId);
+        if (!metaType) continue;
+        const result = await loadAddonJson(addonResource(url, "meta", metaType, resolvedId),
+          AbortSignal.timeout(6500), "meta");
+        const meta = result?.meta ?? result;
+        if (addonCanonicalIdentity(meta, source.type, resolvedId) !== contentKey) continue;
+        list = candidate;
+        manifestUrl = url;
+        break;
+      } catch {
+        // A provider that cannot resolve this canonical ID is skipped without exposing its URL.
+      }
+    }
+  } else {
+    list = installed.find(item => item.providerId === source.providerId)
+      ?? localLists.find(item => item.url && makeSource(item.url));
+    if (list) manifestUrl = await prepareAddon(list);
+  }
+  if (!list || !manifestUrl) throw new Error(canonical
+    ? "Nenhum complemento ativo conseguiu confirmar este título pelo identificador IMDb/TMDb/TVDb. Confira os complementos instalados."
+    : "Nenhum complemento local corresponde a esta fonte. Sem um identificador IMDb/TMDb/TVDb, não é seguro escolher outro título apenas pelo nome.");
+
+  const existing = [...sources.values()].find(item => item.addon?.type === source.type
+    && item.addon?.manifestUrl?.href === manifestUrl.href
+    && (item.identity === contentKey || item.addon?.id === source.id || item.addon?.id === resolvedId));
   const entry = existing ?? {
-    key: JSON.stringify([manifestUrl.href, source.type, source.id]), title: source.title,
+    key: JSON.stringify([manifestUrl.href, source.type, resolvedId]), title: source.title,
     mode: source.mode, addon: {
-      manifestUrl, catalogUrl: list.addon.catalogUrl ?? manifestUrl, type: source.type, id: source.id,
+      manifestUrl, catalogUrl: list.addon.catalogUrl ?? manifestUrl, type: source.type, id: resolvedId,
       declaration: "", streams: list.streamSpecs ?? list.addon.streams ?? [],
       metadata: list.addon.metadata ?? [], defaultVideoId: undefined, videos: [],
     },
   };
+  const series = Number.isInteger(source.season) && Number.isInteger(source.episode)
+    ? { season: source.season, number: source.episode }
+    : source.episodeId && existing?.addon?.id === source.id ? { episodeId: source.episodeId } : undefined;
   await openAddonEntry({ ...entry, title: source.title, mode: source.mode }, true,
-    { position: Number.isFinite(position) ? Math.max(0, position) : 0,
-      ...(source.episodeId && { series: { episodeId: source.episodeId } }) });
+    { position: Number.isFinite(position) ? Math.max(0, position) : 0, ...(series && { series }) });
 }
 
 globalThis.brisaRoomMedia = Object.freeze({
@@ -4012,9 +4091,11 @@ globalThis.brisaRoomMedia = Object.freeze({
     if (source?.kind === "addon") {
       const current = roomAddonDescriptor();
       const context = tvSeries(request);
-      if (current && context && current.providerId === source.providerId && current.type === source.type
-          && current.id === source.id && current.episodeId !== source.episodeId) {
-        const index = context.episodes.findIndex(episode => episode.id === source.episodeId);
+      if (current && context && current.contentKey === (source.contentKey || source.type + ":" + source.id)
+          && (current.episodeId !== source.episodeId || current.season !== source.season || current.episode !== source.episode)) {
+        const index = context.episodes.findIndex(episode => episode.id === source.episodeId
+          || Number.isInteger(source.season) && Number.isInteger(source.episode)
+            && episode.season === source.season && episode.number === source.episode);
         if (index >= 0) return changeTvEpisode(request, index);
         return false;
       }
