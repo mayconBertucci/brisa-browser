@@ -43,8 +43,13 @@ try {
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     $projectVersion = [regex]::Match((Get-Content -LiteralPath 'Cargo.toml' -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
-    if ((Get-Item -LiteralPath 'target/release/brisa.exe').VersionInfo.ProductVersion -ne $projectVersion) {
-        throw 'Compile o binário com a versão atual antes de empacotar.'
+    $binaryVersion = (Get-Item -LiteralPath 'target/release/brisa.exe').VersionInfo
+    Write-Host "Cargo.toml version: [$projectVersion]"
+    Write-Host "Executable ProductVersion: [$($binaryVersion.ProductVersion)]"
+    Write-Host "Executable FileVersion: [$($binaryVersion.FileVersion)]"
+    Write-Host "Executable ProductName: [$($binaryVersion.ProductName)]"
+    if ($binaryVersion.ProductVersion -ne $projectVersion) {
+        throw "Versão do executável divergente. Cargo.toml=[$projectVersion]; ProductVersion=[$($binaryVersion.ProductVersion)]; FileVersion=[$($binaryVersion.FileVersion)]."
     }
     if ($CodeSigningThumbprint) {
         $CodeSigningThumbprint = $CodeSigningThumbprint -replace '\s', ''
