@@ -449,12 +449,17 @@ function sharedSource(value) {
       && ![".", ".."].includes(value.type) ? value.type : "";
     const validId = item => typeof item === "string" && item.length > 0 && item.length <= 512
       && !/[\u0000-\u001f\u007f\p{Surrogate}]/u.test(item);
-    const contentKey = typeof value.contentKey === "string" ? value.contentKey : type && validId(value.id) ? type + ":" + value.id : "";
+    const legacy = typeof value.contentKey !== "string";
+    const contentKey = legacy ? type && validId(value.id) ? type + ":" + value.id : "" : value.contentKey;
     const validCoordinate = item => item == null || Number.isInteger(item) && item >= 0 && item <= 99_999;
-    if (!type || !validId(value.id) || !validId(contentKey) || contentKey.length > 700
+    const canonical = /^imdb:tt\d{5,12}$/u.test(contentKey)
+      || new RegExp("^(?:tmdb|tvdb):" + type + ":\\d{1,12}$", "u").test(contentKey)
+      || contentKey === type + ":" + value.id;
+    if (!type || !validId(value.id) || !validId(contentKey) || contentKey.length > 700 || !canonical
         || value.providerId != null && !validId(value.providerId)
         || value.episodeId != null && !validId(value.episodeId)
         || !validCoordinate(value.season) || !validCoordinate(value.episode)
+        || (value.season == null) !== (value.episode == null)
         || !["vod", "live"].includes(value.mode)) {
       fail(400, "A identificação do complemento compartilhado é inválida.");
     }
@@ -464,7 +469,9 @@ function sharedSource(value) {
       title: typeof value.title === "string" ? value.title.replace(/[\u0000-\u001f\u007f]/gu, "").trim().slice(0, 130) || "Vídeo" : "Vídeo" };
     const episodeKey = Number.isInteger(source.season) && Number.isInteger(source.episode)
       ? [source.season, source.episode] : source.episodeId;
-    source.key = JSON.stringify([source.kind, source.contentKey, episodeKey ?? null]);
+    source.key = legacy
+      ? JSON.stringify([source.kind, source.providerId, source.type, source.id, source.episodeId])
+      : JSON.stringify([source.kind, source.contentKey, episodeKey ?? null]);
     return source;
   }
   if (!value || typeof value.url !== "string" || value.url.length > 2048 || typeof value.title !== "string"
