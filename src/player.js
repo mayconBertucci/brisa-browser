@@ -4001,9 +4001,9 @@ async function openRoomAddon(source, position = 0) {
       || item.addon?.id === resolvedId));
   const localLists = localEntries.flatMap(entry => [...(entry.playlists ?? [])]
     .map(key => playlists.get(key)).filter(item => activeAddon(item)));
-  const list = localLists.find(item => item.providerId === source.providerId)
-    ?? localLists[0]
-    ?? [...playlists.values()].find(item => activeAddon(item) && item.providerId === source.providerId && makeSource(item.url));
+  const allLocalLists = [...playlists.values()].filter(item => activeAddon(item) && makeSource(item.url));
+  const candidates = [...new Set([...localLists, ...allLocalLists])];
+  const list = candidates.find(item => item.providerId === source.providerId) ?? candidates[0];
   if (!list) throw new Error("Nenhum complemento ativo neste Brisa encontrou o identificador do conteúdo. Instale uma fonte compatível.");
   const manifestUrl = makeSource(list.url);
   if (!manifestUrl) throw new Error("O endereço do complemento local não é válido.");
@@ -4056,9 +4056,11 @@ globalThis.brisaRoomMedia = Object.freeze({
     if (source?.kind === "addon") {
       const current = roomAddonDescriptor();
       const context = tvSeries(request);
-      if (current && context && current.providerId === source.providerId && current.type === source.type
-          && current.id === source.id && current.episodeId !== source.episodeId) {
-        const index = context.episodes.findIndex(episode => episode.id === source.episodeId);
+      if (current && context && current.contentKey === (source.contentKey || source.type + ":" + source.id)
+          && (current.episodeId !== source.episodeId || current.season !== source.season || current.episode !== source.episode)) {
+        const index = context.episodes.findIndex(episode => episode.id === source.episodeId
+          || Number.isInteger(source.season) && Number.isInteger(source.episode)
+            && episode.season === source.season && episode.number === source.episode);
         if (index >= 0) return changeTvEpisode(request, index);
         return false;
       }
