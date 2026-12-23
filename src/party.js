@@ -886,7 +886,7 @@
       });
       room = { code: result.code, alias, createdHere: creating, cursor: 0, accepted: "", revision: 0, failures: 0 };
       const active = room;
-      if (result.playback && result.playback.source.url === session?.entry.url) room.accepted = result.playback.source.url;
+      if (result.playback && sourceIsLocal(result.playback.source)) room.accepted = sourceKey(result.playback.source);
       dialog.close();
       resetFriends();
       roomPanel.hidden = false;
@@ -897,12 +897,19 @@
     get("room-chat").replaceChildren();
       get("chat-message").value = "";
       updateRoom(result, snapshotTime(started));
+      if (result.playback && room.accepted !== sourceKey(result.playback.source)) {
+        message("O anfitrião compartilhou “" + result.playback.source.title + "”. Clique em Abrir vídeo compartilhado para assistir.");
+      } else if (!result.playback) {
+        message(creating
+          ? "Sala criada. Compartilhe o vídeo atual pelo botão de transmissão."
+          : "Sala aberta. Aguarde o anfitrião compartilhar um vídeo compatível.");
+      }
       get("copy-code").focus({ preventScroll: true });
       dock.scrollIntoView({ block: "nearest" });
       if (creating && playback && !result.playback && session === currentVideo) {
         await shareCurrentVideo();
       } else if (creating && currentVideo && !playback) {
-        message("Sala criada. Abra um link HTTPS público de vídeo para compartilhar.");
+        message("Sala criada. O vídeo atual não pôde ser identificado para compartilhamento.", true);
       }
       schedulePoll(active);
     } catch (error) { message(error.message, true); }
@@ -921,7 +928,7 @@
     if (!active || room !== active || active.polling || active.suspended) return;
     clearTimeout(active.timer);
     const interval = active.failures ? Math.min(15_000, 2_000 * 2 ** (active.failures - 1))
-      : active.accepted === active.state?.playback?.source.url ? 600
+      : active.accepted === sourceKey(active.state?.playback?.source) ? 600
       : voiceEnabled || (!document.hidden && !dock.hidden) ? 1_250 : 6_000;
     active.timer = window.setTimeout(() => void poll(active), delay ?? interval);
   }
@@ -990,10 +997,24 @@
   function updateRoom(state, received = performance.now()) {
     if (!room) return;
     const previousCursor = room.cursor;
+    const previousPlayback = room.state?.playback;
     room.cursor = Math.max(previousCursor, state.cursor);
     const newerPlayback = (room.state?.playback?.revision ?? 0) > (state.playback?.revision ?? 0);
     room.state = newerPlayback ? { ...state, playback: room.state.playback, now: room.state.now } : state;
     if (!newerPlayback) room.received = received;
+    const playback = room.state.playback;
+    if (previousPlayback && playback && room.accepted === sourceKey(previousPlayback.source)
+        && sourceKey(previousPlayback.source) !== sourceKey(playback.source)
+        && sameAddonTitle(previousPlayback.source, playback.source)) {
+      room.accepted = sourceKey(playback.source);
+      const tvState = globalThis.brisaRoomMedia?.state?.();
+      const position = playback.position + (playback.paused ? 0
+        : Math.max(0, room.state.now - playback.updated + performance.now() - room.received) / 1000);
+      if (tvState?.remote) void globalThis.brisaRoomMedia.sync(playback.source, position, playback.paused);
+      else void globalThis.brisaRoomMedia.open(playback.source, playback.position).catch(error => {
+        if (room && room.accepted === sourceKey(playback.source)) message(error.message, true);
+      });
+    }
     const members = get("room-members");
     const signature = JSON.stringify([state.self, state.host, state.members]);
     if (members.dataset.state !== signature) {
@@ -1061,6 +1082,7 @@
 
   function closeRoom() {
     clearTimeout(room?.timer);
+    clearTimeout(room?.sourceTimer);
     if (room?.correction) resetPlaybackSync(room);
     room = null;
     resetFriends();
@@ -1141,15 +1163,38 @@
 
   function currentShare() {
     const entry = session?.entry;
+    const addon = globalThis.brisaRoomMedia?.describe?.();
+    if (addon) {
+      const state = globalThis.brisaRoomMedia.state();
+      return { source: addon, position: state.position, paused: state.paused };
+    }
     const url = entry && makeSource(entry.url);
     if (!url || url.search || url.port || url.href.length > 2048 || url.origin === officialServer) return null;
     const host = url.hostname.replace(/\.$/u, "");
     if (!host.includes(".") || /^[\d.]+$/u.test(host) || /\.(?:invalid|test)$/iu.test(host)
         || !(entry.mode === "live" ? /\.m3u8$/iu : /\.(?:m3u8|mp4|webm)$/iu).test(url.pathname)) return null;
+    const state = globalThis.brisaRoomMedia?.state?.() ?? { position: video.currentTime, paused: video.paused };
     return {
       source: { url: url.href, mode: entry.mode, title: entry.title },
-      position: video.currentTime, paused: video.paused,
+      position: state.position, paused: state.paused,
     };
+  }
+
+  function sourceKey(source) {
+    return source?.kind === "addon"
+      ? JSON.stringify(["addon", source.providerId, source.type, source.id, source.episodeId ?? null])
+      : source?.key || source?.url || "";
+  }
+
+  function sourceIsLocal(source) {
+    return source?.kind === "addon"
+      ? Boolean(globalThis.brisaRoomMedia?.matches?.(source))
+      : source?.url === session?.entry.url;
+  }
+
+  function sameAddonTitle(first, second) {
+    return first?.kind === "addon" && second?.kind === "addon" && first.providerId === second.providerId
+      && first.type === second.type && first.id === second.id;
   }
 
   shareVideo.addEventListener("click", shareCurrentVideo);
@@ -1158,7 +1203,7 @@
     if (!isHost() || room.failures || room.command) return;
     const playback = currentShare();
     if (!playback) {
-      message("Abra um vídeo HTTPS público, sem parâmetros de acesso, para compartilhar.", true);
+      message("O vídeo atual não pertence a um complemento compatível e não pode ser compartilhado por identificação.", true);
       return;
     }
     await changePlayback({ action: "share", ...playback });
@@ -1166,7 +1211,6 @@
 
   async function changePlayback(data) {
     const active = room;
-    const currentVideo = session;
     const started = performance.now();
     active.command = true;
     if (active.correction) resetPlaybackSync(active);
@@ -1175,7 +1219,7 @@
       const result = await send("playback", data);
       if (room !== active) return;
       if (data.action === "share") {
-        if (session === currentVideo) active.accepted = data.source.url;
+        active.accepted = sourceKey(result.playback?.source ?? data.source);
         message("Vídeo compartilhado.");
       }
       if (result.playback?.revision >= (active.state.playback?.revision ?? 0)) {
@@ -1194,7 +1238,15 @@
   }
 
   window.addEventListener("brisa-play-local-source", event => {
-    if (!room?.accepted || event.detail === room.accepted) return;
+    const source = room?.state?.playback?.source;
+    if (room && isHost()) {
+      const current = currentShare();
+      if (current && sourceKey(current.source) !== sourceKey(source)) {
+        void changePlayback({ action: "share", ...current });
+        return;
+      }
+    }
+    if (!room?.accepted || event.detail === source?.url || source?.kind === "addon" && sourceIsLocal(source)) return;
     room.accepted = "";
     releaseControls();
   });
@@ -1202,7 +1254,40 @@
   acceptVideo.addEventListener("click", () => {
     const current = room?.state?.playback;
     if (!current) return;
-    room.accepted = current.source.url;
+    room.accepted = sourceKey(current.source);
+    if (current.source.kind === "addon") {
+      const active = room;
+      const open = globalThis.brisaRoomMedia?.open;
+      if (typeof open !== "function") {
+        room.accepted = "";
+        message("O player deste Brisa não oferece compartilhamento por complemento.", true);
+        return;
+      }
+      message("Consultando o mesmo complemento instalado neste Brisa…");
+      clearTimeout(active.sourceTimer);
+      active.sourceTimer = setTimeout(() => {
+        if (room !== active || active.accepted !== sourceKey(current.source) || sourceIsLocal(current.source)) return;
+        active.accepted = "";
+        releaseControls();
+        message("Este complemento não encontrou o título ou episódio. Confira se a mesma lista está instalada e ativa e tente abrir novamente.", true);
+      }, 35_000);
+      void open(current.source, current.position).then(() => {
+        if (room === active) {
+          schedulePoll(active, 0);
+          applyPlayback();
+        }
+      }).catch(error => {
+        if (room === active) {
+          clearTimeout(active.sourceTimer);
+          active.accepted = "";
+          releaseControls();
+          message(error.message || "Não foi possível abrir esta fonte instalada.", true);
+        }
+      });
+      hideChat();
+      get("screen").scrollIntoView({ block: "nearest" });
+      return;
+    }
     schedulePoll(room, 0);
     applyPlayback();
     if (!current.paused) playSharedVideo(room, session);
@@ -1221,7 +1306,8 @@
     const playback = room?.state?.playback;
     if (!playback || room.command || room.suspended) return;
     const { source } = playback;
-    const accepted = room.accepted === source.url;
+    const key = sourceKey(source);
+    const accepted = room.accepted === key;
     acceptVideo.hidden = accepted;
     acceptVideo.textContent = "Abrir " + source.title;
     if (!accepted) {
@@ -1229,19 +1315,25 @@
       releaseControls();
       return;
     }
-    const url = makeSource(source.url);
-    if (!url) return;
-    if (session?.entry.url !== url.href) {
-      const entry = remoteEntry(url, source.mode, source.title);
-      start(entry, 0, 0, false, true);
+    if (source.kind === "addon") {
+      if (!sourceIsLocal(source)) return;
+    } else {
+      const url = makeSource(source.url);
+      if (!url) return;
+      if (session?.entry.url !== url.href) {
+        const entry = remoteEntry(url, source.mode, source.title);
+        start(entry, 0, 0, false, true);
+      }
     }
     stopButton.hidden = true;
     get("shared-controls").hidden = false;
     refreshRoomControls();
     refreshSeek();
     if (video.readyState < 1 || session?.failed) return;
+    clearTimeout(room.sourceTimer);
     if (tvRequest?.playing) {
       if (room.correction) resetPlaybackSync(room);
+      syncRoomClock();
       return;
     }
     syncRoomClock();
@@ -1256,9 +1348,41 @@
   // Keep correcting between polls without another timer or writes to the server.
   function syncRoomClock() {
     const playback = room?.state?.playback;
-    if (!playback || room.command || room.failures || room.suspended || tvRequest?.playing ||
-        room.accepted !== playback.source.url || session?.entry.url !== playback.source.url ||
+    if (!room || room.command || room.failures || room.suspended) return;
+    const tvState = globalThis.brisaRoomMedia?.state?.();
+    if (tvState?.remote) {
+      if (!isHost() && playback && room.accepted === sourceKey(playback.source)
+          && sourceIsLocal(playback.source)) {
+        if (tvState.paused !== playback.paused) {
+          void globalThis.brisaRoomMedia.control(playback.paused ? "pause" : "resume");
+        }
+        if (playback.source.mode === "vod" && performance.now() - (room.lastTvCorrection || 0) >= 2_500) {
+          const elapsed = Math.max(0, room.state.now - playback.updated + performance.now() - room.received) / 1000;
+          const expected = playback.position + (playback.paused ? 0 : elapsed);
+          if (Math.abs(expected - tvState.position) > (tvState.receiver ? 2 : 8)) {
+            room.lastTvCorrection = performance.now();
+            void globalThis.brisaRoomMedia.control("seek", expected);
+          }
+        }
+        return;
+      }
+    }
+    if (isHost() && tvState?.remote) {
+      const current = currentShare();
+      if (current && (!playback || sourceKey(current.source) !== sourceKey(playback.source))) {
+        void changePlayback({ action: "share", ...current });
+        return;
+      }
+      if (playback && performance.now() - (room.lastTvSync || 0) >= 1_000) {
+        room.lastTvSync = performance.now();
+        void changePlayback({ action: "sync", source: sourceKey(playback.source),
+          position: tvState.position, paused: tvState.paused });
+      }
+    }
+    if (!playback || room.command || room.failures || room.suspended ||
+        room.accepted !== sourceKey(playback.source) || !sourceIsLocal(playback.source) ||
         session.failed || playback.source.mode !== "vod" || video.readyState < 1) return;
+    if (tvRequest?.playing) return;
     const elapsed = Math.max(0, room.state.now - playback.updated + performance.now() - room.received) / 1000;
     const expected = playback.position + (playback.paused ? 0 : elapsed);
     const changed = room.revision !== playback.revision || room.videoSession !== session;
@@ -1289,8 +1413,18 @@
   ]) {
     get(id).addEventListener("click", () => {
       const playback = room?.state?.playback;
-      if (!isHost() || room.failures || room.command || !playback || room.accepted !== playback.source.url
-          || session?.entry.url !== playback.source.url) return;
+      if (!isHost() || room.failures || room.command || !playback
+          || room.accepted !== sourceKey(playback.source) || !sourceIsLocal(playback.source)) return;
+      const tvState = globalThis.brisaRoomMedia?.state?.();
+      if (tvState?.remote) {
+        const position = action === "seek" ? Math.max(0, tvState.position + delta) : tvState.position;
+        const paused = action === "seek" ? tvState.paused : action === "pause";
+        const control = action === "seek" ? "seek" : action === "play" ? "resume" : action;
+        void globalThis.brisaRoomMedia.control(control).then(ok => {
+          if (ok) void changePlayback({ action: "sync", source: sourceKey(playback.source), position, paused });
+        });
+        return;
+      }
       const range = playback.source.mode === "vod" ? seekRange() : null;
       if (action === "seek" && !range) return;
       let position = video.currentTime;
@@ -1308,7 +1442,7 @@
       }
       const paused = action === "seek" ? video.paused : action === "pause";
       const command = "host" in room.state ? { action: "sync", position, paused } : { action, delta };
-      void changePlayback({ ...command, source: playback.source.url });
+      void changePlayback({ ...command, source: sourceKey(playback.source) });
     });
   }
 

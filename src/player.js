@@ -3938,6 +3938,99 @@ async function openAddonEntry(entry, autoplay = true, resumeItem) {
   }
 }
 
+function roomAddonDescriptor() {
+  const entry = session?.entry;
+  const item = entry?.mediaInfo;
+  const addon = item?.addon;
+  const list = addon?.manifestUrl && playlists.get("all " + addon.manifestUrl.href);
+  if (!entry || !addon || !activeAddon(list) || !addonId(list.providerId) || !addonId(addon.id)) return null;
+  return {
+    kind: "addon", providerId: list.providerId, type: addon.type, id: addon.id,
+    episodeId: addonId(item.episodeContext?.episode?.id) ? item.episodeContext.episode.id : null,
+    mode: entry.mode, title: entry.title,
+  };
+}
+
+function roomAddonMatches(source) {
+  const current = roomAddonDescriptor();
+  return Boolean(current && source?.kind === "addon" && current.providerId === source.providerId
+    && current.type === source.type && current.id === source.id && current.episodeId === (source.episodeId ?? null));
+}
+
+async function openRoomAddon(source, position = 0) {
+  if (source?.kind !== "addon" || !addonId(source.providerId) || !addonId(source.type)
+      || !addonId(source.id) || source.episodeId != null && !addonId(source.episodeId)) {
+    throw new Error("A fonte compartilhada tem uma identificação inválida.");
+  }
+  const list = [...playlists.values()].find(item => activeAddon(item) && item.providerId === source.providerId
+    && makeSource(item.url));
+  if (!list) throw new Error("Instale ou ative o mesmo complemento usado pelo anfitrião.");
+  const manifestUrl = makeSource(list.url);
+  if (!list.addon) {
+    const manifest = await loadAddonJson(manifestUrl, AbortSignal.timeout(8000));
+    const streams = addonResourceSpecs(manifest, "stream");
+    const metadata = addonResourceSpecs(manifest, "meta");
+    list.providerId ||= addonId(manifest.id) ? manifest.id : undefined;
+    list.streamSpecs = streams;
+    list.addon = { catalogs: addonCatalogs(manifest), index: -1, catalogUrl: manifestUrl, streams, metadata };
+  }
+  const existing = [...sources.values()].find(item => item.addon?.id === source.id && item.addon?.type === source.type
+    && item.addon?.manifestUrl?.href === manifestUrl.href);
+  const entry = existing ?? {
+    key: JSON.stringify([manifestUrl.href, source.type, source.id]), title: source.title,
+    mode: source.mode, addon: {
+      manifestUrl, catalogUrl: list.addon.catalogUrl ?? manifestUrl, type: source.type, id: source.id,
+      declaration: "", streams: list.streamSpecs ?? list.addon.streams ?? [],
+      metadata: list.addon.metadata ?? [], defaultVideoId: undefined, videos: [],
+    },
+  };
+  await openAddonEntry({ ...entry, title: source.title, mode: source.mode }, true,
+    { position: Number.isFinite(position) ? Math.max(0, position) : 0,
+      ...(source.episodeId && { series: { episodeId: source.episodeId } }) });
+}
+
+globalThis.brisaRoomMedia = Object.freeze({
+  describe: roomAddonDescriptor,
+  matches: roomAddonMatches,
+  open: openRoomAddon,
+  state() {
+    const remote = tvRequest?.playing && tvRequest.state === session;
+    return { position: remote ? tvRequest.seconds : video.currentTime,
+      paused: remote ? tvRequest.paused : video.paused, remote, receiver: remote && tvRequest.receiver };
+  },
+  control(action, position) {
+    if (!tvRequest?.playing || tvRequest.state !== session
+        || !["pause", "resume", "back", "forward", "seek"].includes(action)) return Promise.resolve(false);
+    if (action === "seek" && tvRequest.receiver && Number.isFinite(position))
+      return Promise.resolve(remoteCommand(tvRequest, "seek", position));
+    if (action === "seek") action = position < tvRequest.seconds ? "back" : "forward";
+    return controlTv(tvRequest, action);
+  },
+  async sync(source, position, paused) {
+    const request = tvRequest;
+    if (!request?.playing || request.state !== session) return false;
+    if (source?.kind === "addon") {
+      const current = roomAddonDescriptor();
+      const context = tvSeries(request);
+      if (current && context && current.providerId === source.providerId && current.type === source.type
+          && current.id === source.id && current.episodeId !== source.episodeId) {
+        const index = context.episodes.findIndex(episode => episode.id === source.episodeId);
+        if (index >= 0) return changeTvEpisode(request, index);
+        return false;
+      }
+    }
+    if (request.paused !== paused) {
+      if (!await controlTv(request, paused ? "pause" : "resume")) return false;
+    }
+    if (source?.mode === "vod" && Number.isFinite(position)
+        && Math.abs(request.seconds - position) > (request.receiver ? 2 : 8)) {
+      if (request.receiver) return remoteCommand(request, "seek", position);
+      return controlTv(request, position < request.seconds ? "back" : "forward");
+    }
+    return true;
+  },
+});
+
 function removePlaylistEntries(key, retain = new Set()) {
   for (const entry of sources.values()) {
     if (!entry.playlists?.has(key) || retain.has(entry.key)) continue;

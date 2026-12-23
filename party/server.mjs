@@ -444,6 +444,21 @@ function addMember(room, account, alias) {
 }
 
 function sharedSource(value) {
+  if (value?.kind === "addon") {
+    const type = typeof value.type === "string" && value.type.length <= 64 && value.type.trim() === value.type
+      && ![".", ".."].includes(value.type) ? value.type : "";
+    const validId = item => typeof item === "string" && item.length > 0 && item.length <= 512
+      && !/[\u0000-\u001f\u007f\p{Surrogate}]/u.test(item);
+    if (!validId(value.providerId) || !type || !validId(value.id)
+        || value.episodeId != null && !validId(value.episodeId) || !["vod", "live"].includes(value.mode)) {
+      fail(400, "A identificação do complemento compartilhado é inválida.");
+    }
+    const source = { kind: "addon", providerId: value.providerId, type, id: value.id,
+      episodeId: value.episodeId ?? null, mode: value.mode,
+      title: typeof value.title === "string" ? value.title.trim().slice(0, 130) || "Vídeo" : "Vídeo" };
+    source.key = JSON.stringify([source.kind, source.providerId, source.type, source.id, source.episodeId]);
+    return source;
+  }
   if (!value || typeof value.url !== "string" || value.url.length > 2048 || typeof value.title !== "string"
       || !["vod", "live"].includes(value.mode)) fail(400, "Escolha um vídeo HTTPS público ou um canal HLS.");
   let url;
@@ -456,7 +471,7 @@ function sharedSource(value) {
       || url.origin === origin.origin || !kind || value.mode === "live" && kind !== "m3u8") {
     fail(400, "Compartilhe um link HTTPS público, sem parâmetros de acesso, para MP4, WebM ou HLS.");
   }
-  return { url: url.href, mode: value.mode, title: value.title.trim().slice(0, 130) || host };
+  return { kind: "url", key: url.href, url: url.href, mode: value.mode, title: value.title.trim().slice(0, 130) || host };
 }
 
 function snapshot(room, member, after) {
@@ -487,7 +502,7 @@ function updatePlayback(room, data, member) {
     };
     return;
   }
-  if (!current || data.source !== current.source.url) fail(409, "O vídeo da sala mudou.");
+  if (!current || data.source !== current.source.key) fail(409, "O vídeo da sala mudou.");
   let paused = current.paused;
   let position = current.position;
   if (!current.paused) position += (now - current.updated) / 1000;
