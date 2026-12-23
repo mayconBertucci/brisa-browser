@@ -86,8 +86,18 @@ try {
         $archive.Dispose()
     }
 
-    & $Compiler './installer/brisa.iss'
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $previousBrisaVersion = $env:BRISA_VERSION
+    try {
+        $env:BRISA_VERSION = $projectVersion
+        & $Compiler './installer/brisa.iss'
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    } finally {
+        if ($null -eq $previousBrisaVersion) {
+            Remove-Item Env:BRISA_VERSION -ErrorAction SilentlyContinue
+        } else {
+            $env:BRISA_VERSION = $previousBrisaVersion
+        }
+    }
     $installer = "Brisa-$projectVersion-Windows-x64.exe"
     if ($CodeSigningThumbprint) { Sign-BrisaFile (Join-Path $output $installer) }
     $latestInstaller = 'Brisa-Windows-x64.exe'
