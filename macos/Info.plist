@@ -20,7 +20,7 @@
   </array>
   <key>CFBundleIconFile</key><string>Brisa</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSMicrophoneUsageDescription</key><string>O Brisa usa o microfone quando você autoriza um site a transmitir sua voz.</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
