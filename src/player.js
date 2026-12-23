@@ -3906,7 +3906,8 @@ async function openAddonEntry(entry, autoplay = true, resumeItem) {
     if (request.signal.aborted) return;
     if (meta) {
       const fields = addonDetails(meta, entry.addon.manifestUrl);
-      fields.identity = addonCanonicalIdentity(meta, type, id);
+      const identityMeta = [meta, ...records].find(record => record && addonCanonicalIdentity(record, type, id) !== type + ":" + id);
+      fields.identity = addonCanonicalIdentity(identityMeta ?? meta, type, id);
       for (const record of records) {
         if (!record || record === meta) continue;
         const fallback = addonDetails(record, entry.addon.manifestUrl);
@@ -4019,7 +4020,7 @@ async function openRoomAddon(source, position = 0) {
     return url;
   }
   if (list) manifestUrl = await prepareAddon(list);
-  if (!list && canonical?.[1]) {
+  if (!list && canonical) {
     const alternatives = [...playlists.values()].filter(item => activeAddon(item) && makeSource(item.url));
     for (const candidate of alternatives) {
       try {
