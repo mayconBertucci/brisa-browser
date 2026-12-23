@@ -164,6 +164,16 @@ private final class PlayerLogin: NSObject, WKScriptMessageHandler, ASWebAuthenti
 }
 
 @MainActor
+private final class PlayerFullscreen: NSObject, WKScriptMessageHandler {
+    func userContentController(_ content: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url == playerURL,
+              let web = message.webView, web.url == playerURL,
+              let window = web.window, let requested = message.body as? Bool,
+              window.isFullScreen != requested else { return }
+        window.toggleFullScreen(nil)
+    }
+}
+@MainActor
 private final class PlayerMetadataTranslation: NSObject, WKScriptMessageHandler {
     private struct Request {
         weak var web: WKWebView?
@@ -361,6 +371,7 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
             let transport = PlayerTransport()
             config.setURLSchemeHandler(InternalPages(transport: transport), forURLScheme: "brisa-local")
             config.userContentController.add(transport, name: "brisaTransport")
+            config.userContentController.add(PlayerFullscreen(), name: "brisaFullscreen")
             if #available(macOS 12.3, *) {
                 config.preferences.isElementFullscreenEnabled = true
             }
@@ -429,7 +440,10 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
         tab.web.load(URLRequest(url: url))
     }
 
-    func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) { refreshAddress() }
+    func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
+        refreshAddress()
+        updatePlayerFullscreen(window.isFullScreen)
+    }
 
     private func refreshAddress() {
         guard let tab = selected else { return }
@@ -440,6 +454,15 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
     }
 
     func windowDidBecomeKey(_ notification: Notification) { becameKey?() }
+
+    func windowDidEnterFullScreen(_ notification: Notification) { updatePlayerFullscreen(true) }
+    func windowDidExitFullScreen(_ notification: Notification) { updatePlayerFullscreen(false) }
+
+    private func updatePlayerFullscreen(_ enabled: Bool) {
+        guard let tab = selected, tab.player else { return }
+        tab.web.callAsyncJavaScript("globalThis.brisaSetPlayerFullscreen?.(enabled)", arguments: ["enabled": enabled], in: nil, in: .page, completionHandler: nil)
+    }
+
     func windowWillClose(_ notification: Notification) {
         for item in tabView.tabViewItems {
             if let tab = item.identifier as? BrowserTab, tab.player { playerMetadata.close(tab.web) }

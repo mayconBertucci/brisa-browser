@@ -4635,6 +4635,7 @@ const fullscreenButton = get("fullscreen");
 const skipBack = get("skip-back");
 const skipForward = get("skip-forward");
 const desktopFullscreen = location.origin === "https://brisa.invalid" && globalThis.chrome?.webview;
+const nativeFullscreen = globalThis.webkit?.messageHandlers?.brisaFullscreen;
 playerBox.classList.toggle("wrapper-fullscreen-only", !desktopFullscreen);
 new ResizeObserver(() => {
   picture.style.setProperty("--video-actions-height", `${playbackActions.offsetHeight}px`);
@@ -4655,7 +4656,10 @@ globalThis.brisaSetPlayerFullscreen = function (enabled) {
 };
 async function toggleFullscreen() {
   if (!session) return;
-  if (desktopFullscreen) {
+  if (nativeFullscreen) {
+    nativeFullscreen.postMessage(!fullscreenElement());
+    return;
+  } else if (desktopFullscreen) {
     desktopFullscreen.postMessage(!fullscreenElement());
     return;
   }
@@ -5696,7 +5700,8 @@ document.addEventListener("keydown", event => {
   }
   if (event.key === "Escape" && playerBox.classList.contains("native-fullscreen") && !get("party-dialog").open) {
     event.preventDefault();
-    desktopFullscreen.postMessage(false);
+    if (nativeFullscreen) nativeFullscreen.postMessage(false);
+    else desktopFullscreen?.postMessage(false);
     return;
   }
   if (!session || event.altKey || event.ctrlKey || event.metaKey || get("party-dialog").open
