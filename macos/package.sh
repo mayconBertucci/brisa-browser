@@ -29,7 +29,10 @@ sed 's/Ctrl/⌘/g' src/home.html > "$resources/home.html"
 cp src/translate.mjs src/translation-worker.mjs src/translation-models.json "$resources/translation/"
 cp src/translation-package-lock.json "$resources/translation/package-lock.json"
 cp src/translation-package.json "$resources/translation/package.json"
-npm ci --prefix "$resources/translation" --ignore-scripts --no-audit --no-fund
+(
+    cd "$resources/translation"
+    npm ci --ignore-scripts --no-audit --no-fund
+)
 
 cp macos/Info.plist "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
