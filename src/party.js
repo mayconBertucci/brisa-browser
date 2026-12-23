@@ -1182,7 +1182,8 @@
 
   function sourceKey(source) {
     return source?.kind === "addon"
-      ? JSON.stringify(["addon", source.providerId, source.type, source.id, source.episodeId ?? null])
+      ? JSON.stringify(["addon", source.contentKey || source.type + ":" + source.id,
+        Number.isInteger(source.season) && Number.isInteger(source.episode) ? [source.season, source.episode] : source.episodeId ?? null])
       : source?.key || source?.url || "";
   }
 
@@ -1193,8 +1194,8 @@
   }
 
   function sameAddonTitle(first, second) {
-    return first?.kind === "addon" && second?.kind === "addon" && first.providerId === second.providerId
-      && first.type === second.type && first.id === second.id;
+    return first?.kind === "addon" && second?.kind === "addon"
+      && (first.contentKey || first.type + ":" + first.id) === (second.contentKey || second.type + ":" + second.id);
   }
 
   shareVideo.addEventListener("click", shareCurrentVideo);
