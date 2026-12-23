@@ -10,11 +10,11 @@ BEGIN
     BEGIN
         BLOCK "041604B0"
         BEGIN
-            VALUE "FileDescription", "Brisa Browser\\0"
-            VALUE "FileVersion", "@PRODUCT_VERSION@\\0"
-            VALUE "OriginalFilename", "brisa.exe\\0"
-            VALUE "ProductName", "Brisa\\0"
-            VALUE "ProductVersion", "@PRODUCT_VERSION@\\0"
+            VALUE "FileDescription", "Brisa Browser\0"
+            VALUE "FileVersion", "@PRODUCT_VERSION@\0"
+            VALUE "OriginalFilename", "brisa.exe\0"
+            VALUE "ProductName", "Brisa\0"
+            VALUE "ProductVersion", "@PRODUCT_VERSION@\0"
         END
     END
     BLOCK "VarFileInfo"
