@@ -169,7 +169,7 @@ private final class PlayerFullscreen: NSObject, WKScriptMessageHandler {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url == playerURL,
               let web = message.webView, web.url == playerURL,
               let window = web.window, let requested = message.body as? Bool,
-              window.isFullScreen != requested else { return }
+              window.styleMask.contains(.fullScreen) != requested else { return }
         window.toggleFullScreen(nil)
     }
 }
@@ -442,7 +442,7 @@ final class BrowserWindow: NSObject, NSTabViewDelegate, NSWindowDelegate, WKNavi
 
     func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
         refreshAddress()
-        updatePlayerFullscreen(window.isFullScreen)
+        updatePlayerFullscreen(window.styleMask.contains(.fullScreen))
     }
 
     private func refreshAddress() {
