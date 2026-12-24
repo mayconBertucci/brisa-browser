@@ -2236,18 +2236,29 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
       && (entry.nativeHls || globalThis.chrome?.webview || !video.canPlayType("application/vnd.apple.mpegurl"))) {
     const { Events, ErrorTypes } = Hls;
     const live = entry.mode === "live";
+    // Live playlists and segments are frequently served through rotating CDN
+    // nodes. Retry transient network failures, but keep the budget bounded.
+    const liveRetry = {
+      maxNumRetry: 3,
+      retryDelayMs: 1_000,
+      maxRetryDelayMs: 5_000,
+      backoff: "exponential",
+    };
     const noRetries = { timeoutRetry: null, errorRetry: null };
+    const retryPolicy = live
+      ? { timeoutRetry: liveRetry, errorRetry: liveRetry }
+      : noRetries;
     const hls = new Hls({
       lowLatencyMode: false,
       maxBufferLength: live ? 45 : 30,
       liveSyncDurationCount: 4,
       backBufferLength: 25,
       manifestLoadPolicy: { default: {
-        maxTimeToFirstByteMs: 12_000, maxLoadTimeMs: 15_000, ...noRetries,
+        maxTimeToFirstByteMs: 12_000, maxLoadTimeMs: 15_000, ...retryPolicy,
       } },
       ...(live ? {
-        playlistLoadPolicy: { default: { maxTimeToFirstByteMs: 10_000, maxLoadTimeMs: 14_000, ...noRetries } },
-        fragLoadPolicy: { default: { maxTimeToFirstByteMs: 10_000, maxLoadTimeMs: 18_000, ...noRetries } },
+        playlistLoadPolicy: { default: { maxTimeToFirstByteMs: 10_000, maxLoadTimeMs: 14_000, ...retryPolicy } },
+        fragLoadPolicy: { default: { maxTimeToFirstByteMs: 10_000, maxLoadTimeMs: 18_000, ...retryPolicy } },
       } : {}),
       ...(entry.nativeHls ? { loader: nativeHlsLoader(entry.url) } : {}),
       xhrSetup(_xhr, url) {
@@ -2297,7 +2308,12 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
         [504, "A playlist ou um segmento demorou demais para responder."],
         [520, "A conexão HTTP caiu antes de a origem entregar o recurso HLS."],
       ]).get(code);
-      const stage = manifestError ? "a playlist HLS" : "parte da transmissão HLS";
+      const detail = String(error.details || "");
+      const stage = manifestError || detail.includes("LEVEL_") ? "a playlist HLS"
+        : detail.includes("FRAG_") ? "um segmento de vídeo"
+          : detail.includes("KEY_") ? "a chave de criptografia HLS"
+            : detail.includes("AUDIO_TRACK") ? "a faixa de áudio"
+              : detail.includes("SUBTITLE") ? "a faixa de legendas" : "parte da transmissão HLS";
       const timedOut = [ErrorDetails.MANIFEST_LOAD_TIMEOUT, ErrorDetails.LEVEL_LOAD_TIMEOUT,
         ErrorDetails.FRAG_LOAD_TIMEOUT].includes(error.details);
       const invalidPlaylist = [ErrorDetails.MANIFEST_PARSING_ERROR, ErrorDetails.LEVEL_PARSING_ERROR,
@@ -2305,10 +2321,10 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
       const message = !code
         ? entry.officialPage
           ? "A Pluto TV restringe este sinal na reprodução incorporada. Abra o canal no site oficial."
-          : timedOut ? `A origem demorou demais para enviar ${stage}.`
+          : timedOut ? `A origem demorou demais para enviar ${stage} (timeout).`
             : invalidPlaylist ? "A origem não enviou uma playlist HLS válida."
               : entry.nativeHls ? `Não foi possível obter ${stage} pelo endereço HTTP da fonte.`
-                : `Não foi possível acessar ${stage}. Confira o link e se a origem permite reprodução no navegador (CORS).`
+                : `O navegador não conseguiu acessar ${stage}. A origem pode ter bloqueado a requisição, falhado na rede ou recusado o acesso entre domínios.`
         : `Não foi possível reproduzir ${stage} (HTTP ${code}).`;
       if (!code && manifestError && !entry.nativeHls && !entry.upgraded
           && globalThis.chrome?.webview && entry.url.startsWith("https:")
