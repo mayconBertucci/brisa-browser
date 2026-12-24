@@ -4884,10 +4884,11 @@ const tvDevices = get("tv-devices");
 const tvOptions = get("tv-options");
 const tvMirror = get("tv-mirror");
 function configureTv(request) {
-  const vod = session.entry.mode === "vod" && get("shared-controls").hidden;
+  const partyActive = !get("shared-controls").hidden;
+  const vod = session.entry.mode === "vod";
   tvOptions.hidden = !vod;
-  tvMirror.checked = false;
-  request.mirror = false;
+  tvMirror.checked = partyActive && vod;
+  request.mirror = tvMirror.checked;
 }
 // The renderer or room clock is authoritative. Never send corrective seeks upstream.
 function resetPlaybackSync(owner) {
@@ -4981,7 +4982,7 @@ function setMirror(request, enabled) {
 }
 function finishRemote(request,message,failed = false) {
   if (request !== tvRequest) return;
-  if (request.playing) video.pause();
+  if (request.playing && !request.mirror) video.pause();
   cancelTvSearch();
   tvDevices.replaceChildren();
   tvMessage.textContent = message;
@@ -5064,7 +5065,7 @@ async function runReceiver(request,initial) {
       request.playing=true;
       request.lastReport=performance.now();
       cancelNextEpisode(session);
-      video.pause();
+      if (!request.mirror) video.pause();
       tvDevices.replaceChildren();
       tvDialog.close();
       refreshPlaybackButtons();
@@ -5585,12 +5586,10 @@ function showTvControls(request) {
   const add=(label,fn)=>{const button=makeButton(label);button.addEventListener("click",fn);tvDevices.append(button);return button;};
   request.toggle=add(request.paused?"Retomar":"Pausar",()=>controlTv(request,request.paused?"resume":"pause"));
   if (session.entry.mode==="vod") {
-    if(get("shared-controls").hidden) {
-      add(request.mirror && !request.playBlocked ? "Somente TV" : "Assistir no PC e na TV",()=>{
-        setMirror(request,!request.mirror || request.playBlocked);
-        showTvControls(request);
-      });
-    }
+    add(request.mirror && !request.playBlocked ? "Somente TV" : "Assistir no PC e na TV",()=>{
+      setMirror(request,!request.mirror || request.playBlocked);
+      showTvControls(request);
+    });
     add("Voltar 10 s",()=>controlTv(request,"back"));
     add("Avançar 10 s",()=>controlTv(request,"forward"));
     const context=tvSeries(request);
@@ -5628,7 +5627,7 @@ async function pollTv(request, sending = false) {
         request.playing = true;
         request.track=request.lastTrack=0;
         request.tracks=new Map([[0,session.entry]]);
-        video.pause();
+        if (!request.mirror) video.pause();
         void monitorTv(request).catch(()=>cancelFailedMonitor(request));
         tvDialog.close();
         refreshCastButton();
