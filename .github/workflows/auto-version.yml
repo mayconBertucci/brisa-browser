@@ -1,0 +1,72 @@
+name: Versionamento automático
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: brisa-release-versioning
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Detectar alteração e preparar release
+    if: github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'chore(release): bump version')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - name: Detectar tipo de versão e incrementar Cargo
+        id: bump
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --force --tags origin
+          latest="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-version:refname | head -n1)"
+          if [[ -z "$latest" ]]; then
+            echo "::error::Nenhuma tag semver anterior encontrada."
+            exit 1
+          fi
+          range="$latest..HEAD"
+          subjects="$(git log "$range" --format=%s)"
+          bodies="$(git log "$range" --format=%B)"
+          if [[ -z "$subjects" ]]; then
+            echo "Nenhum commit novo desde $latest."
+            exit 0
+          fi
+          bump=""
+          if grep -Eq '^[a-zA-Z]+([^)]*)!:' <<< "$subjects" || grep -q 'BREAKING CHANGE:' <<< "$bodies"; then
+            bump=major
+          elif grep -Eq '^feat(([^)]*))?:' <<< "$subjects"; then
+            bump=minor
+          elif grep -Eq '^(fix|perf|refactor)(([^)]*))?:' <<< "$subjects"; then
+            bump=patch
+          else
+            echo "Nenhuma alteração de produto com Conventional Commits; release não necessária."
+            exit 0
+          fi
+          python3 scripts/bump_version.py "$bump"
+          version="$(python3 scripts/verify_release.py version)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "bump=$bump" >> "$GITHUB_OUTPUT"
+      - name: Commit da versão e disparo do CI/CD
+        if: steps.bump.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+          BUMP: ${{ steps.bump.outputs.bump }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock
+          git commit -m "chore(release): bump version to v$VERSION [skip ci]"
+          git push origin HEAD:main
+          gh workflow run publish-release.yml --ref main
