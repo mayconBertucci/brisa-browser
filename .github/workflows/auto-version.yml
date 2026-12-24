@@ -1,9 +1,9 @@
 name: Versionamento automático
 
 on:
-  push:
+  pull_request:
     branches: [main]
-  workflow_dispatch:
+    types: [closed]
 
 permissions:
   contents: write
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   version:
     name: Detectar alteração e preparar release
-    if: github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'chore(release): bump version')
+    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
