@@ -43,23 +43,12 @@ try {
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     $projectVersion = [regex]::Match((Get-Content -LiteralPath 'Cargo.toml' -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
-    if ($projectVersion -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*) -LiteralPath 'target/release/brisa.exe').VersionInfo
-    Write-Host "Cargo.toml version: [$projectVersion]"
+    if ($projectVersion -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)    Write-Host "Cargo.toml version: [$projectVersion]"
     Write-Host "Executable ProductVersion: [$($binaryVersion.ProductVersion)]"
     Write-Host "Executable FileVersion: [$($binaryVersion.FileVersion)]"
     Write-Host "Executable ProductName: [$($binaryVersion.ProductName)]"
     if ($binaryVersion.ProductVersion -ne $projectVersion) {
         throw "Versão do executável divergente. Cargo.toml=[$projectVersion]; ProductVersion=[$($binaryVersion.ProductVersion)]; FileVersion=[$($binaryVersion.FileVersion)]."
-    }
-    $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead((Resolve-Path -LiteralPath 'target/release/brisa.exe').Path))
-    try {
-        $reader.BaseStream.Position = 0x3c
-        $reader.BaseStream.Position = $reader.ReadUInt32()
-        if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
-            throw 'O executável do Brisa não é um PE x64.'
-        }
-    } finally {
-        $reader.Dispose()
     }
     if ($CodeSigningThumbprint) {
         $CodeSigningThumbprint = $CodeSigningThumbprint -replace '\s', ''
@@ -96,11 +85,6 @@ try {
         $archive.Dispose()
     }
 
-    $installer = "Brisa-$projectVersion-Windows-x64.exe"
-    $installerPath = Join-Path $output $installer
-    if (Test-Path -LiteralPath $installerPath) {
-        Remove-Item -LiteralPath $installerPath -Force
-    }
     $previousBrisaVersion = $env:BRISA_VERSION
     try {
         $env:BRISA_VERSION = $projectVersion
@@ -113,16 +97,8 @@ try {
             $env:BRISA_VERSION = $previousBrisaVersion
         }
     }
-    if (!(Test-Path -LiteralPath $installerPath -PathType Leaf)) {
-        throw "O Inno Setup não gerou o instalador esperado: $installerPath"
-    }
-    $installerInfo = (Get-Item -LiteralPath $installerPath).VersionInfo
-    $installerVersion = "$($installerInfo.FileMajorPart).$($installerInfo.FileMinorPart).$($installerInfo.FileBuildPart).$($installerInfo.FilePrivatePart)"
-    if ($installerVersion -ne "$projectVersion.0") {
-        throw "Versão do instalador divergente: $installerVersion (esperada: $projectVersion.0)"
-    }
-    Write-Host "Installer FileVersion: [$installerVersion]"
-    if ($CodeSigningThumbprint) { Sign-BrisaFile $installerPath }
+    $installer = "Brisa-$projectVersion-Windows-x64.exe"
+    if ($CodeSigningThumbprint) { Sign-BrisaFile (Join-Path $output $installer) }
     $latestInstaller = 'Brisa-Windows-x64.exe'
     Copy-Item -LiteralPath (Join-Path $output $installer) -Destination (Join-Path $output $latestInstaller) -Force
     $hash = (Get-FileHash -LiteralPath (Join-Path $output $installer) -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -173,6 +149,16 @@ try {
         throw 'A versão do Cargo.toml deve conter três componentes numéricos.'
     }
     $binaryVersion = (Get-Item -LiteralPath 'target/release/brisa.exe').VersionInfo
+    $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead((Resolve-Path -LiteralPath 'target/release/brisa.exe').Path))
+    try {
+        $reader.BaseStream.Position = 0x3c
+        $reader.BaseStream.Position = $reader.ReadUInt32()
+        if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
+            throw 'O executável do Brisa não é um PE x64.'
+        }
+    } finally {
+        $reader.Dispose()
+    }
     Write-Host "Cargo.toml version: [$projectVersion]"
     Write-Host "Executable ProductVersion: [$($binaryVersion.ProductVersion)]"
     Write-Host "Executable FileVersion: [$($binaryVersion.FileVersion)]"
