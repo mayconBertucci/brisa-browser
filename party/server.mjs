@@ -444,7 +444,12 @@ function addMember(room, account, alias) {
 }
 
 function sharedSource(value) {
-  if (value?.kind === "addon") {
+  // Older/newer clients may send the add-on identity fields without the discriminator.
+  // Recognize that metadata contract before considering the public-URL contract.
+  const addonDescriptor = value?.kind === "addon"
+    || value?.kind == null && typeof value?.type === "string" && typeof value?.id === "string"
+      && (typeof value?.contentKey === "string" || typeof value?.providerId === "string");
+  if (addonDescriptor) {
     const type = typeof value.type === "string" && value.type.length <= 64 && value.type.trim() === value.type
       && ![".", ".."].includes(value.type) ? value.type : "";
     const validId = item => typeof item === "string" && item.length > 0 && item.length <= 512
