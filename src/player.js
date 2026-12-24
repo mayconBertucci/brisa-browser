@@ -3965,13 +3965,16 @@ function roomAddonDescriptor() {
   const entry = session?.entry;
   const item = entry?.mediaInfo;
   const addon = item?.addon;
+  // A selected add-on stream is shareable by identity even when its provider list is
+  // no longer present/active in the local playlist registry. Never fall back to its
+  // temporary stream URL just because the provider metadata is unavailable.
   const list = addon?.manifestUrl && playlists.get("all " + addon.manifestUrl.href);
-  if (!entry || !addon || !activeAddon(list) || !addonId(addon.id) || !addonType(addon.type)) return null;
+  if (!entry || !addon || !addonId(addon.id) || !addonType(addon.type)) return null;
   const episode = item.episodeContext?.episode;
   const season = episodeNumber(episode?.season);
   const number = episodeNumber(episode?.number);
   return {
-    kind: "addon", providerId: addonId(list.providerId) ? list.providerId : null,
+    kind: "addon", providerId: addonId(list?.providerId) ? list.providerId : null,
     type: addon.type, id: addon.id, contentKey: item.identity || addon.type + ":" + addon.id,
     episodeId: addonId(episode?.id) ? episode.id : null,
     season, episode: number, mode: entry.mode, title: entry.title,
