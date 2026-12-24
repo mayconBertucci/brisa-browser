@@ -2228,6 +2228,10 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     void startTransport(state, autoplay);
     return;
   }
+  if (entry.hls && entry.proxyHeaders && !globalThis.Hls?.isSupported()) {
+    fail(state, "Esta fonte HLS exige cabeçalhos de autenticação que o leitor nativo deste aparelho não permite enviar.", false);
+    return;
+  }
   if (entry.nativeHls && !globalThis.Hls?.isSupported()) {
     fail(state, "O leitor HLS deste aparelho não conseguiu abrir a fonte HTTP.", false);
     return;
@@ -2261,8 +2265,13 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
         fragLoadPolicy: { default: { maxTimeToFirstByteMs: 10_000, maxLoadTimeMs: 18_000, ...retryPolicy } },
       } : {}),
       ...(entry.nativeHls ? { loader: nativeHlsLoader(entry.url) } : {}),
-      xhrSetup(_xhr, url) {
-        if (!makeSource(url, entry.url)) throw new Error("Endereço de mídia não permitido.");
+      xhrSetup(xhr, url) {
+        const resource = makeSource(url, entry.url);
+        if (!resource) throw new Error("Endereço de mídia não permitido.");
+        const root = new URL(entry.url);
+        if (entry.proxyHeaders && resource.origin === root.origin) {
+          for (const [name, value] of Object.entries(entry.proxyHeaders)) xhr.setRequestHeader(name, value);
+        }
       },
     });
     state.hls = hls;
@@ -2978,6 +2987,20 @@ async function loadAddonCatalog(manifestUrl, signal, saved, index, offset, query
       next: category.paged && titles.length && offset + titles.length < SOURCE_LIMIT ? offset + titles.length : null } } };
 }
 
+function addonRequestHeaders(stream) {
+  const request = stream?.behaviorHints?.proxyHeaders?.request;
+  if (!request || typeof request !== "object" || Array.isArray(request)) return null;
+  const headers = {};
+  const forbidden = /^(?:accept-encoding|access-control-request-headers|access-control-request-method|connection|content-length|cookie|cookie2|host|origin|referer|te|trailer|transfer-encoding|upgrade|user-agent)$/iu;
+  for (const [name, value] of Object.entries(request).slice(0, 32)) {
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/u.test(name) || forbidden.test(name)
+        || /^(?:proxy-|sec-)/iu.test(name) || typeof value !== "string" || value.length > 4096
+        || /[\r\n\u0000]/u.test(value)) continue;
+    headers[name] = value;
+  }
+  return Object.keys(headers).length ? headers : null;
+}
+
 function addonSources(streams, entry) {
   if (!Array.isArray(streams)) return [];
   const seen = new Set();
@@ -2986,7 +3009,12 @@ function addonSources(streams, entry) {
     const direct = makeSource(stream?.url, base, true);
     const external = makeSource(stream?.externalUrl, base);
     const url = direct ?? external;
-    if (!url || stream?.behaviorHints?.proxyHeaders?.request || stream?.behaviorHints?.proxyHeaders?.response) return [];
+    if (!url) return [];
+    const proxyHeaders = addonRequestHeaders(stream);
+    if (stream?.behaviorHints?.proxyHeaders?.request && !proxyHeaders) {
+      addonDiagnostic("cabeçalhos de autenticação inválidos", { resource: "stream" });
+      return [];
+    }
     const key = (direct ? "media " : "page ") + url.href;
     if (seen.has(key)) return [];
     seen.add(key);
@@ -2995,6 +3023,7 @@ function addonSources(streams, entry) {
     const mime = addonText(stream.mimeType || stream.contentType, 100).split(";")[0].trim().toLowerCase();
     const hls = hlsPath.test(url.pathname) || /^(?:application|audio)\/(?:vnd\.apple\.|x-)?mpegurl$/u.test(mime);
     const media = { ...remoteEntry(url, entry.mode, entry.title, hls), note: entry.note, art: entry.art, mediaInfo: entry,
+      ...(proxyHeaders && { proxyHeaders }),
       providerList: base instanceof URL ? playlists.get("all " + base.href) : null };
     if (!hls && mime === "application/dash+xml") media.dash = true;
     if (globalThis.chrome?.webview && entry.mode === "vod" && media.upgraded && !media.hls && !media.dash
