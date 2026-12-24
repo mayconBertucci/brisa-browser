@@ -37,11 +37,13 @@ flowchart TD
 
 ## Como publicar
 
-1. Na raiz do repositório, execute `python scripts/bump_version.py patch` para correção, `minor` para funcionalidade compatível ou `major` para mudança incompatível. O script atualiza Cargo.toml e a entrada raiz do Cargo.lock em conjunto, valida a consistência e não altera versões de dependências. Revise e commit os dois arquivos; não edite versões dos instaladores à mão.
-2. Abra uma PR com as alterações e o incremento de versão. O CI valida também os testes do script de versionamento; após o merge em main, os builds Windows/macOS e a publicação são automáticos.
-3. Observe **CI/CD Brisa** nas Actions. Os dois builds devem concluir com sucesso.
-4. Em main, se a versão ainda não existir, o pipeline cria um rascunho, envia e confere os sete arquivos (dois instaladores versionados, dois aliases e três manifestos SHA-256), e só então torna a release pública. Uma versão já publicada permanece intacta.
-5. Se a versão não foi incrementada, o pipeline preserva a release existente e não publica outra. Isso evita uma release por cada commit comum. Se um job falhar, corrija a causa e reexecute o pipeline. Um rascunho interrompido precisa ser revisado antes de tentar publicar a mesma versão novamente. Não apague tags ou releases publicadas automaticamente.
+1. Abra uma PR normalmente usando Conventional Commits no título/commits: `fix:` ou `perf:` gera patch; `feat:` gera minor; `!` ou `BREAKING CHANGE:` gera major.
+2. Após o merge em `main`, **Versionamento automático** analisa os commits desde a última tag semver publicada. Commits de documentação, CI e manutenção sem impacto de produto não geram uma release.
+3. Quando há mudança de produto, o workflow atualiza `Cargo.toml` e a entrada raiz de `Cargo.lock` com `scripts/bump_version.py`, cria um commit `chore(release)` e dispara o workflow **CI/CD Brisa** explicitamente. O commit de versão não inicia outro ciclo de versionamento.
+4. **CI/CD Brisa** compila e testa Windows/macOS no mesmo run. Só publica depois de validar nomes, versões, aliases e SHA-256 dos artefatos.
+5. Releases e tags existentes permanecem imutáveis. Em caso de falha, corrija a causa e reexecute o workflow de publicação; não substitua assets de uma versão publicada.
+
+O incremento manual continua disponível para casos excepcionais: `python scripts/bump_version.py patch|minor|major`. Não execute junto com o versionamento automático para o mesmo conjunto de commits.
 
 ## Rollback e limites
 
