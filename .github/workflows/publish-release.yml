@@ -1,76 +1,120 @@
-name: CI/CD Brisa
+name: CI/CD Brisa — Release
 
 on:
   push:
-    branches: [main]
-  pull_request:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Never interrupt an active publication. A newer pending run replaces an older one.
 concurrency:
-  group: brisa-ci-CD-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: brisa-release-main
+  cancel-in-progress: false
 
 jobs:
-  validate:
-    name: Validar versão e pipeline
+  prepare:
+    name: Detectar mudança e preparar versão
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    permissions:
+      contents: write
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ steps.release.outputs.version }}
+      build_ref: ${{ steps.release.outputs.build_ref }}
+      should_release: ${{ steps.release.outputs.should_release }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          persist-credentials: false
-      - name: Validar sintaxe dos scripts PowerShell
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          foreach ($script in @('build.ps1', 'package.ps1')) {
-            $tokens = $null
-            $parseErrors = $null
-            $null = [System.Management.Automation.Language.Parser]::ParseFile(
-              (Resolve-Path -LiteralPath $script).Path,
-              [ref]$tokens,
-              [ref]$parseErrors
-            )
-            if ($parseErrors.Count -gt 0) {
-              $details = ($parseErrors | ForEach-Object { "$($_.Extent.StartLineNumber): $($_.Message)" }) -join [Environment]::NewLine
-              throw "Sintaxe inválida em $($script): $details"
-            }
-            Write-Host "Sintaxe válida: $script"
-          }
-      - name: Validar Cargo.toml e Cargo.lock
-        id: version
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Validar versão e testes das ferramentas
         run: |
           set -euo pipefail
-          version="$(python3 scripts/verify_release.py version)"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Testar as verificações de release
-        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+          python3 scripts/verify_release.py version
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Determinar versão e preparar commit
+        id: release
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --force --tags origin
+          current="$(python3 scripts/verify_release.py version)"
+          build_ref="$EVENT_SHA"
+          should_release=false
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            should_release=true
+          else
+            latest="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-version:refname | head -n1)"
+            if [[ -z "$latest" ]]; then
+              echo "::error::Nenhuma tag semver anterior encontrada."
+              exit 1
+            fi
+            latest_version="${latest#v}"
+
+            if [[ "$current" != "$latest_version" ]]; then
+              if python3 - "$latest_version" "$current" <<'PY'
+          import sys
+          previous = tuple(map(int, sys.argv[1].split(".")))
+          current = tuple(map(int, sys.argv[2].split(".")))
+          raise SystemExit(0 if current > previous else 1)
+          PY
+              then
+                echo "Versão $current já preparada; retomando uma release pendente."
+                should_release=true
+              else
+                echo "::error::Cargo.toml ($current) não corresponde à última tag ($latest)."
+                exit 1
+              fi
+            else
+              bump="$(python3 scripts/release_versioning.py --since "$latest" --until "$EVENT_SHA")"
+              if [[ "$bump" == "none" ]]; then
+                echo "Nenhuma alteração de produto desde $latest; não há release."
+              else
+                python3 scripts/bump_version.py "$bump"
+                current="$(python3 scripts/verify_release.py version)"
+                git config user.name "github-actions[bot]"
+                git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                git add Cargo.toml Cargo.lock
+                git commit -m "chore(release): bump version to v$current [skip ci]"
+                git push origin HEAD:main
+                build_ref="$(git rev-parse HEAD)"
+                should_release=true
+              fi
+            fi
+          fi
+
+          echo "version=$current" >> "$GITHUB_OUTPUT"
+          echo "build_ref=$build_ref" >> "$GITHUB_OUTPUT"
+          echo "should_release=$should_release" >> "$GITHUB_OUTPUT"
+          echo "Release=$should_release; version=$current; build_ref=$build_ref"
 
   windows:
-    name: Windows x64
-    needs: validate
+    name: Windows x64 / instalador
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
     uses: ./.github/workflows/windows-installer.yml
     with:
-      version: ${{ needs.validate.outputs.version }}
+      version: ${{ needs.prepare.outputs.version }}
+      ref: ${{ needs.prepare.outputs.build_ref }}
 
   macos:
-    name: macOS universal
-    needs: validate
+    name: macOS universal / pacote
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
     uses: ./.github/workflows/macos-installer.yml
     with:
-      version: ${{ needs.validate.outputs.version }}
+      version: ${{ needs.prepare.outputs.version }}
+      ref: ${{ needs.prepare.outputs.build_ref }}
 
   release:
     name: Validar e publicar release
-    needs: [validate, windows, macos]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [prepare, windows, macos]
+    if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -78,47 +122,45 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      VERSION: ${{ needs.validate.outputs.version }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_REF: ${{ needs.prepare.outputs.build_ref }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ needs.prepare.outputs.build_ref }}
           persist-credentials: false
-
-      - name: Baixar Windows do mesmo run
+      - name: Baixar Windows deste run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: brisa-release-windows
           path: release/windows
-
-      - name: Baixar macOS do mesmo run
+      - name: Baixar macOS deste run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: brisa-release-macos
           path: release/macos
-
       - name: Validar nomes, versões, aliases e SHA-256
         run: python3 scripts/verify_release.py prepare --version "$VERSION" --windows release/windows --macos release/macos --output release/assets
-
       - name: Publicar somente uma release completa e nova
         shell: bash
         run: |
           set -euo pipefail
           tag="v$VERSION"
           head="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
-          if [[ "$head" != "$GITHUB_SHA" ]]; then
-            echo "::notice::Main avançou durante o build; o próximo run publicará a versão."
+          if [[ "$head" != "$BUILD_REF" ]]; then
+            echo "::notice::main avançou durante o build; esta release não será publicada."
             exit 0
           fi
-          # Never replace assets of an already published version.
+
           gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > releases.json
           decision="$(python3 - "$tag" <<'PY'
           import json, re, sys
           tag = sys.argv[1]
           version = tuple(map(int, tag[1:].split(".")))
-          releases = [r for page in json.load(open("releases.json")) for r in page]
-          for r in releases:
-              if r["tag_name"] == tag:
-                  print("draft" if r["draft"] else "published")
+          releases = [r for page in json.load(open("releases.json", encoding="utf-8")) for r in page]
+          for release in releases:
+              if release["tag_name"] == tag:
+                  print("draft" if release["draft"] else "published")
                   break
           else:
               newer = any(
@@ -130,6 +172,7 @@ jobs:
               print("older" if newer else "new")
           PY
           )"
+
           case "$decision" in
             published) echo "::notice::$tag já está publicada; os assets permanecem imutáveis."; exit 0 ;;
             older) echo "::error::Versão inferior a uma release publicada."; exit 1 ;;
@@ -137,21 +180,22 @@ jobs:
             new) ;;
             *) exit 1 ;;
           esac
-          # Do not silently attach a release to a pre-existing, possibly different tag.
+
           existing="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")"
           if [[ -n "$existing" ]]; then
             echo "::error::A tag $tag já existe sem release; verifique seu commit."
             exit 1
           fi
-          gh release create "$tag" release/assets/* --draft --target "$GITHUB_SHA" --title "Brisa $tag" --generate-notes
+
+          gh release create "$tag" release/assets/* --draft --target "$BUILD_REF" --title "Brisa $tag" --generate-notes
           gh release view "$tag" --json isDraft,targetCommitish,assets > draft.json
           python3 - <<'PY'
           import json, os
           from pathlib import Path
-          draft = json.load(open("draft.json"))
+          draft = json.load(open("draft.json", encoding="utf-8"))
           expected = {p.name: p.stat().st_size for p in Path("release/assets").iterdir()}
-          actual = {a["name"]: a["size"] for a in draft["assets"]}
-          if not draft["isDraft"] or draft["targetCommitish"] != os.environ["GITHUB_SHA"] or actual != expected:
+          actual = {asset["name"]: asset["size"] for asset in draft["assets"]}
+          if not draft["isDraft"] or draft["targetCommitish"] != os.environ["BUILD_REF"] or actual != expected:
               raise SystemExit("Rascunho incompleto ou divergente; não será publicado.")
           PY
           gh release edit "$tag" --draft=false --latest
