@@ -383,6 +383,16 @@ impl ICoreWebView2 {
             )
         }
     }
+    pub(crate) unsafe fn BrowserProcessId(&self) -> windows_core::Result<u32> {
+        unsafe {
+            let mut result__ = 0;
+            (windows_core::Interface::vtable(self).BrowserProcessId)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub(crate) unsafe fn GoBack(&self) -> windows_core::HRESULT {
         unsafe {
             (windows_core::Interface::vtable(self).GoBack)(windows_core::Interface::as_raw(self))
@@ -716,7 +726,7 @@ pub struct ICoreWebView2_Vtbl {
         windows_core::PCWSTR,
         *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
-    BrowserProcessId: usize,
+    pub BrowserProcessId: unsafe extern "system" fn(*mut core::ffi::c_void, *mut u32) -> windows_core::HRESULT,
     pub CanGoBack: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut windows_core::BOOL,

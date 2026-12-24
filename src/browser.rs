@@ -1628,7 +1628,6 @@ impl Browser {
             let tab = self.current()?;
             self.inspector = Some(crate::inspector::Panel::open(
                 self.runtime.hwnd,
-                tab.host.hwnd(),
                 self.toolbar.palette(),
                 id,
                 &tab.web,

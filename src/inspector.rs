@@ -163,17 +163,17 @@ pub struct Panel {
 impl Panel {
     pub fn open(
         owner: HWND,
-        view_host: HWND,
         palette: Palette,
         tab: usize,
         web: &WebView,
         dock: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let host = ViewHost::new(owner, palette.surface)?;
-        let search = browser_pid(view_host).map(|pid| Search {
+        let pid = web.browser_process_id()?;
+        let search = Some(Search {
             pid,
             before: devtools_windows(pid),
-            until: Instant::now() + Duration::from_secs(4),
+            until: Instant::now() + Duration::from_secs(8),
         });
         web.open_dev_tools_window()?;
         Ok(Self {
@@ -292,12 +292,21 @@ impl Panel {
         let Some(search) = &self.search else {
             return false;
         };
-        let windows: Vec<_> = devtools_windows(search.pid)
-            .into_iter()
+        let windows = devtools_windows(search.pid);
+        let newly_opened: Vec<_> = windows
+            .iter()
+            .copied()
             .filter(|hwnd| !search.before.contains(hwnd))
             .collect();
-        if let [hwnd] = windows.as_slice() {
-            self.target = Some(DevToolsWindow::new(*hwnd, search.pid));
+        let foreground = unsafe { GetForegroundWindow() };
+        let candidate = match newly_opened.as_slice() {
+            [hwnd] => Some(*hwnd),
+            _ if windows.contains(&foreground) => Some(foreground),
+            _ if windows.len() == 1 => Some(windows[0]),
+            _ => None,
+        };
+        if let Some(hwnd) = candidate {
+            self.target = Some(DevToolsWindow::new(hwnd, search.pid));
             self.search = None;
             let presented = if self.dock {
                 self.attach()
@@ -543,37 +552,6 @@ fn resize_content(hwnd: HWND, width: i32, height: i32) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
-}
-
-struct BrowserProcess {
-    host_pid: u32,
-    browser_pid: u32,
-}
-
-fn browser_pid(host: HWND) -> Option<u32> {
-    let mut process = BrowserProcess {
-        host_pid: process_for(host),
-        browser_pid: 0,
-    };
-    // SAFETY: The output is an exclusive stack slot for this synchronous enumeration.
-    unsafe { EnumChildWindows(host, Some(find_browser), (&raw mut process) as LPARAM) };
-    (process.browser_pid != 0).then_some(process.browser_pid)
-}
-
-unsafe extern "system" fn find_browser(hwnd: HWND, slot: LPARAM) -> i32 {
-    if !chromium_window(hwnd) {
-        return 1;
-    }
-    // SAFETY: browser_pid passes its stack output and Windows provides the HWND.
-    let process = unsafe { &mut *(slot as *mut BrowserProcess) };
-    let pid = process_for(hwnd);
-    // WebView2 can create a Chromium wrapper in the Brisa process. The
-    // browser-owned widget is further down in that same controller's tree.
-    if pid == 0 || pid == process.host_pid {
-        return 1;
-    }
-    process.browser_pid = pid;
-    0
 }
 
 fn devtools_windows(pid: u32) -> Vec<HWND> {

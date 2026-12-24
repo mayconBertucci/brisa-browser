@@ -153,6 +153,11 @@ impl WebView {
         unsafe { self.0.Reload() }.ok()
     }
 
+    /// Returns the browser process ID that hosts this WebView.
+    pub fn browser_process_id(&self) -> Result<u32> {
+        unsafe { self.0.BrowserProcessId() }
+    }
+
     /// Opens the DevTools window for the page, the same view shown by the
     /// browser's "Inspect" command.
     pub fn open_dev_tools_window(&self) -> Result<()> {
