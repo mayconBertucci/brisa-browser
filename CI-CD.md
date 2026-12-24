@@ -37,11 +37,11 @@ flowchart TD
 
 ## Como publicar
 
-1. Atualize Cargo.toml e regenere Cargo.lock (não edite versões dos instaladores à mão).
-2. Abra uma PR ou faça push conforme o fluxo adotado pelo projeto.
+1. Na raiz do repositório, execute `python scripts/bump_version.py patch` para correção, `minor` para funcionalidade compatível ou `major` para mudança incompatível. O script atualiza Cargo.toml e a entrada raiz do Cargo.lock em conjunto, valida a consistência e não altera versões de dependências. Revise e commit os dois arquivos; não edite versões dos instaladores à mão.
+2. Abra uma PR com as alterações e o incremento de versão. O CI valida também os testes do script de versionamento; após o merge em main, os builds Windows/macOS e a publicação são automáticos.
 3. Observe **CI/CD Brisa** nas Actions. Os dois builds devem concluir com sucesso.
-4. Em main, o pipeline cria um rascunho, envia e confere os sete arquivos (dois instaladores versionados, dois aliases e três manifestos SHA-256), e só então torna a release pública. Uma versão já publicada permanece intacta.
-5. Se um job falhar, corrija a causa e reexecute o pipeline. Um rascunho interrompido precisa ser revisado antes de tentar publicar a mesma versão novamente. Não apague tags ou releases publicadas automaticamente.
+4. Em main, se a versão ainda não existir, o pipeline cria um rascunho, envia e confere os sete arquivos (dois instaladores versionados, dois aliases e três manifestos SHA-256), e só então torna a release pública. Uma versão já publicada permanece intacta.
+5. Se a versão não foi incrementada, o pipeline preserva a release existente e não publica outra. Isso evita uma release por cada commit comum. Se um job falhar, corrija a causa e reexecute o pipeline. Um rascunho interrompido precisa ser revisado antes de tentar publicar a mesma versão novamente. Não apague tags ou releases publicadas automaticamente.
 
 ## Rollback e limites
 
