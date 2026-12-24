@@ -51,7 +51,7 @@ jobs:
           version="$(python3 scripts/verify_release.py version)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Testar as verificações de release
-        run: python3 -m unittest discover -s scripts -p 'test_verify_release.py'
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
 
   windows:
     name: Windows x64
