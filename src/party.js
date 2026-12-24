@@ -1164,8 +1164,15 @@
   function currentShare() {
     const entry = session?.entry;
     const addon = globalThis.brisaRoomMedia?.describe?.();
+    // Add-on playback is identified by catalog metadata, never by its temporary stream URL.
+    // If its descriptor is unavailable, fail locally instead of sending a URL-shaped payload.
+    if (entry?.mediaInfo) {
+      if (!addon) return null;
+      const state = globalThis.brisaRoomMedia?.state?.() ?? { position: video.currentTime, paused: video.paused };
+      return { source: addon, position: state.position, paused: state.paused };
+    }
     if (addon) {
-      const state = globalThis.brisaRoomMedia.state();
+      const state = globalThis.brisaRoomMedia?.state?.() ?? { position: video.currentTime, paused: video.paused };
       return { source: addon, position: state.position, paused: state.paused };
     }
     const url = entry && makeSource(entry.url);
