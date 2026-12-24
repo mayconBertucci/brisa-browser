@@ -8,6 +8,8 @@ VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 
 def bump_version(root: Path, part: str) -> tuple[str, str]:
+    if part not in {"patch", "minor", "major"}:
+        raise ValueError(f"Unsupported version component: {part}")
     cargo_path = root / "Cargo.toml"
     lock_path = root / "Cargo.lock"
     cargo_text = cargo_path.read_text(encoding="utf-8")
