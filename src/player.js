@@ -5898,24 +5898,89 @@ async function searchCatalogPages(list, query) {
   }
 }
 
+let federatedSearchController = null;
+let federatedSearchTicket = 0;
+
+async function searchInstalledAddonCatalogs(query) {
+  federatedSearchController?.abort();
+  const controller = federatedSearchController = new AbortController();
+  const ticket = ++federatedSearchTicket;
+  const term = searchKey(query);
+  const installed = [...playlists.values()].filter(list => activeAddon(list) && list.addon?.catalogs?.length);
+  const tasks = [];
+  for (const list of installed) {
+    const catalogs = list.addon.catalogs;
+    for (let index = 0; index < catalogs.length; index++) {
+      const category = catalogs[index];
+      if (!category.searchable) continue;
+      if (pageKind === "movie" && category.type !== "movie") continue;
+      if (pageKind === "series" && !isSeriesType(category.type)) continue;
+      if (pageKind === "novels" && !(/novela|soap/i.test([category.type, category.title, category.id].join(" "))
+          || isSeriesType(category.type))) continue;
+      tasks.push({ list, index });
+    }
+  }
+  if (!tasks.length) {
+    feedback("Nenhum catálogo instalado declara pesquisa remota para este tipo de conteúdo.");
+    return;
+  }
+  feedback("Pesquisando nos catálogos dos complementos instalados…");
+  const results = [];
+  let cursor = 0;
+  async function worker() {
+    while (cursor < tasks.length && !controller.signal.aborted) {
+      const task = tasks[cursor++];
+      try {
+        const result = await loadAddonCatalog(new URL(task.list.url), controller.signal, task.list, task.index, 0, query);
+        if (result.entries.length) results.push({ source: task.list, entries: result.entries });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, tasks.length) }, () => worker()));
+  if (controller.signal.aborted || ticket !== federatedSearchTicket || searchKey(addonQuery()) !== term) return;
+  const merged = new Map();
+  for (const result of results) {
+    for (const entry of result.entries) {
+      if (!merged.has(entry.key)) merged.set(entry.key, entry);
+    }
+  }
+  for (const [source, entries] of results.map(result => [result.source, result.entries])) {
+    if (!playlists.has(source.key)) continue;
+    const stableList = { ...source, addon: { ...source.addon, query: "" } };
+    importEntries(entries, stableList, true);
+  }
+  renderList(false, true);
+  feedback(merged.size
+    ? `${merged.size.toLocaleString("pt-BR")} resultado(s) encontrados nos catálogos pesquisáveis.`
+    : "Nenhum resultado nos catálogos pesquisáveis. Alguns complementos não oferecem pesquisa remota.");
+}
+
 function updateAddonSearch() {
   clearTimeout(addonSearchTimer);
+  const query = addonQuery();
+  if (libraryView === "catalog") {
+    federatedSearchController?.abort();
+    if (query.length < 2) { feedback(""); return; }
+    addonSearchTimer = setTimeout(() => void searchInstalledAddonCatalogs(query), 450);
+    return;
+  }
   const list = libraryView === "mine" ? playlists.get(playlistFilter.value) : null;
   const addon = list?.addon;
   if (!addon) return;
   const current = addon.catalogs[addon.index];
   if (!current) return;
-  if (!current.searchable && addon.next && addonQuery().length >= 3) {
-    addonSearchTimer = setTimeout(() => void searchCatalogPages(list, addonQuery()), 400);
+  if (!current.searchable && addon.next && query.length >= 3) {
+    addonSearchTimer = setTimeout(() => void searchCatalogPages(list, query), 400);
     return;
   }
   let index = current.searchable ? addon.index : addon.catalogs.findIndex(item =>
     item.searchable && item.type === current.type);
   if (index < 0) index = addon.catalogs.findIndex(item => item.searchable && isSeriesType(item.type));
-  if (index < 0 || (!current.searchable && !addonQuery())) return;
+  if (index < 0 || (!current.searchable && !query)) return;
   ++loadTicket;
   activeImport?.abort();
-  const query = addonQuery();
   if (query === addon.query) { feedback(""); return; }
   addonSearchTimer = setTimeout(() => {
     if (libraryView === "mine" && playlists.get(playlistFilter.value) === list) {
