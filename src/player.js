@@ -1051,15 +1051,9 @@ function makeCard(entry, builtIn, selectEntry, removeEntry) {
   card.dataset.entry = entry.key ?? "";
   if (session?.entry === entry) card.setAttribute("aria-current", "true");
     card.addEventListener("click", () => {
-      // VOD cards open their details first; source discovery and playback start only
-      // after an explicit action in the details dialog. Live channels keep one-click play.
-      if (entry.mode === "vod") { openInfo(entry); return; }
-      if (entry.addon) { void openAddonEntry(entry, true); return; }
-      if (selectEntry) selectEntry(entry);
-      else start(entry);
-      if (get("screen").hidden) return;
-      get("screen").scrollIntoView({ block: "nearest" });
-      stopButton.focus({ preventScroll: true });
+      // Open details for every catalog item. Resolve sources and play only after
+      // the user explicitly chooses the playback action in the details dialog.
+      openInfo(entry);
     });
 
   const art = document.createElement("span");
@@ -1110,7 +1104,7 @@ function makeCard(entry, builtIn, selectEntry, removeEntry) {
   }
   const action = document.createElement("span");
   action.className = "card-action";
-  action.textContent = entry.mode === "vod" ? "Detalhes" : entry.addon ? "Ver fontes" : "Reproduzir";
+  action.textContent = "Detalhes";
   copy.append(action);
   card.append(art, copy);
   tile.append(card);
@@ -4668,11 +4662,12 @@ function openInfo(entry) {
   refresh();
   save.onclick = () => { toggleSaved(entry); refresh(); };
   const play = get("info-play");
-  play.textContent = entry.addon?.type === "series" ? "Ver episódios" : "Assistir";
+  play.textContent = entry.addon?.type === "series" ? "Ver episódios" :
+    entry.mode === "live" ? "Assistir ao vivo" : "Assistir";
   play.onclick = () => {
     panel.close();
     if (entry.addon) void openAddonEntry(entry, entry.addon.type !== "series");
-    else if (entry.mode === "vod") {
+    else {
       if (selectEntry) selectEntry(entry);
       else start(entry);
       if (!get("screen").hidden) get("screen").scrollIntoView({ block: "start" });
