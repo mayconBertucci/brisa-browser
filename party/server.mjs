@@ -454,7 +454,7 @@ async function friendsFirestore(account) {
     { fieldFilter: { field: { fieldPath: "sender" }, op: "EQUAL", value: { stringValue: owner } } },
     { fieldFilter: { field: { fieldPath: "recipient" }, op: "EQUAL", value: { stringValue: owner } } },
   ] } };
-  const edges = await query("brisaFriendships", ownerFilter, "updatedAt");
+  const edges = await query("brisaFriendships", ownerFilter, null);
   const edgeData = edges.map(document => ({ id: document.name.split("/").at(-1), ...firestoreData(document) }));
   const byAccount = new Map();
   for (const edge of edgeData) {
@@ -508,6 +508,7 @@ async function friendsFirestore(account) {
     if (existing.status === "pending") fail(409, "Já existe um pedido de amizade entre vocês.");
     await request(edgePath + "?updateMask.fieldPaths=sender&updateMask.fieldPaths=recipient&updateMask.fieldPaths=status&updateMask.fieldPaths=expiresAt&updateMask.fieldPaths=updatedAt",
       "PATCH", { fields: firestoreFields({ sender: owner, recipient: target, status: "pending", expiresAt: now + 7 * 86400000, updatedAt: now }) });
+    edgeData.push({ id, sender: owner, recipient: target, status: "pending", expiresAt: now + 7 * 86400000, updatedAt: now });
   } else if (data.action !== "list") {
     const row = edgeData.find(item => item.id === data.id);
     if (!row) fail(404, "Pedido ou amizade indisponível.");
@@ -515,10 +516,12 @@ async function friendsFirestore(account) {
     const edgePath = "/brisaFriendships/" + row.id;
     if (data.action === "remove") {
       await request(edgePath, "DELETE");
+      edgeData.splice(edgeData.indexOf(row), 1);
       invitations.delete(row.id);
     } else if (data.action === "accept" && row.status === "pending" && row.recipient === owner) {
       await request(edgePath + "?updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt&updateMask.fieldPaths=expiresAt",
         "PATCH", { fields: firestoreFields({ status: "accepted", updatedAt: now, expiresAt: null }) });
+      row.status = "accepted"; row.updatedAt = now; row.expiresAt = null;
     } else if (data.action === "invite" && row.status === "accepted") {
       throttle("room-invite:" + ownerAccountId, 12);
       const { room, member } = roomFor(account, data.code);
