@@ -40,6 +40,13 @@ jobs:
               throw "Sintaxe inválida em $($script): $details"
             }
           }
+      - name: Validar sintaxe do Brisa Play
+        run: |
+          set -euo pipefail
+          node --check party/server.mjs
+          node --check party/firebase.mjs
+          node --check src/party.js
+          node --check src/player.js
       - name: Validar Cargo.toml e Cargo.lock
         id: version
         run: |
