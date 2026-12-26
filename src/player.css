@@ -519,11 +519,16 @@ body:has(.native-fullscreen) { overflow: hidden }
 #party-friends summary { cursor: pointer; font-weight: 600 }
 #party-friends p { color: var(--muted); margin-block: .55rem }
 #friend-code { display: block; font-family: monospace; margin-bottom: .35rem; user-select: all }
-#friend-request, #friends-list li { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .55rem }
-#friend-request input { flex: 1 1 12rem; min-width: 0 }
-#friends-list { padding: 0; list-style: none }
-#friends-list li { padding-top: .6rem; border-top: 1px solid var(--border) }
-#friends-list span { width: 100% }
+#friend-request, #friends-list li, #friend-search-results li { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-block: .55rem }
+#friend-request input, #friend-search { flex: 1 1 12rem; min-width: 0; width: 100% }
+#friends-list, #friend-search-results { padding: 0; list-style: none }
+#friends-list li, #friend-search-results li { padding: .65rem 0; border-top: 1px solid var(--border) }
+#friends-list span, #friend-search-results span { flex: 1 1 100%; min-width: 0 }
+#friend-search-results li span { flex: 1 1 8rem }
+#party-friends h3 { margin: .9rem 0 .4rem; font-size: .95rem }
+#party-friends .friend-avatar { width: 2rem; height: 2rem; flex: 0 0 2rem; object-fit: cover; border-radius: 50%; border: 1px solid var(--border) }
+.friend-code-details { margin-block: .65rem }
+.friend-code-details summary { cursor: pointer; color: var(--muted) }
 #room-panel header { gap: .35rem; margin-bottom: .6rem }
 #room-panel .icon-button { min-width: 2.2rem; min-height: 2.2rem }
 #room-panel .room-actions { gap: .35rem; margin-block: .6rem; padding-top: .6rem }
