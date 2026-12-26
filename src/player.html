@@ -266,12 +266,22 @@
             <p>Compartilhe seu código para receber pedidos. Seu nome de perfil aparece para a outra pessoa. Pedidos duram 7 dias e convites de sala, 15 minutos.</p>
             <output id="friend-code"></output>
             <button type="button" id="copy-friend-code">Copiar meu código</button>
-            <form id="friend-request">
-              <input id="friend-target" aria-label="Código de amizade" placeholder="Código de amizade" autocomplete="off" required maxlength="20" pattern="[a-fA-F0-9]{20}">
-              <button type="submit">Pedir amizade</button>
-            </form>
+            <label for="friend-search">Encontrar pessoas
+              <input id="friend-search" type="search" autocomplete="off" maxlength="48" placeholder="Buscar por nome…">
+            </label>
+            <button type="button" id="friend-search-submit">Buscar pessoas</button>
+            <ul id="friend-search-results" aria-label="Resultados da busca"></ul>
+            <details class="friend-code-details">
+              <summary>Adicionar por código</summary>
+              <p>Seu código pessoal também pode ser compartilhado.</p>
+              <form id="friend-request">
+                <input id="friend-target" aria-label="Código de amizade" placeholder="Código de amizade" autocomplete="off" required maxlength="20" pattern="[a-fA-F0-9]{20}">
+                <button type="submit">Pedir amizade</button>
+              </form>
+            </details>
             <button type="button" id="refresh-friends">Atualizar lista</button>
             <p id="friends-status" role="status"></p>
+            <h3>Meus amigos</h3>
             <ul id="friends-list"></ul>
           </details>
           <p id="party-status" role="status"></p>
