@@ -1051,12 +1051,9 @@ function makeCard(entry, builtIn, selectEntry, removeEntry) {
   card.dataset.entry = entry.key ?? "";
   if (session?.entry === entry) card.setAttribute("aria-current", "true");
     card.addEventListener("click", () => {
-      if (entry.addon) { void openAddonEntry(entry,entry.mode === "live"); return; }
-      if (selectEntry) selectEntry(entry);
-      else start(entry);
-      if (get("screen").hidden) return;
-      get("screen").scrollIntoView({ block: "nearest" });
-      stopButton.focus({ preventScroll: true });
+      // Open details for every catalog item. Resolve sources and play only after
+      // the user explicitly chooses the playback action in the details dialog.
+      openInfo(entry);
     });
 
   const art = document.createElement("span");
@@ -1107,7 +1104,7 @@ function makeCard(entry, builtIn, selectEntry, removeEntry) {
   }
   const action = document.createElement("span");
   action.className = "card-action";
-  action.textContent = entry.addon ? "Ver fontes" : "Reproduzir";
+  action.textContent = "Detalhes";
   copy.append(action);
   card.append(art, copy);
   tile.append(card);
@@ -4665,8 +4662,17 @@ function openInfo(entry) {
   refresh();
   save.onclick = () => { toggleSaved(entry); refresh(); };
   const play = get("info-play");
-  play.textContent = entry.addon.type === "series" ? "Ver episódios" : "Assistir";
-  play.onclick = () => { panel.close(); void openAddonEntry(entry,entry.addon.type !== "series"); };
+  play.textContent = entry.addon?.type === "series" ? "Ver episódios" :
+    entry.mode === "live" ? "Assistir ao vivo" : "Assistir";
+  play.onclick = () => {
+    panel.close();
+    if (entry.addon) void openAddonEntry(entry, entry.addon.type !== "series");
+    else {
+      if (selectEntry) selectEntry(entry);
+      else start(entry);
+      if (!get("screen").hidden) get("screen").scrollIntoView({ block: "start" });
+    }
+  };
   const row = get("info-row");
   const related = relatedAddonTitles(entry);
   get("info-related").hidden = !related.length;
