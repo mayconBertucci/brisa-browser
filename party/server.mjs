@@ -413,6 +413,8 @@ function firestoreData(document) {
 
 async function friendsFirestore(account) {
   const identity = await restoreFirebaseAccount(account.refresh);
+  const active = sessions.get(account.digest);
+  if (active && active.id === account.id) active.refresh = identity.refresh;
   const project = process.env.BRISA_FIREBASE_PROJECT_ID;
   if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/u.test(project || "")) {
     fail(503, "A busca e a sincronização de amigos precisam do Firestore configurado.");
