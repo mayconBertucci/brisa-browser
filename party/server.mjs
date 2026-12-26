@@ -527,7 +527,9 @@ async function friendsFirestore(account) {
       const { room, member } = roomFor(account, data.code);
       if (hostPeer(room) !== member.peer) fail(403, "Apenas o anfitrião pode convidar.");
       if (activeInvitation(row.id, now)) fail(409, "Já existe um convite pendente.");
-      invitations.set(row.id, { id: token(12), to: other, code: room.code, session: account.digest,
+      const targetProfile = await profileFor(other);
+      if (!/^[a-f0-9]{64}$/u.test(targetProfile.accountId || "")) fail(409, "O perfil do amigo ainda não foi sincronizado.");
+      invitations.set(row.id, { id: token(12), to: targetProfile.accountId, code: room.code, session: account.digest,
         peer: member.peer, expires: now + 15 * 60000 });
     } else if (data.action === "dismiss" && activeInvitation(row.id, now)?.id === data.invitation) {
       invitations.delete(row.id);
