@@ -880,6 +880,9 @@
         }
         friendsList.append(item);
       }
+      if (action === "request" && friendSearch.value.trim().length >= 2) {
+        void loadFriends("search", { query: friendSearch.value.trim() });
+      }
     } catch (error) {
       if (revision === friendsRevision) friendsStatus.textContent = error.status === 404
         ? "Lista indisponível. Confira se o servidor já oferece amizades." : error.message;
