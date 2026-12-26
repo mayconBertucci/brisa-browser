@@ -343,7 +343,7 @@ function activeInvitation(id, now) {
   invitations.delete(id);
 }
 
-function friendsRequest(account, data) {
+function localFriendsRequest(account, data) {
   const owner = account.accountId, now = Date.now();
   if (owner !== data.accountId) fail(403, "A conta mudou. Abra a lista novamente.");
   throttle("friends:" + owner, 40);
@@ -390,6 +390,182 @@ function friendsRequest(account, data) {
         invitation: invite && { id: invite.id, incoming: invite.to === owner, expires: invite.expires } };
     }),
   };
+}
+
+
+
+function firestoreFields(values) {
+  const fields = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (value === null || value === undefined) fields[key] = { nullValue: null };
+    else if (typeof value === "boolean") fields[key] = { booleanValue: value };
+    else if (typeof value === "number") fields[key] = { integerValue: String(Math.trunc(value)) };
+    else fields[key] = { stringValue: String(value) };
+  }
+  return fields;
+}
+
+function firestoreData(document) {
+  const fields = document?.fields ?? {};
+  const value = item => item?.stringValue ?? item?.integerValue ?? item?.booleanValue ?? null;
+  return Object.fromEntries(Object.entries(fields).map(([key, item]) => [key, value(item)]));
+}
+
+async function friendsFirestore(account) {
+  const identity = await restoreFirebaseAccount(account.refresh);
+  const active = sessions.get(account.digest);
+  if (active && active.id === account.id) active.refresh = identity.refresh;
+  const project = process.env.BRISA_FIREBASE_PROJECT_ID;
+  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/u.test(project || "")) {
+    fail(503, "A busca e a sincronização de amigos precisam do Firestore configurado.");
+  }
+  const base = "https://firestore.googleapis.com/v1/projects/" + project + "/databases/(default)/documents";
+  async function request(path, method = "GET", data) {
+    let response;
+    try {
+      response = await fetch(base + path, {
+        method, headers: { Authorization: "Bearer " + identity.idToken, "Content-Type": "application/json" },
+        body: data ? JSON.stringify(data) : undefined, signal: AbortSignal.timeout(9000), redirect: "error",
+      });
+    } catch { fail(503, "Não foi possível conectar ao serviço de amigos. Tente novamente."); }
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      console.warn("Firestore friends request failed:", response.status, result.error?.status ?? "UNKNOWN");
+      fail(response.status === 429 ? 429 : response.status >= 500 ? 503 : 502,
+        "Não foi possível sincronizar seus amigos. Tente novamente.");
+    }
+    return result;
+  }
+  async function query(collection, filters, orderBy, limit = 100) {
+    const structuredQuery = { from: [{ collectionId: collection }], where: filters, limit };
+    if (orderBy) structuredQuery.orderBy = [{ field: { fieldPath: orderBy }, direction: "ASCENDING" }];
+    const result = await request(":runQuery", "POST", { structuredQuery });
+    return (Array.isArray(result) ? result : []).map(item => item.document).filter(Boolean);
+  }
+  const owner = account.id;
+  const ownerAccountId = account.accountId;
+  const profilePath = "/brisaFriendProfiles/" + encodeURIComponent(owner);
+  let profile = firestoreData(await request(profilePath));
+  const code = profile.friendCode || token(10);
+  const displayName = (account.username || "Participante").replace(/[\p{C}]/gu, "").trim().slice(0, 48);
+  await request(profilePath + "?updateMask.fieldPaths=accountId&updateMask.fieldPaths=displayName&updateMask.fieldPaths=displayNameLower&updateMask.fieldPaths=photo&updateMask.fieldPaths=friendCode",
+    "PATCH", { fields: firestoreFields({ accountId: ownerAccountId, displayName, displayNameLower: displayName.toLocaleLowerCase("pt-BR"), photo: account.photo || "", friendCode: code }) });
+
+  const ownerFilter = { compositeFilter: { op: "OR", filters: [
+    { fieldFilter: { field: { fieldPath: "sender" }, op: "EQUAL", value: { stringValue: owner } } },
+    { fieldFilter: { field: { fieldPath: "recipient" }, op: "EQUAL", value: { stringValue: owner } } },
+  ] } };
+  const edges = await query("brisaFriendships", ownerFilter, null);
+  const edgeData = edges.map(document => ({ id: document.name.split("/").at(-1), ...firestoreData(document) }));
+  const byAccount = new Map();
+  for (const edge of edgeData) {
+    const other = edge.sender === owner ? edge.recipient : edge.sender;
+    if (other) byAccount.set(other, edge);
+  }
+  const profileFor = async uid => firestoreData(await request("/brisaFriendProfiles/" + encodeURIComponent(uid)));
+  const now = Date.now();
+
+  if (data.action === "search") {
+    const term = typeof data.query === "string" ? data.query.replace(/[\p{C}]/gu, "").trim().slice(0, 48) : "";
+    if (term.length < 2) fail(400, "Digite pelo menos 2 caracteres para buscar pessoas.");
+    throttle("friend-search:" + ownerAccountId, 20);
+    const lower = term.toLocaleLowerCase("pt-BR");
+    const docs = await query("brisaFriendProfiles", { compositeFilter: { op: "AND", filters: [
+      { fieldFilter: { field: { fieldPath: "displayNameLower" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: lower } } },
+      { fieldFilter: { field: { fieldPath: "displayNameLower" }, op: "LESS_THAN_OR_EQUAL", value: { stringValue: lower + "\uf8ff" } } },
+    ] } }, "displayNameLower", 20);
+    const results = docs.map(document => {
+      const uid = document.name.split("/").at(-1), item = firestoreData(document);
+      const edge = byAccount.get(uid);
+      return { accountId: item.accountId, name: item.displayName, photo: item.photo || "",
+        status: uid === owner ? "self" : !edge ? "available" : edge.status === "accepted" ? "friend"
+          : edge.sender === owner ? "sent" : "received" };
+    }).filter(item => item.status !== "self");
+    return { code, contacts: [], searchResults: results };
+  }
+
+  if (data.action === "request") {
+    throttle("friend-request:" + ownerAccountId, 10);
+    let target = "";
+    if (typeof data.targetAccountId === "string" && /^[a-f0-9]{64}$/u.test(data.targetAccountId)) {
+      const matches = await query("brisaFriendProfiles", { fieldFilter: {
+        field: { fieldPath: "accountId" }, op: "EQUAL", value: { stringValue: data.targetAccountId },
+      } }, null, 2);
+      target = matches[0]?.name.split("/").at(-1) ?? "";
+    } else {
+      const friendCode = typeof data.code === "string" ? data.code.trim().toLowerCase() : "";
+      if (/^[a-f0-9]{20}$/u.test(friendCode)) {
+        const matches = await query("brisaFriendProfiles", { fieldFilter: {
+          field: { fieldPath: "friendCode" }, op: "EQUAL", value: { stringValue: friendCode },
+        } }, null, 2);
+        target = matches[0]?.name.split("/").at(-1) ?? "";
+      }
+    }
+    if (!target || target === owner) fail(400, "Não encontramos essa pessoa. Confira o nome ou código.");
+    const id = hashToken([owner, target].sort().join(":")).slice(0, 40);
+    const edgePath = "/brisaFriendships/" + id;
+    const existing = firestoreData(await request(edgePath));
+    if (existing.status === "accepted") fail(409, "Essa pessoa já está na sua lista.");
+    if (existing.status === "pending") fail(409, "Já existe um pedido de amizade entre vocês.");
+    await request(edgePath + "?updateMask.fieldPaths=sender&updateMask.fieldPaths=recipient&updateMask.fieldPaths=status&updateMask.fieldPaths=expiresAt&updateMask.fieldPaths=updatedAt",
+      "PATCH", { fields: firestoreFields({ sender: owner, recipient: target, status: "pending", expiresAt: now + 7 * 86400000, updatedAt: now }) });
+    edgeData.push({ id, sender: owner, recipient: target, status: "pending", expiresAt: now + 7 * 86400000, updatedAt: now });
+  } else if (data.action !== "list") {
+    const row = edgeData.find(item => item.id === data.id);
+    if (!row) fail(404, "Pedido ou amizade indisponível.");
+    const other = row.sender === owner ? row.recipient : row.sender;
+    const edgePath = "/brisaFriendships/" + row.id;
+    if (data.action === "remove") {
+      await request(edgePath, "DELETE");
+      edgeData.splice(edgeData.indexOf(row), 1);
+      invitations.delete(row.id);
+    } else if (data.action === "accept" && row.status === "pending" && row.recipient === owner) {
+      await request(edgePath + "?updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt&updateMask.fieldPaths=expiresAt",
+        "PATCH", { fields: firestoreFields({ status: "accepted", updatedAt: now, expiresAt: null }) });
+      row.status = "accepted"; row.updatedAt = now; row.expiresAt = null;
+    } else if (data.action === "invite" && row.status === "accepted") {
+      throttle("room-invite:" + ownerAccountId, 12);
+      const { room, member } = roomFor(account, data.code);
+      if (hostPeer(room) !== member.peer) fail(403, "Apenas o anfitrião pode convidar.");
+      if (activeInvitation(row.id, now)) fail(409, "Já existe um convite pendente.");
+      const targetProfile = await profileFor(other);
+      if (!/^[a-f0-9]{64}$/u.test(targetProfile.accountId || "")) fail(409, "O perfil do amigo ainda não foi sincronizado.");
+      invitations.set(row.id, { id: token(12), to: targetProfile.accountId, code: room.code, session: account.digest,
+        peer: member.peer, expires: now + 15 * 60000 });
+    } else if (data.action === "dismiss" && activeInvitation(row.id, now)?.id === data.invitation) {
+      invitations.delete(row.id);
+    } else fail(409, "Ação indisponível. Atualize a lista.");
+  }
+
+  const contacts = [];
+  for (const edge of edgeData) {
+    const other = edge.sender === owner ? edge.recipient : edge.sender;
+    if (edge.status === "pending" && Number(edge.expiresAt) <= now) {
+      await request("/brisaFriendships/" + edge.id, "DELETE");
+      continue;
+    }
+    const person = await profileFor(other);
+    const invite = activeInvitation(edge.id, now);
+    let activeRoom = null;
+    for (const room of rooms.values()) {
+      const member = [...room.members.values()].find(item => item.accountId === other && item.seen >= now - memberTimeout);
+      if (member) { activeRoom = { code: room.code, title: room.playback?.source?.title || "" }; break; }
+    }
+    contacts.push({ id: edge.id, name: person.displayName || "Participante", photo: person.photo || "",
+      status: edge.status === "accepted" ? "friend" : edge.sender === owner ? "sent" : "received",
+      onlineRoom: activeRoom, invitation: invite && { id: invite.id, incoming: invite.to === owner, expires: invite.expires } });
+  }
+  contacts.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  return { code, contacts };
+}
+
+async function friendsRequest(account, data) {
+  const owner = account.accountId;
+  if (!owner || owner !== data.accountId) fail(403, "A conta mudou. Abra a lista novamente.");
+  throttle("friends:" + owner, 40);
+  if (firebaseEnabled) return friendsFirestore(account, data);
+  return localFriendsRequest(account, data);
 }
 
 function roomFor(account, code) {
@@ -702,7 +878,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
     const account = readSession(req, desktop);
     if (!account) fail(401, "Entre na sua conta para continuar.");
     if (path === "/api/friends") {
-      reply(res, 200, friendsRequest(account, data));
+      reply(res, 200, await friendsRequest(account, data));
       return;
     }
     if (path === "/api/library") {
