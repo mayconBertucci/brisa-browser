@@ -781,59 +781,101 @@
   const friendsList = get("friends-list");
   const friendsStatus = get("friends-status");
   const friendCode = get("friend-code");
+  const friendSearch = get("friend-search");
+  const friendSearchResults = get("friend-search-results");
   let friendsRevision = 0;
   function resetFriends() {
     friendsRevision++;
     friends.open = false;
     friends.hidden = !serverProfile?.accountId || !!pairId;
-    friendCode.textContent = friendsStatus.textContent = get("friend-target").value = "";
+    friendCode.textContent = friendsStatus.textContent = get("friend-target").value = friendSearch.value = "";
     friendsList.replaceChildren();
+    friendSearchResults.replaceChildren();
     (room ? get("room-status") : get("party-status")).before(friends);
+  }
+
+  function friendButton(item, title, run, primary = false) {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.textContent = title;
+    if (primary) element.className = "primary";
+    element.addEventListener("click", run);
+    item.append(element);
   }
 
   async function loadFriends(action = "list", data = {}) {
     if (!friends.open || !serverProfile) return;
     const revision = ++friendsRevision;
-    friendsStatus.textContent = "Atualizando…";
+    friendsStatus.textContent = action === "search" ? "Buscando…" : "Atualizando…";
     try {
       const result = await api("friends", { accountId: serverProfile.accountId, action, ...data });
       if (revision !== friendsRevision) return;
       friendCode.textContent = result.code;
       if (action === "request") get("friend-target").value = "";
-      friendsStatus.textContent = !result.contacts.length ? "Nenhum pedido ou amizade." :
-        action === "invite" ? "Convite enviado." : "";
+      friendsStatus.textContent = action === "search" ? (result.searchResults?.length ? "" : "Nenhuma pessoa encontrada.") :
+        action === "invite" ? "Convite enviado." :
+        result.contacts.length ? "" : "Você ainda não tem amigos ou pedidos.";
+      if (action === "search") {
+        friendSearchResults.replaceChildren();
+        for (const person of result.searchResults ?? []) {
+          const item = document.createElement("li");
+          const label = document.createElement("span");
+          label.textContent = person.name;
+          if (person.photo) {
+            const photo = document.createElement("img");
+            photo.src = person.photo;
+            photo.alt = "";
+            photo.loading = "lazy";
+            photo.className = "friend-avatar";
+            item.append(photo);
+          }
+          item.append(label);
+          if (person.status === "available") friendButton(item, "Adicionar", () => loadFriends("request", { targetAccountId: person.accountId }), true);
+          else if (person.status === "sent") label.textContent += " · Pedido enviado";
+          else if (person.status === "received") label.textContent += " · Enviou um pedido para você";
+          else label.textContent += " · Já é seu amigo";
+          friendSearchResults.append(item);
+        }
+        return;
+      }
       friendsList.replaceChildren();
-      for (const { id, name, status, invitation } of result.contacts) {
+      for (const { id, name, photo, status, invitation, onlineRoom } of result.contacts) {
         const item = document.createElement("li");
         const label = document.createElement("span");
         label.textContent = name;
-        item.append(label);
-        function button(title, run) {
-          const element = document.createElement("button");
-          element.type = "button";
-          element.textContent = title;
-          element.addEventListener("click", run);
-          item.append(element);
+        if (photo) {
+          const image = document.createElement("img");
+          image.src = photo;
+          image.alt = "";
+          image.loading = "lazy";
+          image.className = "friend-avatar";
+          item.append(image);
         }
+        item.append(label);
         const remove = () => loadFriends("remove", { id });
         if (status === "received") {
-          label.textContent += " pediu amizade";
-          button("Aceitar", () => loadFriends("accept", { id }));
-          button("Recusar", remove);
+          label.textContent += " · Pedido de amizade";
+          friendButton(item, "Aceitar", () => loadFriends("accept", { id }), true);
+          friendButton(item, "Recusar", remove);
         } else if (status === "sent") {
           label.textContent += " · Pedido enviado";
-          button("Cancelar pedido", remove);
+          friendButton(item, "Cancelar pedido", remove);
         } else {
+          if (onlineRoom && !room) {
+            label.textContent += " · Em uma sala";
+            friendButton(item, "Entrar na sala", () => enterRoom(false, { code: onlineRoom.code }), true);
+          } else if (onlineRoom) label.textContent += " · Em uma sala";
           if (invitation) {
-            label.textContent += (invitation.incoming ? " convidou você" : " · Convite enviado") +
-              " · Até " + new Date(invitation.expires).toLocaleTimeString("pt-BR");
-            if (invitation.incoming && !room) button("Entrar na sala", () => enterRoom(false, { friend: id,
-              invitation: invitation.id, accountId: serverProfile.accountId }));
-            button(invitation.incoming ? "Recusar convite" : "Cancelar convite",
+            label.textContent += (invitation.incoming ? " · Convidou você" : " · Convite enviado") +
+              " até " + new Date(invitation.expires).toLocaleTimeString("pt-BR");
+            if (invitation.incoming && !room) friendButton(item, "Aceitar convite", () => enterRoom(false, {
+              friend: id, invitation: invitation.id, accountId: serverProfile.accountId,
+            }), true);
+            friendButton(item, invitation.incoming ? "Recusar convite" : "Cancelar convite",
               () => loadFriends("dismiss", { id, invitation: invitation.id }));
-          } else if (isHost()) button("Convidar para a sala", () => loadFriends("invite", { id, code: room.code }));
-          button("Remover amizade", () => {
-            if (confirm("Remover a amizade com " + name + "?")) remove();
+          } else if (isHost()) friendButton(item, "Convidar para a sala", () => loadFriends("invite", { id, code: room.code }));
+          friendButton(item, "Remover amigo", () => {
+            if (confirm("Remover " + name + " da sua lista de amigos?")) remove();
           });
         }
         friendsList.append(item);
@@ -845,6 +887,14 @@
   }
   friends.addEventListener("toggle", () => { if (friends.open) void loadFriends(); });
   get("refresh-friends").addEventListener("click", () => loadFriends());
+  get("friend-search-submit").addEventListener("click", () => {
+    const query = friendSearch.value.trim();
+    if (query.length < 2) { friendsStatus.textContent = "Digite pelo menos 2 caracteres."; return; }
+    void loadFriends("search", { query });
+  });
+  friendSearch.addEventListener("keydown", event => {
+    if (event.key === "Enter") { event.preventDefault(); get("friend-search-submit").click(); }
+  });
   get("friend-request").addEventListener("submit", event => {
     event.preventDefault();
     void loadFriends("request", { code: get("friend-target").value });
