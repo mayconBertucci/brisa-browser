@@ -1298,3 +1298,8 @@ body:not(.brisa-authenticated) > #party-dialog[open]::backdrop {
 @media (max-width: 760px) {
   .picture .player-close-button { top: max(9px, env(safe-area-inset-top)); right: max(9px, env(safe-area-inset-right)); }
 }
+
+.picture:not([data-controls-visible]) > .player-close-button { opacity: 0; pointer-events: none; transform: translateY(-6px); }
+.picture[data-controls-visible] > .player-close-button { opacity: 1; pointer-events: auto; transform: translateY(0); }
+.picture > .player-close-button { transition: opacity .22s ease, transform .22s ease; }
+.picture:has(.playback-actions:focus-within) > .player-close-button { opacity: 1; pointer-events: auto; transform: translateY(0); }
