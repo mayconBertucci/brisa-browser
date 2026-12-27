@@ -1022,8 +1022,7 @@
     } catch { friendsStatus.textContent = "Selecione o código acima para copiar."; }
   });
 
-  if (desktop && credential) void connectAccount(false);
-  else if (!desktop && !pairId && !invited) {
+  if (!desktop && !pairId && !invited) {
     void api("session").then(current => {
       if (current.username && !user && !dialog.open) account(current);
     }).catch(() => {});
