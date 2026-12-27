@@ -24,7 +24,13 @@ service cloud.firestore {
     }
 
     match /brisaFriendships/{edgeId} {
-      allow get, list: if verified()
+      // A missing deterministic edge must be readable as absent before its first creation.
+      // Existing edges remain visible only to their sender or recipient.
+      allow get: if verified()
+        && (resource == null
+          || resource.data.sender == request.auth.uid
+          || resource.data.recipient == request.auth.uid);
+      allow list: if verified()
         && (resource.data.sender == request.auth.uid
           || resource.data.recipient == request.auth.uid);
 
