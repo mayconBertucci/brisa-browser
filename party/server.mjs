@@ -329,6 +329,7 @@ function issueSession(req, res, account, extraCookies = []) {
 
 async function hostedAuth(req, res, path, data) {
   throttle(`auth:${networkKey(req)}`, 30);
+  if (path !== "/api/google") fail(403, "O acesso ao Brisa Play exige uma conta Google.");
   if (path === "/api/google") {
     const name = local ? "__brisa-google=" : "__Host-brisa-google=";
     const nonce = req.headers.cookie?.split(";").map(item => item.trim()).find(item => item.startsWith(name))?.slice(name.length);
@@ -912,12 +913,10 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       reply(res, 200, issueDesktopSession(account, null, true));
       return;
     }
-    if (firebaseEnabled && ["/api/register", "/api/login", "/api/reset", "/api/google"].includes(path)) {
+    if (path === "/api/register" || path === "/api/login" || path === "/api/reset")
+      fail(403, "O acesso ao Brisa Play exige uma conta Google.");
+    if (firebaseEnabled && path === "/api/google") {
       await hostedAuth(req, res, path, data);
-      return;
-    }
-    if (!firebaseEnabled && (path === "/api/register" || path === "/api/login")) {
-      await authenticate(req, res, data, path === "/api/register");
       return;
     }
     const account = readSession(req, desktop);
