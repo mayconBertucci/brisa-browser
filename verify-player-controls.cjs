@@ -46,7 +46,7 @@ assert.ok(source.includes('event.target.closest(".playback-actions, .player-clos
 assert.ok(source.includes('if (window.matchMedia("(pointer: coarse)").matches) return;'), "Touch video clicks never toggle playback");
 assert.ok(source.includes('event.detail === 0'), "Keyboard activation does not toggle the touch overlay");
 assert.ok(source.includes('if (picture.hasAttribute("data-controls-visible")) picture.removeAttribute("data-controls-visible")'), "Tap toggles visible controls off");
-assert.ok(styles.includes(".app-fullscreen"), "CSS fullscreen styles are present");
+assert.ok(styles.includes(".native-fullscreen"), "CSS fullscreen styles are present");
 assert.ok(styles.includes(".picture:has(.playback-actions :focus-visible) > .player-close-button"), "Close button follows keyboard focus only");
 assert.ok(!styles.includes(".picture:has(.playback-actions:focus-within) > .player-close-button"), "Pointer focus does not pin close button");
 
