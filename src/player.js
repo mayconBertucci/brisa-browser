@@ -5938,6 +5938,12 @@ function refreshPlaybackButtons() {
 mediaPlay.addEventListener("click", togglePlayback);
 video.addEventListener("click", () => {
   if (performance.now() < suppressVideoClickUntil) return;
+  if (window.matchMedia("(pointer: coarse)").matches) {
+    window.clearTimeout(controlsHideTimer);
+    if (picture.hasAttribute("data-controls-visible")) picture.removeAttribute("data-controls-visible");
+    else showPlaybackControls();
+    return;
+  }
   togglePlayback();
 });
 mediaMute.addEventListener("click", () => {

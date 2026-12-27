@@ -1262,3 +1262,44 @@ body:not(.brisa-authenticated) > #party-dialog[open]::backdrop {
 @media (prefers-reduced-motion: reduce) {
   .picture .playback-actions { transition: none; }
 }
+
+
+/* Mobile touch: tap the video to show/hide controls without changing playback. */
+.picture .player-close-button {
+  position: absolute;
+  z-index: 6;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  width: 42px;
+  min-width: 42px;
+  height: 42px;
+  min-height: 42px;
+  border: 1px solid #ffffff30;
+  border-radius: 50%;
+  color: #fff;
+  background: #080d14b8;
+  backdrop-filter: blur(12px);
+}
+.picture .player-close-button:hover { background: #ffffff2b; }
+.picture .media-track-menu { position: relative; color: #fff; }
+.picture .media-track-menu > summary {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 40px; padding: 0 12px; border-radius: 20px;
+  color: inherit; background: #ffffff12; cursor: pointer; list-style: none;
+}
+.picture .media-track-menu > summary::-webkit-details-marker { display:none; }
+.picture .media-track-menu .media-settings-menu {
+  position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 9;
+  display: grid; gap: 10px; min-width: 190px; padding: 12px;
+  border: 1px solid #ffffff24; border-radius: 12px;
+  color: var(--text); background: #111c28f5; backdrop-filter: blur(16px);
+}
+.picture .media-track-menu label { display: grid; gap: 5px; font-size: .82rem; }
+@media (max-width: 760px) {
+  .picture .player-close-button { top: max(9px, env(safe-area-inset-top)); right: max(9px, env(safe-area-inset-right)); }
+}
+
+.picture:not([data-controls-visible]) > .player-close-button { opacity: 0; pointer-events: none; transform: translateY(-6px); }
+.picture[data-controls-visible] > .player-close-button { opacity: 1; pointer-events: auto; transform: translateY(0); }
+.picture > .player-close-button { transition: opacity .22s ease, transform .22s ease; }
+.picture:has(.playback-actions:focus-within) > .player-close-button { opacity: 1; pointer-events: auto; transform: translateY(0); }

@@ -127,6 +127,7 @@
               <button type="button" id="cancel-next-episode">Cancelar</button>
             </div>
           </div>
+            <button type="button" class="icon-button player-close-button" id="stop" aria-label="Fechar vídeo" title="Fechar vídeo" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-close"/></svg></button>
           <div class="playback-actions" id="video-actions" role="group" aria-label="Controles do Brisa Play">
             <div class="timeline" id="timeline" hidden>
               <span id="current-time">0:00</span>
@@ -150,15 +151,15 @@
                 <button type="button" id="room-forward" hidden>Avançar na sala</button>
                 <button type="button" id="unlock-video" hidden>Ativar reprodução neste aparelho</button>
               </div>
-              <details class="media-settings" id="media-settings">
-                <summary class="icon-button" aria-label="Configurações de reprodução" title="Configurações de reprodução"><svg aria-hidden="true" focusable="false"><use href="#icon-settings"/></svg></summary>
+              <details class="media-track-menu" id="media-settings">
+                <summary>Faixas</summary>
                 <div class="media-settings-menu">
                   <label for="quality" id="quality-label" hidden>Qualidade <select id="quality"></select></label>
                   <label for="audio-track" id="audio-label" hidden>Áudio <select id="audio-track"></select></label>
                   <label for="subtitle-track" id="subtitle-label" hidden>Legendas <select id="subtitle-track"></select></label>
-                  <button type="button" class="icon-button" id="open-subtitles" aria-label="Abrir legenda local" title="Abrir legenda local" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-cc"/></svg></button>
                 </div>
               </details>
+              <div hidden><button type="button" id="open-subtitles" aria-hidden="true" tabindex="-1"></button></div>
               <button type="button" class="icon-button" id="pip" aria-label="Imagem sobre imagem" title="Imagem sobre imagem" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-pip"/></svg></button>
               <button type="button" class="icon-button" id="cast-video" aria-label="Transmitir vídeo" title="Transmitir vídeo" aria-pressed="false" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-cast"/></svg></button>
               <details id="episode-menu" hidden>
@@ -168,7 +169,7 @@
               <button type="button" class="icon-button" id="previous-episode" aria-label="Episódio anterior" title="Episódio anterior" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-next"/></svg></button>
               <button type="button" class="icon-button" id="next-episode" aria-label="Próximo episódio" title="Próximo episódio" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-next"/></svg></button>
               <button type="button" class="icon-button" id="retry" aria-label="Tentar novamente" title="Tentar novamente" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-reload"/></svg></button>
-              <button type="button" class="icon-button" id="stop" aria-label="Parar" title="Parar" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-stop"/></svg></button>
+              
             </div>
             <button type="button" class="fullscreen-toggle" id="fullscreen" aria-label="Tela cheia" title="Tela cheia" aria-pressed="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
