@@ -610,32 +610,78 @@
     } finally { submit.disabled = false; }
   });
 
-  // v2 uses Firestore account access rules, not end-to-end encryption.
-  // Project administrators can access the stored library payload.
-  function libraryPayload(payload, sources) {
+  // v3 stores the account library as a compact JSON payload.
+  // Firestore account rules provide access control; this is not end-to-end encryption.
+  function libraryPayload(payload, snapshot) {
     if (payload) {
-      if (!payload.startsWith("v2.")) {
-        if (payload.startsWith("v1.")) throw Error("Esta conta possui uma cópia antiga protegida por senha. A migração será tratada separadamente; a cópia antiga não foi alterada.");
-        throw Error("Versão da cópia incompatível.");
-      }
+      if (payload.startsWith("v1.")) throw Error("Esta conta possui uma cópia antiga protegida por senha. A cópia antiga não foi alterada.");
       try {
         const binary = atob(payload.slice(3));
         const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
         const value = JSON.parse(new TextDecoder().decode(bytes));
-        if (!Array.isArray(value)) throw Error();
+        if (payload.startsWith("v2.")) {
+          if (!Array.isArray(value)) throw Error();
+          return { sources: value, viewing: [], watched: [], favorites: [], preferences: {} };
+        }
+        if (!payload.startsWith("v3.") || !value || !Array.isArray(value.sources)
+            || !Array.isArray(value.viewing) || !Array.isArray(value.watched)
+            || !Array.isArray(value.favorites) || !value.preferences || typeof value.preferences !== "object") throw Error();
         return value;
       } catch (error) {
         if (error.message?.includes("cópia antiga")) throw error;
         throw Error("Cópia inválida ou danificada.");
       }
     }
-    const bytes = new TextEncoder().encode(JSON.stringify(sources));
-    if (bytes.length > 307000) throw Error("As fontes ultrapassam o tamanho máximo da cópia.");
+    const bytes = new TextEncoder().encode(JSON.stringify(snapshot));
+    if (bytes.length > 307000) throw Error("A biblioteca ultrapassa o tamanho máximo da cópia.");
     let binary = "";
-    for (let offset = 0; offset < bytes.length; offset += 8192) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+    for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+    return "v3." + btoa(binary);
+  }
+
+  function accountLibrarySnapshot(accountId) {
+    const read = key => {
+      try { const value = JSON.parse(localStorage.getItem(key) || "null"); return Array.isArray(value) ? value : []; }
+      catch { return []; }
+    };
+    const viewing = read("brisa-play-progress-v1").filter(item => item && !item.local
+      && typeof item.key === "string" && typeof item.title === "string"
+      && Number.isFinite(item.position) && item.position >= 3 && Number.isFinite(item.updated)
+      && (item.key.startsWith("series:") || item.key.startsWith("movie:")
+        || (typeof item.url === "string" && /^https:\/\//u.test(item.url) && !item.url.includes("?"))))
+      .sort((left, right) => right.updated - left.updated).slice(0, 120);
+    const watched = read("brisa-play-watched-v1").filter(value => typeof value === "string" && value.length < 1100).slice(-300);
+    const favorites = read("brisa-play-saved-titles-v1").filter(value => typeof value === "string" && /^[a-f0-9]{16}$/u.test(value)).slice(-500);
+    return { sources: librarySnapshot(accountId), viewing, watched, favorites,
+      preferences: { autoplayNext: localStorage.getItem("brisa-play-next-episode-v1") } };
+  }
+
+  function mergeAccountLibrary(owner, remote) {
+    const plan = mergeLibrary(owner, remote.sources);
+    const current = accountLibrarySnapshot(owner);
+    const viewing = new Map(remote.viewing.map(item => [item.key, item]));
+    for (const item of current.viewing) {
+      const previous = viewing.get(item.key);
+      if (!previous || item.updated > previous.updated) viewing.set(item.key, item);
     }
-    return "v2." + btoa(binary);
+    const snapshot = {
+      sources: plan.sources,
+      viewing: [...viewing.values()].sort((x,y) => y.updated-x.updated).slice(0,120),
+      watched: [...new Set([...remote.watched, ...current.watched])].slice(-300),
+      favorites: [...new Set([...remote.favorites, ...current.favorites])].slice(-500),
+      preferences: { ...remote.preferences,
+        ...(current.preferences.autoplayNext === "on" || current.preferences.autoplayNext === "off"
+          ? { autoplayNext: current.preferences.autoplayNext } : {}) }
+    };
+    return { snapshot, added: plan.added, apply() {
+      plan.apply();
+      localStorage.setItem("brisa-play-progress-v1", JSON.stringify(snapshot.viewing));
+      localStorage.setItem("brisa-play-watched-v1", JSON.stringify(snapshot.watched));
+      localStorage.setItem("brisa-play-saved-titles-v1", JSON.stringify(snapshot.favorites));
+      if (snapshot.preferences.autoplayNext === "on" || snapshot.preferences.autoplayNext === "off")
+        localStorage.setItem("brisa-play-next-episode-v1", snapshot.preferences.autoplayNext);
+      window.dispatchEvent(new CustomEvent("brisa-account-library-imported", { detail: snapshot }));
+    } };
   }
 
   const syncDetails = get("library-sync");
@@ -654,30 +700,25 @@
     if (button.disabled || !profile?.email || !/^[a-f0-9]{64}$/u.test(accountId)) return;
     const attempt = ++syncAttempt;
     button.disabled = true;
-    syncStatus.textContent = "Sincronizando suas fontes…";
+    syncStatus.textContent = "Sincronizando listas, favoritos e histórico…";
     try {
-      const saved = localStorage.getItem(PLAYLISTS_KEY);
-      const local = JSON.stringify(librarySnapshot(accountId));
+      const local = JSON.stringify(accountLibrarySnapshot(accountId));
       function check() {
-        if (attempt !== syncAttempt || !profileDialog.open || profile !== serverProfile
-            || saved !== localStorage.getItem(PLAYLISTS_KEY) || local !== JSON.stringify(librarySnapshot(accountId))) {
-          throw Error("A conta ou as fontes mudaram. Sincronize novamente.");
-        }
+        if (attempt !== syncAttempt || profile !== serverProfile
+            || local !== JSON.stringify(accountLibrarySnapshot(accountId))) throw Error("A conta ou a biblioteca mudou. Sincronize novamente.");
       }
       const { payload, revision } = await api("library", { action: "read", accountId });
       if (typeof payload !== "string" || typeof revision !== "string" || !!payload !== !!revision) throw Error("Cópia inválida.");
-      const remote = payload ? libraryPayload(payload) : [];
+      const remote = payload ? libraryPayload(payload) : { sources: [], viewing: [], watched: [], favorites: [], preferences: {} };
       check();
-      const plan = mergeLibrary(accountId, remote);
-      if (!plan.sources.length) throw Error("Não há fontes online disponíveis para esta conta.");
-      if (JSON.stringify(plan.sources) !== JSON.stringify(remote)) {
-        const encoded = libraryPayload(null, plan.sources);
-        check();
-        await api("library", { action: "save", accountId, revision, payload: encoded });
-        check();
-      }
+      const plan = mergeAccountLibrary(accountId, remote);
+      const encoded = libraryPayload(null, plan.snapshot);
+      check();
+      await api("library", { action: "save", accountId, revision, payload: encoded });
+      check();
       plan.apply();
-      syncStatus.textContent = "Sincronização concluída. Fontes na conta: " + plan.sources.length + ". Adicionadas neste dispositivo: " + plan.added + ".";
+      syncStatus.textContent = "Sincronização concluída · " + plan.snapshot.sources.length + " fontes · "
+        + plan.snapshot.viewing.length + " itens em Continuar assistindo · " + plan.snapshot.favorites.length + " favoritos.";
     } catch (error) {
       if (attempt === syncAttempt) syncStatus.textContent = error.status === 404
         ? "O servidor ainda não oferece sincronização." : error.message || "Falha na sincronização.";
