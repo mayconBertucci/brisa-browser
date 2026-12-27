@@ -59,11 +59,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['payload'])
         && request.resource.data.payload is string
         && request.resource.data.payload.size() <= 410000
-        && request.resource.data.payload.matches('^v[23][.][A-Za-z0-9+/]*={0,2};
-    }
-  }
-}
-);
+        && request.resource.data.payload.matches('^v[23][.][A-Za-z0-9+/]*={0,2}$');
     }
   }
 }
