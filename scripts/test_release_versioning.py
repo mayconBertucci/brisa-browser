@@ -30,6 +30,24 @@ class DetermineBumpTests(unittest.TestCase):
             "none",
         )
 
+    def test_natural_language_fix_title_is_patch(self):
+        self.assertEqual(determine_bump([("Fix resume playback selection", "")]), "patch")
+
+    def test_natural_language_feature_title_is_minor(self):
+        self.assertEqual(determine_bump([("Add Brisa Play PWA manifest", "")]), "minor")
+
+    def test_merge_commit_uses_pull_request_title(self):
+        self.assertEqual(
+            determine_bump([("Merge pull request #19 from feature/pwa", "\nAdd Brisa Play PWA manifest and registration")]),
+            "minor",
+        )
+
+    def test_merge_commit_with_fix_title_is_patch(self):
+        self.assertEqual(
+            determine_bump([("Merge pull request #18 from feature/fix", "\nFix resume playback selection and hydrate media details")]),
+            "patch",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

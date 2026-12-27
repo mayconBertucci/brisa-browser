@@ -1,30 +1,59 @@
-"""Determine semantic version bumps from Conventional Commit messages."""
+"""Determine semantic version bumps from Conventional Commit and PR titles."""
 import argparse
 import re
 import subprocess
 
 HEADER = re.compile(r"^([a-z][a-z0-9-]*)(?:\([^)]+\))?(!)?:\s+\S")
 BREAKING = re.compile(r"(?m)^BREAKING CHANGE:\s*\S|^BREAKING-CHANGE:\s*\S")
+NATURAL_TITLES = {
+    "minor": {"add", "implement", "introduce", "create", "support", "enable", "allow", "integrate", "provide", "build", "redesign"},
+    "patch": {"fix", "correct", "resolve", "prevent", "handle", "repair", "improve", "harden", "optimize", "refactor", "update", "adjust"},
+}
+
+
+def _title_candidates(subject, body):
+    yield subject.strip()
+    # GitHub merge commits keep the actual PR title in the first non-empty body line.
+    if subject.startswith("Merge pull request ") or subject.startswith("Merge branch "):
+        for line in body.splitlines():
+            line = line.strip()
+            if line:
+                yield line
+                break
+
+
+def _classify(title, body):
+    match = HEADER.match(title)
+    if match:
+        kind, breaking = match.groups()
+        if breaking or BREAKING.search(body):
+            return "major"
+        if kind == "feat":
+            return "minor"
+        if kind in {"fix", "perf", "refactor", "revert"}:
+            return "patch"
+        return "none"
+
+    if BREAKING.search(body):
+        return "major"
+    first_word = re.match(r"^([A-Za-z]+)(?:\b|:)", title)
+    if not first_word:
+        return "none"
+    verb = first_word.group(1).lower()
+    for bump, verbs in NATURAL_TITLES.items():
+        if verb in verbs:
+            return bump
+    return "none"
 
 
 def determine_bump(commits):
     selected = "none"
     rank = {"none": 0, "patch": 1, "minor": 2, "major": 3}
     for subject, body in commits:
-        match = HEADER.match(subject.strip())
-        if not match:
-            continue
-        kind, breaking = match.groups()
-        if breaking or BREAKING.search(body):
-            candidate = "major"
-        elif kind == "feat":
-            candidate = "minor"
-        elif kind in {"fix", "perf", "refactor", "revert"}:
-            candidate = "patch"
-        else:
-            continue
-        if rank[candidate] > rank[selected]:
-            selected = candidate
+        for title in _title_candidates(subject, body):
+            candidate = _classify(title, body)
+            if rank[candidate] > rank[selected]:
+                selected = candidate
     return selected
 
 
