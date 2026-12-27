@@ -4911,7 +4911,7 @@ new ResizeObserver(() => {
 }
 
 function fullscreenElement() {
-  if (playerBox.classList.contains("native-fullscreen") || playerBox.classList.contains("app-fullscreen")) return playerBox;
+  if (playerBox.classList.contains("native-fullscreen")) return playerBox;
   return documentFullscreenElement();
 }
 
@@ -6047,13 +6047,12 @@ document.addEventListener("keydown", event => {
     event.preventDefault();
     return;
   }
-  if (event.key === "Escape" && (playerBox.classList.contains("native-fullscreen") || playerBox.classList.contains("app-fullscreen")) && !get("party-dialog").open) {
+  if (event.key === "Escape" && fullscreenElement() && !get("party-dialog").open) {
     event.preventDefault();
-    if (playerBox.classList.contains("app-fullscreen")) {
-      playerBox.classList.remove("app-fullscreen");
-      refreshFullscreen();
-    } else if (nativeFullscreen) nativeFullscreen.postMessage(false);
-    else desktopFullscreen?.postMessage(false);
+    if (nativeFullscreen) nativeFullscreen.postMessage(false);
+    else if (desktopFullscreen) desktopFullscreen.postMessage(false);
+    else if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    else document.webkitExitFullscreen?.();
     return;
   }
   if (!session || event.altKey || event.ctrlKey || event.metaKey || get("party-dialog").open
