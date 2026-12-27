@@ -7,7 +7,7 @@ const markup = fs.readFileSync("src/player.html", "utf8");
 
 assert.match(source, /const controlsHideDelay = 3200/, "Os controles devem ter um intervalo curto de auto-ocultação");
 assert.match(source, /picture\.addEventListener\("pointerdown"/, "Toque deve revelar os controles");
-assert.match(source, /picture\.addEventListener\("click", event =>[\s\S]*?event\.target\.closest\("\.playback-actions, \.player-close-button"\)/, "Toques na área livre do player alternam os controles sem interferir nos botões");
+assert.match(source, /picture\.addEventListener\("pointerup", event =>[\s\S]*?event\.pointerType !== "touch"[\s\S]*?event\.target\.closest\("\.playback-actions, \.player-close-button"\)/, "Toques físicos na área livre alternam os controles sem interferir nos botões");
 assert.match(source, /playbackActions\.addEventListener\("focusin"/, "Foco de teclado deve manter os controles visíveis");
 assert.match(source, /playbackActions\.querySelector\("details\[open\]"\)/, "Menus abertos devem impedir a ocultação");
 assert.match(styles, /linear-gradient\(0deg, #03070df2 0%, #03070dba 42%, #03070d00 100%\)/, "Os controles devem integrar-se ao vídeo com gradiente, sem barra opaca");

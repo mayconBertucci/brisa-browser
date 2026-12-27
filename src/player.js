@@ -6003,6 +6003,13 @@ picture.addEventListener("pointermove", event => {
 picture.addEventListener("pointerdown", event => {
   if (event.pointerType !== "touch") keepPlaybackControlsVisible();
 });
+picture.addEventListener("pointerup", event => {
+  if (event.pointerType !== "touch" ||
+      event.target.closest(".playback-actions, .player-close-button")) return;
+  window.clearTimeout(controlsHideTimer);
+  if (picture.hasAttribute("data-controls-visible")) picture.removeAttribute("data-controls-visible");
+  else showPlaybackControls();
+});
 picture.addEventListener("click", event => {
   if (!window.matchMedia("(pointer: coarse)").matches || event.detail === 0) return;
   if (event.target.closest(".playback-actions, .player-close-button")) return;
