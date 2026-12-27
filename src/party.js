@@ -760,6 +760,7 @@
     clearTimeout(autoSyncTimer);
     const wait = immediate ? 1200 : Math.max(8000, 60_000 - (Date.now() - lastAutoSyncAt));
     autoSyncTimer = window.setTimeout(() => {
+      autoSyncTimer = null;
       if (!serverProfile?.accountId || !serverProfile?.email) return;
       void syncAccountLibrary(true);
     }, wait);
