@@ -248,7 +248,7 @@ async function libraryRequest(account, data) {
   const writing = data.action === "save";
   if (!writing && data.action !== "read") fail(400, "Ação inválida.");
   const validPayload = value => typeof value === "string" && value.length <= 410000
-    && /^v2\.[A-Za-z0-9+/]*={0,2}$/u.test(value);
+    && /^v[23]\.[A-Za-z0-9+/]*={0,2}$/u.test(value);
   const validStoredPayload = value => validPayload(value)
     || typeof value === "string" && value.length <= 410000 && /^v1\.[A-Za-z0-9+/]{64,}={0,2}$/u.test(value);
   if (writing && (!validPayload(data.payload) || typeof data.revision !== "string"
