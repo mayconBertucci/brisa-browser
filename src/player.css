@@ -1313,3 +1313,146 @@ body:not(.brisa-authenticated) > #party-dialog[open]::backdrop {
 .picture:has(> .player-close-button:focus) > .player-close-button {
   opacity: 1; pointer-events: auto; transform: translateY(0);
 }
+
+
+/* Mobile streaming layout: large transport controls centered over the video.
+   Desktop keeps the existing compact bottom toolbar. */
+.picture .playback-actions .media-center-transport {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(5px, .7vw, 10px);
+}
+@media (max-width: 760px) {
+  .picture .playback-actions {
+    inset: 0;
+    display: block;
+    padding: 0;
+    border-radius: 0;
+    background: linear-gradient(0deg, #03070de0 0%, #03070d85 18%, #03070d00 43%);
+    pointer-events: none;
+    transform: none;
+  }
+  .picture:not([data-controls-visible]) .playback-actions,
+  .picture[data-controls-visible] .playback-actions,
+  .picture .playback-actions:focus-within,
+  .picture .playback-actions:has(details[open]) {
+    transform: none;
+  }
+  .picture .playback-actions .timeline[hidden] { display: none; }
+  .picture .playback-actions .timeline {
+    position: absolute;
+    right: 13px;
+    bottom: calc(62px + env(safe-area-inset-bottom));
+    left: 13px;
+    display: grid;
+    width: auto;
+    margin: 0;
+    pointer-events: auto;
+  }
+  .picture .playback-actions .media-center-transport {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    gap: 14px;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
+  .picture .playback-actions .media-center-transport .icon-button {
+    width: 58px;
+    min-width: 58px;
+    height: 58px;
+    min-height: 58px;
+    border: 1px solid #ffffff30;
+    background: #07111dbd;
+    backdrop-filter: blur(12px);
+  }
+  .picture .playback-actions .media-center-transport #play-toggle {
+    width: 70px;
+    min-width: 70px;
+    height: 70px;
+    min-height: 70px;
+    color: #071411;
+    background: var(--mint);
+    box-shadow: 0 6px 28px #0007;
+  }
+  .picture .playback-actions .media-actions {
+    position: absolute;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: 13px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    pointer-events: auto;
+  }
+  .picture .playback-actions .media-actions > #media-volume { display: none; }
+  .picture .playback-actions .media-actions > #media-mute {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    background: #07111dbd;
+  }
+  .picture .playback-actions .media-center-actions {
+    position: absolute;
+    right: 62px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 3px;
+    max-width: calc(100% - 122px);
+    margin: 0;
+    pointer-events: auto;
+  }
+  .picture .playback-actions #fullscreen {
+    position: absolute;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    pointer-events: auto;
+  }
+  .picture .playback-actions .media-center-actions .icon-button {
+    width: 38px;
+    min-width: 38px;
+    height: 38px;
+    min-height: 38px;
+  }
+}
+@media (max-width: 430px) {
+  .picture .playback-actions .media-center-transport { gap: 11px; }
+  .picture .playback-actions .media-center-transport .icon-button {
+    width: 52px;
+    min-width: 52px;
+    height: 52px;
+    min-height: 52px;
+  }
+  .picture .playback-actions .media-center-transport #play-toggle {
+    width: 64px;
+    min-width: 64px;
+    height: 64px;
+    min-height: 64px;
+  }
+  .picture .playback-actions .media-center-actions { right: 57px; max-width: calc(100% - 112px); }
+  .picture .playback-actions .media-center-actions .icon-button {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+  }
+  .picture .playback-actions #fullscreen {
+    right: 9px;
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .picture .playback-actions .media-actions { left: 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .picture .playback-actions .media-center-transport .icon-button { transition: none; }
+}
