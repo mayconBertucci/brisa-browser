@@ -3944,6 +3944,13 @@ async function openAddonEntry(entry, autoplay = true, resumeItem) {
   const isChannel = ["tv", "channel"].includes(type);
   addonStatus.textContent = type === "series" ? "Carregando episódios…" : "Buscando fontes de vídeo…";
   try {
+    // Live channels already have their identity from the catalogue. Do not block
+    // playback on optional title metadata endpoints: some live providers do not
+    // implement the metadata resource and the Watch button must still resolve streams.
+    if (entry.mode === "live") {
+      await loadAddonStreams(entry, isChannel ? id : defaultVideoId ?? id, request, undefined, undefined, autoplay);
+      return;
+    }
     const { details: meta, records } = await loadEntryMetadata(entry, request.signal);
     if (request.signal.aborted) return;
     if (meta) {
@@ -3966,12 +3973,6 @@ async function openAddonEntry(entry, autoplay = true, resumeItem) {
       showAddonDetails(entry);
     }
     const preferredId = addonId(meta?.behaviorHints?.defaultVideoId) ? meta.behaviorHints.defaultVideoId : defaultVideoId;
-    // Resolve live streams only after the title details are ready. Starting the
-    // live source request in parallel used to race the details/player transition.
-    if (entry.mode === "live") {
-      await loadAddonStreams(entry, isChannel ? id : preferredId ?? id, request, undefined, undefined, autoplay);
-      return;
-    }
     const allRecords = [{ videos }, ...records];
     const series = isSeriesType(type) || records.some(record => isSeriesType(record?.type))
       || addonEpisodesFor(allRecords, true).length > 0;
