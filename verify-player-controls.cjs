@@ -3,6 +3,7 @@ const fs = require("node:fs");
 
 const source = fs.readFileSync("src/player.js", "utf8");
 const styles = fs.readFileSync("src/player.css", "utf8");
+const markup = fs.readFileSync("src/player.html", "utf8");
 
 assert.match(source, /const controlsHideDelay = 3200/, "Os controles devem ter um intervalo curto de auto-ocultação");
 assert.match(source, /picture\.addEventListener\("pointerdown"/, "Toque deve revelar os controles");
@@ -15,4 +16,11 @@ assert.match(styles, /#play-toggle[\s\S]*?background: var\(--mint\)/, "O botão 
 assert.match(styles, /@media \(max-width: 760px\)/, "O layout deve adaptar-se a telas móveis");
 assert.match(styles, /prefers-reduced-motion/, "A animação deve respeitar redução de movimento");
 
-console.log("Controles responsivos, auto-ocultação e acessibilidade verificados.");
+
+assert.match(source, /showPlaybackControls\(\);\s*\}\);\s*picture\.addEventListener\("pointerdown"/, "Movimento do mouse no vídeo deve revelar os controles");
+assert.match(source, /orientation\.lock\("landscape"\)/, "Tela cheia móvel deve solicitar orientação paisagem");
+assert.match(source, /orientation\?\.unlock\?\./, "A orientação deve ser liberada ao sair da tela cheia");
+assert.match(styles, /justify-content: space-between/, "Os três blocos devem distribuir-se com espaço entre eles");
+assert.match(markup, /class="media-actions"[\s\S]*class="media-center-actions"[\s\S]*id="fullscreen"/, "Os controles devem estar divididos em três blocos");
+assert.doesNotMatch(styles, /\.picture:not\(\[data-controls-visible\]\):hover \.playback-actions/, "Hover não deve manter controles permanentemente visíveis");
+console.log("Controles responsivos, auto-ocultação, orientação e layout verificados.");

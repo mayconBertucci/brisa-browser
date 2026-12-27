@@ -140,34 +140,36 @@
               <button type="button" class="icon-button" id="media-mute" aria-label="Silenciar" title="Silenciar" aria-pressed="false"><svg aria-hidden="true" focusable="false"><use href="#icon-volume"/></svg></button>
               <input type="range" id="media-volume" min="0" max="1" step=".05" value="1" aria-label="Volume">
             </div>
-            <span id="current-resolution" hidden></span>
-            <button type="button" class="icon-button" id="watch-party" aria-label="Sala" title="Sala" aria-controls="party-dock" aria-expanded="false"><svg aria-hidden="true" focusable="false"><use href="#icon-chat"/></svg></button>
-            <div class="room-controls" id="shared-controls" hidden>
-              <button type="button" id="room-play" hidden>Reproduzir na sala</button>
-              <button type="button" id="room-pause" hidden>Pausar na sala</button>
-              <button type="button" id="room-back" hidden>Voltar na sala</button>
-              <button type="button" id="room-forward" hidden>Avançar na sala</button>
-              <button type="button" id="unlock-video" hidden>Ativar reprodução neste aparelho</button>
-            </div>
-            <details class="media-settings" id="media-settings">
-              <summary class="icon-button" aria-label="Configurações de reprodução" title="Configurações de reprodução"><svg aria-hidden="true" focusable="false"><use href="#icon-settings"/></svg></summary>
-              <div class="media-settings-menu">
-                <label for="quality" id="quality-label" hidden>Qualidade <select id="quality"></select></label>
-                <label for="audio-track" id="audio-label" hidden>Áudio <select id="audio-track"></select></label>
-                <label for="subtitle-track" id="subtitle-label" hidden>Legendas <select id="subtitle-track"></select></label>
-                <button type="button" class="icon-button" id="open-subtitles" aria-label="Abrir legenda local" title="Abrir legenda local" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-cc"/></svg></button>
+            <div class="media-center-actions" role="group" aria-label="Controles adicionais">
+              <span id="current-resolution" hidden></span>
+              <button type="button" class="icon-button" id="watch-party" aria-label="Sala" title="Sala" aria-controls="party-dock" aria-expanded="false"><svg aria-hidden="true" focusable="false"><use href="#icon-chat"/></svg></button>
+              <div class="room-controls" id="shared-controls" hidden>
+                <button type="button" id="room-play" hidden>Reproduzir na sala</button>
+                <button type="button" id="room-pause" hidden>Pausar na sala</button>
+                <button type="button" id="room-back" hidden>Voltar na sala</button>
+                <button type="button" id="room-forward" hidden>Avançar na sala</button>
+                <button type="button" id="unlock-video" hidden>Ativar reprodução neste aparelho</button>
               </div>
-            </details>
-            <button type="button" class="icon-button" id="pip" aria-label="Imagem sobre imagem" title="Imagem sobre imagem" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-pip"/></svg></button>
-            <button type="button" class="icon-button" id="cast-video" aria-label="Transmitir vídeo" title="Transmitir vídeo" aria-pressed="false" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-cast"/></svg></button>
-            <details id="episode-menu" hidden>
-              <summary title="Temporadas e episódios">Episódios</summary>
-            </details>
-            <button type="button" class="icon-button" id="restart-episode" aria-label="Reiniciar episódio" title="Reiniciar episódio" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-reload"/></svg></button>
-            <button type="button" class="icon-button" id="previous-episode" aria-label="Episódio anterior" title="Episódio anterior" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-next"/></svg></button>
-            <button type="button" class="icon-button" id="next-episode" aria-label="Próximo episódio" title="Próximo episódio" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-next"/></svg></button>
-            <button type="button" class="icon-button" id="retry" aria-label="Tentar novamente" title="Tentar novamente" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-reload"/></svg></button>
-            <button type="button" class="icon-button" id="stop" aria-label="Parar" title="Parar" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-stop"/></svg></button>
+              <details class="media-settings" id="media-settings">
+                <summary class="icon-button" aria-label="Configurações de reprodução" title="Configurações de reprodução"><svg aria-hidden="true" focusable="false"><use href="#icon-settings"/></svg></summary>
+                <div class="media-settings-menu">
+                  <label for="quality" id="quality-label" hidden>Qualidade <select id="quality"></select></label>
+                  <label for="audio-track" id="audio-label" hidden>Áudio <select id="audio-track"></select></label>
+                  <label for="subtitle-track" id="subtitle-label" hidden>Legendas <select id="subtitle-track"></select></label>
+                  <button type="button" class="icon-button" id="open-subtitles" aria-label="Abrir legenda local" title="Abrir legenda local" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-cc"/></svg></button>
+                </div>
+              </details>
+              <button type="button" class="icon-button" id="pip" aria-label="Imagem sobre imagem" title="Imagem sobre imagem" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-pip"/></svg></button>
+              <button type="button" class="icon-button" id="cast-video" aria-label="Transmitir vídeo" title="Transmitir vídeo" aria-pressed="false" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-cast"/></svg></button>
+              <details id="episode-menu" hidden>
+                <summary title="Temporadas e episódios">Episódios</summary>
+              </details>
+              <button type="button" class="icon-button" id="restart-episode" aria-label="Reiniciar episódio" title="Reiniciar episódio" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-reload"/></svg></button>
+              <button type="button" class="icon-button" id="previous-episode" aria-label="Episódio anterior" title="Episódio anterior" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-next"/></svg></button>
+              <button type="button" class="icon-button" id="next-episode" aria-label="Próximo episódio" title="Próximo episódio" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-next"/></svg></button>
+              <button type="button" class="icon-button" id="retry" aria-label="Tentar novamente" title="Tentar novamente" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-reload"/></svg></button>
+              <button type="button" class="icon-button" id="stop" aria-label="Parar" title="Parar" hidden><svg aria-hidden="true" focusable="false"><use href="#icon-stop"/></svg></button>
+            </div>
             <button type="button" class="fullscreen-toggle" id="fullscreen" aria-label="Tela cheia" title="Tela cheia" aria-pressed="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                 <path class="fullscreen-enter" d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>
