@@ -51,5 +51,6 @@ assert.match(party, /auth\.classList\.add\("google-only"\)/u, "login UI exposes 
 assert.match(server, /path !== "\/api\/google"\) fail\(403/u, "server rejects non-Google authentication");
 assert.match(firebase, /confirmAccount\(idToken, next \|\| refresh, null, true\)/u, "restored sessions must belong to Google provider");
 assert(rules.includes("request.auth.token.firebase.sign_in_provider == 'google.com'"), "Firestore rules require Google sign-in");
+assert.match(rules, /allow get: if verified\(\)\s*&& \(resource == null\s*\|\| resource\.data\.sender == request\.auth\.uid\s*\|\| resource\.data\.recipient == request\.auth\.uid\);/u, "missing friendship edges can be checked without exposing existing edges");
 assert(player.includes('item?.syncOwner !== accountScope'), "account-owned sources are moved into account storage");
 console.log("OK - anonymous and account data remain isolated across A → B → logout → A");
