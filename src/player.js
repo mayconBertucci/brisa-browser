@@ -672,8 +672,14 @@ function librarySource(entry) {
 }
 
 function librarySnapshot(owner) {
-  return [...playlists.values()].filter(item => !item.local && (!item.syncOwner || item.syncOwner === owner))
-    .map(librarySource);
+  const local = [...playlists.values()].filter(item => !item.local);
+  const ownedByAnotherAccount = local.filter(item => item.syncOwner && item.syncOwner !== owner).length;
+  if (ownedByAnotherAccount) {
+    throw Error(ownedByAnotherAccount + (ownedByAnotherAccount === 1
+      ? " lista está vinculada a outra conta. Entre na conta original para sincronizá-la."
+      : " listas estão vinculadas a outra conta. Entre na conta original para sincronizá-las."));
+  }
+  return local.map(librarySource);
 }
 
 function mergeLibrary(owner, remote) {

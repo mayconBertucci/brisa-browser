@@ -37,7 +37,8 @@ const request = new Function("process","firebaseEnabled","sessions","restoreFire
   writable = false;
   assert.throws(() => first.apply());
   assert.equal(playlists.size,2);
-  assert.equal(snapshot(other).length,1);
+  assert.throws(() => snapshot(other), /vinculada a outra conta/u);
+  assert.equal(snapshot(owner).length,1);
   writable = true;
   first.apply();
   assert.equal(snapshot(other).length,0);
