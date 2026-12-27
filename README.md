@@ -1,4 +1,4 @@
-# Brisa 1.6.11
+# Brisa 1.6.12
 
 [Catálogo e favoritos](BRISA-PLAY-CINEMA.md) · [Verificação de complementos](BRISA-PLAY-STATUS.md) · [Brisa Play TV experimental no Windows](BRISA-PLAY-TV.md)
 
