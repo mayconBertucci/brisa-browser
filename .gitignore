@@ -1,0 +1,6 @@
+/.toolchain/
+/target/
+/assets/*.txt
+/evidence/
+
+/brisa-party.sqlite*

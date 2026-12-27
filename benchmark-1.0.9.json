@@ -1,0 +1,1188 @@
+{
+  "fixture": "1 página local, 120 artigos no DOM, perfil novo por execução",
+  "filtering": {
+    "Chrome": {
+      "articles": "120",
+      "ad_loaded": "true",
+      "tracker_ran": "true",
+      "popup_attempted": "true",
+      "requests_reaching_server": [
+        "ad.svg",
+        "tracker.js"
+      ]
+    },
+    "Brisa": {
+      "articles": "120",
+      "ad_loaded": "false",
+      "tracker_ran": "false",
+      "popup_attempted": "true",
+      "requests_reaching_server": []
+    }
+  },
+  "runs_per_browser": 5,
+  "median": {
+    "Brisa": {
+      "private_ram_mib": 79.01,
+      "private_commit_mib": 148.18,
+      "profile_mib": 5.31,
+      "launch_to_ready_ms": 807.45
+    },
+    "Chrome": {
+      "private_ram_mib": 197.47,
+      "private_commit_mib": 354.34,
+      "profile_mib": 18.12,
+      "launch_to_ready_ms": 1254.66
+    },
+    "Brave": {
+      "private_ram_mib": 128.77,
+      "private_commit_mib": 233.3,
+      "profile_mib": 70.05,
+      "launch_to_ready_ms": 953.52
+    },
+    "Edge": {
+      "private_ram_mib": 148.64,
+      "private_commit_mib": 300.54,
+      "profile_mib": 18.34,
+      "launch_to_ready_ms": 4345.88
+    }
+  },
+  "runs": {
+    "Brisa": [
+      {
+        "private_ram_mib": 79.1,
+        "private_commit_mib": 149.15,
+        "profile_mib": 5.31,
+        "launch_to_ready_ms": 800.67,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Brisa/1.0.9",
+        "samples": [
+          {
+            "private_ram_mib": 79.0,
+            "private_commit_mib": 149.08,
+            "processes": [
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 79.1,
+            "private_commit_mib": 149.15,
+            "processes": [
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 79.1,
+            "private_commit_mib": 149.15,
+            "processes": [
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 76.49,
+        "private_commit_mib": 143.6,
+        "profile_mib": 5.32,
+        "launch_to_ready_ms": 1543.2,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Brisa/1.0.9",
+        "samples": [
+          {
+            "private_ram_mib": 76.46,
+            "private_commit_mib": 143.62,
+            "processes": [
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 76.49,
+            "private_commit_mib": 143.6,
+            "processes": [
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 76.49,
+            "private_commit_mib": 143.6,
+            "processes": [
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 79.01,
+        "private_commit_mib": 148.18,
+        "profile_mib": 5.31,
+        "launch_to_ready_ms": 751.21,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Brisa/1.0.9",
+        "samples": [
+          {
+            "private_ram_mib": 78.91,
+            "private_commit_mib": 148.12,
+            "processes": [
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 79.01,
+            "private_commit_mib": 148.2,
+            "processes": [
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 79.01,
+            "private_commit_mib": 148.18,
+            "processes": [
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 80.85,
+        "private_commit_mib": 148.99,
+        "profile_mib": 5.31,
+        "launch_to_ready_ms": 1145.53,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Brisa/1.0.9",
+        "samples": [
+          {
+            "private_ram_mib": 80.75,
+            "private_commit_mib": 148.93,
+            "processes": [
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 80.85,
+            "private_commit_mib": 148.99,
+            "processes": [
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 80.85,
+            "private_commit_mib": 148.99,
+            "processes": [
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 76.27,
+        "private_commit_mib": 142.55,
+        "profile_mib": 5.32,
+        "launch_to_ready_ms": 807.45,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Brisa/1.0.9",
+        "samples": [
+          {
+            "private_ram_mib": 76.24,
+            "private_commit_mib": 142.54,
+            "processes": [
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 76.27,
+            "private_commit_mib": 142.55,
+            "processes": [
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 76.27,
+            "private_commit_mib": 142.55,
+            "processes": [
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "brisa.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe",
+              "msedgewebview2.exe"
+            ]
+          }
+        ]
+      }
+    ],
+    "Chrome": [
+      {
+        "private_ram_mib": 202.73,
+        "private_commit_mib": 388.32,
+        "profile_mib": 18.21,
+        "launch_to_ready_ms": 799.82,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "samples": [
+          {
+            "private_ram_mib": 202.73,
+            "private_commit_mib": 420.65,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 208.39,
+            "private_commit_mib": 388.32,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 195.87,
+            "private_commit_mib": 355.46,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 197.17,
+        "private_commit_mib": 384.31,
+        "profile_mib": 18.15,
+        "launch_to_ready_ms": 1462.35,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "samples": [
+          {
+            "private_ram_mib": 171.34,
+            "private_commit_mib": 338.8,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 197.17,
+            "private_commit_mib": 384.31,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 197.52,
+            "private_commit_mib": 384.8,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 201.91,
+        "private_commit_mib": 352.26,
+        "profile_mib": 18.12,
+        "launch_to_ready_ms": 1848.13,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "samples": [
+          {
+            "private_ram_mib": 240.55,
+            "private_commit_mib": 478.18,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 201.63,
+            "private_commit_mib": 351.87,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 201.91,
+            "private_commit_mib": 352.26,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 192.75,
+        "private_commit_mib": 342.78,
+        "profile_mib": 18.06,
+        "launch_to_ready_ms": 779.52,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "samples": [
+          {
+            "private_ram_mib": 220.57,
+            "private_commit_mib": 441.39,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 192.44,
+            "private_commit_mib": 342.34,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 192.75,
+            "private_commit_mib": 342.78,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 197.47,
+        "private_commit_mib": 354.34,
+        "profile_mib": 17.45,
+        "launch_to_ready_ms": 1254.66,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "samples": [
+          {
+            "private_ram_mib": 254.25,
+            "private_commit_mib": 496.53,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 197.11,
+            "private_commit_mib": 353.92,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 197.47,
+            "private_commit_mib": 354.34,
+            "processes": [
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe",
+              "chrome.exe"
+            ]
+          }
+        ]
+      }
+    ],
+    "Brave": [
+      {
+        "private_ram_mib": 127.29,
+        "private_commit_mib": 232.95,
+        "profile_mib": 71.0,
+        "launch_to_ready_ms": 1711.21,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "samples": [
+          {
+            "private_ram_mib": 127.06,
+            "private_commit_mib": 232.65,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 127.29,
+            "private_commit_mib": 232.95,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 129.53,
+            "private_commit_mib": 235.37,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 128.77,
+        "private_commit_mib": 233.3,
+        "profile_mib": 70.05,
+        "launch_to_ready_ms": 940.69,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "samples": [
+          {
+            "private_ram_mib": 128.55,
+            "private_commit_mib": 233.02,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 128.77,
+            "private_commit_mib": 233.3,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 130.92,
+            "private_commit_mib": 235.25,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 130.49,
+        "private_commit_mib": 237.64,
+        "profile_mib": 69.73,
+        "launch_to_ready_ms": 953.52,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "samples": [
+          {
+            "private_ram_mib": 133.21,
+            "private_commit_mib": 245.47,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 130.28,
+            "private_commit_mib": 237.3,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 130.49,
+            "private_commit_mib": 237.64,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 126.58,
+        "private_commit_mib": 229.3,
+        "profile_mib": 70.07,
+        "launch_to_ready_ms": 1487.75,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "samples": [
+          {
+            "private_ram_mib": 127.41,
+            "private_commit_mib": 235.13,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 124.52,
+            "private_commit_mib": 227.04,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 126.58,
+            "private_commit_mib": 229.3,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 129.93,
+        "private_commit_mib": 236.84,
+        "profile_mib": 69.19,
+        "launch_to_ready_ms": 769.53,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        "samples": [
+          {
+            "private_ram_mib": 132.13,
+            "private_commit_mib": 244.0,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 129.55,
+            "private_commit_mib": 236.17,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 129.93,
+            "private_commit_mib": 236.84,
+            "processes": [
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe",
+              "brave.exe"
+            ]
+          }
+        ]
+      }
+    ],
+    "Edge": [
+      {
+        "private_ram_mib": 148.64,
+        "private_commit_mib": 300.54,
+        "profile_mib": 18.35,
+        "launch_to_ready_ms": 4945.5,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "samples": [
+          {
+            "private_ram_mib": 148.64,
+            "private_commit_mib": 300.73,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 148.48,
+            "private_commit_mib": 300.34,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 148.76,
+            "private_commit_mib": 300.54,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 104.04,
+        "private_commit_mib": 222.89,
+        "profile_mib": 18.07,
+        "launch_to_ready_ms": 1513.81,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "samples": [
+          {
+            "private_ram_mib": 104.16,
+            "private_commit_mib": 223.01,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 104.04,
+            "private_commit_mib": 222.89,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 102.32,
+            "private_commit_mib": 221.18,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 160.49,
+        "private_commit_mib": 321.54,
+        "profile_mib": 18.34,
+        "launch_to_ready_ms": 4345.88,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "samples": [
+          {
+            "private_ram_mib": 160.57,
+            "private_commit_mib": 321.67,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 160.45,
+            "private_commit_mib": 321.54,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 160.49,
+            "private_commit_mib": 321.36,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 104.66,
+        "private_commit_mib": 219.11,
+        "profile_mib": 17.94,
+        "launch_to_ready_ms": 1686.62,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "samples": [
+          {
+            "private_ram_mib": 104.76,
+            "private_commit_mib": 219.19,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 104.26,
+            "private_commit_mib": 218.69,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 104.66,
+            "private_commit_mib": 219.11,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          }
+        ]
+      },
+      {
+        "private_ram_mib": 152.6,
+        "private_commit_mib": 304.41,
+        "profile_mib": 18.4,
+        "launch_to_ready_ms": 10087.61,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "samples": [
+          {
+            "private_ram_mib": 152.62,
+            "private_commit_mib": 304.41,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 152.27,
+            "private_commit_mib": 304.05,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          },
+          {
+            "private_ram_mib": 152.6,
+            "private_commit_mib": 304.48,
+            "processes": [
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe",
+              "msedge.exe"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "environment": {
+    "date": "2026-12-03",
+    "machine": "Microsoft Windows 10 Enterprise build 19045 · Intel(R) Core(TM) i5-6500 CPU @ 3.20GHz · 8 GiB RAM",
+    "versions": {
+      "Brisa": "1.0.9",
+      "Chrome": "158.0.8127.89",
+      "Brave": "158.1.100.62",
+      "Edge": "158.0.4370.45"
+    },
+    "brisa_webview_chromium_agent": "158.0.0.0",
+    "edge_distribution": "Official Windows x64 Edge package, extracted for this test"
+  }
+}
