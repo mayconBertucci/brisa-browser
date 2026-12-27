@@ -1,0 +1,21 @@
+{
+  "id": "/brisa-play/",
+  "name": "Brisa Play",
+  "short_name": "Brisa Play",
+  "description": "Filmes, séries, TV ao vivo e salas compartilhadas.",
+  "lang": "pt-BR",
+  "start_url": "/brisa-play/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#10131b",
+  "theme_color": "#10131b",
+  "icons": [
+    {
+      "src": "/play-icon.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
