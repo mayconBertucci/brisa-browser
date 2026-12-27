@@ -4915,13 +4915,6 @@ function fullscreenElement() {
   return documentFullscreenElement();
 }
 
-function shouldUseAppFullscreen() {
-  const mobile = window.matchMedia("(max-width: 900px) and (pointer: coarse)").matches;
-  const installed = window.matchMedia("(display-mode: standalone)").matches
-    || window.matchMedia("(display-mode: fullscreen)").matches || navigator.standalone === true;
-  return mobile && installed;
-}
-
 globalThis.brisaSetPlayerFullscreen = function (enabled) {
   playerBox.classList.toggle("native-fullscreen", enabled === true && !get("screen").hidden);
   refreshFullscreen();
@@ -4935,15 +4928,6 @@ async function toggleFullscreen() {
     return;
   } else if (desktopFullscreen) {
     desktopFullscreen.postMessage(!fullscreenElement());
-    return;
-  } else if (shouldUseAppFullscreen()) {
-    const enabled = !playerBox.classList.contains("app-fullscreen");
-    playerBox.classList.toggle("app-fullscreen", enabled);
-    refreshFullscreen();
-    if (enabled) {
-      await lockMobileLandscape();
-      showPlaybackControls();
-    }
     return;
   }
   try {
@@ -4966,16 +4950,11 @@ async function toggleFullscreen() {
 async function lockMobileLandscape() {
   if (!window.matchMedia("(max-width: 900px) and (pointer: coarse)").matches) return false;
   const orientation = window.screen?.orientation;
-  if (typeof orientation?.lock !== "function") {
-    if (playerBox.classList.contains("app-fullscreen")) playerBox.classList.add("app-landscape-fallback");
-    return false;
-  }
+  if (typeof orientation?.lock !== "function") return false;
   try {
     await orientation.lock("landscape");
-    playerBox.classList.remove("app-landscape-fallback");
     return true;
   } catch {
-    if (playerBox.classList.contains("app-fullscreen")) playerBox.classList.add("app-landscape-fallback");
     return false;
   }
 }
@@ -4986,7 +4965,6 @@ function refreshFullscreen() {
   const full = !!fullscreenElement();
   if (!full) {
     picture.removeAttribute("data-controls-visible");
-    playerBox.classList.remove("app-landscape-fallback");
     unlockFullscreenOrientation();
   }
   const controls = get("episode-controls");
