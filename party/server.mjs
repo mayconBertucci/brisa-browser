@@ -244,9 +244,11 @@ async function libraryRequest(account, data) {
   if (account.accountId !== data.accountId) fail(403, "A conta mudou. Abra o perfil novamente.");
   const writing = data.action === "save";
   if (!writing && data.action !== "read") fail(400, "Ação inválida.");
-  const valid = value => typeof value === "string" && value.length <= 410000
+  const validPayload = value => typeof value === "string" && value.length <= 410000
     && /^v2\.[A-Za-z0-9+/]*={0,2}$/u.test(value);
-  if (writing && (!valid(data.payload) || typeof data.revision !== "string"
+  const validStoredPayload = value => validPayload(value)
+    || typeof value === "string" && value.length <= 410000 && /^v1\.[A-Za-z0-9+/]{64,}={0,2}$/u.test(value);
+  if (writing && (!validPayload(data.payload) || typeof data.revision !== "string"
       || (data.revision && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/u.test(data.revision)))) {
     fail(400, "Cópia inválida ou muito grande.");
   }
@@ -274,7 +276,7 @@ async function libraryRequest(account, data) {
     fail(409, "Outra alteração ocorreu. Sincronize novamente.");
   }
   const payload = result.fields?.payload?.stringValue;
-  if (!response.ok || !result.updateTime || !valid(payload)) fail(503, "Não foi possível acessar a cópia da conta.");
+  if (!response.ok || !result.updateTime || !validStoredPayload(payload)) fail(503, "Não foi possível acessar a cópia da conta.");
   return { revision: result.updateTime, payload };
 }
 
