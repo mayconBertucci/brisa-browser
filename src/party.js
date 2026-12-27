@@ -50,16 +50,10 @@
   const googleButton = get("google-signin");
   let googleScript;
   if (desktop) iconLabel(get("copy-code"), "Copiar convite");
-  if (firebase) {
-    userInput.type = "email";
-    userInput.maxLength = 254;
-    userInput.autocomplete = "email";
-    userInput.removeAttribute("pattern");
-    userInput.minLength = 0;
-    get("party-user-label").textContent = "E-mail";
-    get("party-password-help").textContent = "Use uma senha de pelo menos 12 caracteres. O endereço precisa ser confirmado antes do primeiro acesso.";
-    get("reset-password").hidden = false;
-  }
+  auth.classList.add("google-only");
+  auth.querySelectorAll("label, button[type=submit], #reset-password, small").forEach(element => { element.hidden = true; });
+  userInput.required = false;
+  get("party-password").required = false;
 
   async function renderGoogle() {
     const { clientId, nonce } = await api("google");
@@ -130,6 +124,8 @@
       username: profile.username, photo: profile.photo || "",
       accountId: profile.accountId, email: profile.email,
     } : null;
+    document.body.classList.toggle("brisa-authenticated", !!serverProfile);
+    if (serverProfile && dialog?.open) dialog.close();
     localProfile = {};
     for (const key of profileKeys()) {
       try {
@@ -140,7 +136,17 @@
         break;
       } catch {}
     }
-    if (previousAccountId !== serverProfile?.accountId) { syncAttempt++; lastAutoSyncAccount = ""; }
+    if (previousAccountId !== serverProfile?.accountId) {
+      syncAttempt++;
+      lastAutoSyncAccount = "";
+      syncPending = false;
+      clearTimeout(autoSyncTimer);
+      autoSyncTimer = null;
+    }
+    if (window.brisaSetAccountScope?.(serverProfile?.accountId)) {
+      location.reload();
+      return;
+    }
     const name = localProfile.username ?? serverProfile?.username ?? null;
     user = name;
     userPhoto = localProfile.photo ?? serverProfile?.photo ?? "";
@@ -228,7 +234,7 @@
   rooms.append(partyButton.querySelector("svg").cloneNode(true), "Salas");
   get("open-profile").before(rooms);
   get("party-login-panel").querySelector("p").textContent =
-    "Entre com e-mail ou Google para criar uma sala, convidar amigos e conversar durante o vídeo.";
+    "Entre com sua conta Google para acessar o Brisa Play, criar salas e conversar com amigos.";
   get("join-code").placeholder = "Cole o código do convite";
   rooms.addEventListener("click", () => {
     if (room) {
@@ -538,9 +544,10 @@
     }
     try {
       await api("logout", {});
-      if (room) { closeRoom(); await openDialog(); }
+      if (room) closeRoom();
       account(null);
       showGoogle();
+      await openDialog(true);
       message("");
     } catch (error) { message(error.message, true); }
   }
@@ -657,7 +664,7 @@
 
   function accountLibrarySnapshot(accountId) {
     const read = key => {
-      try { const value = JSON.parse(localStorage.getItem(key) || "null"); return Array.isArray(value) ? value : []; }
+      try { const value = JSON.parse(localStorage.getItem(window.brisaAccountStorageKey(key)) || "null"); return Array.isArray(value) ? value : []; }
       catch { return []; }
     };
     const viewing = read("brisa-play-progress-v1").filter(item => item && !item.local
@@ -669,7 +676,7 @@
     const watched = read("brisa-play-watched-v1").filter(value => typeof value === "string" && value.length < 1100).slice(-300);
     const favorites = read("brisa-play-saved-titles-v1").filter(value => typeof value === "string" && /^[a-f0-9]{16}$/u.test(value)).slice(-500);
     return { sources: librarySnapshot(accountId), viewing, watched, favorites,
-      preferences: { autoplayNext: localStorage.getItem("brisa-play-next-episode-v1") } };
+      preferences: { autoplayNext: localStorage.getItem(window.brisaAccountStorageKey("brisa-play-next-episode-v1")) } };
   }
 
   function mergeAccountLibrary(owner, remote) {
@@ -691,9 +698,9 @@
     };
     return { snapshot, added: plan.added, apply() {
       plan.apply();
-      localStorage.setItem("brisa-play-progress-v1", JSON.stringify(snapshot.viewing));
-      localStorage.setItem("brisa-play-watched-v1", JSON.stringify(snapshot.watched));
-      localStorage.setItem("brisa-play-saved-titles-v1", JSON.stringify(snapshot.favorites));
+      localStorage.setItem(window.brisaAccountStorageKey("brisa-play-progress-v1"), JSON.stringify(snapshot.viewing));
+      localStorage.setItem(window.brisaAccountStorageKey("brisa-play-watched-v1"), JSON.stringify(snapshot.watched));
+      localStorage.setItem(window.brisaAccountStorageKey("brisa-play-saved-titles-v1"), JSON.stringify(snapshot.favorites));
       if (snapshot.preferences.autoplayNext === "on" || snapshot.preferences.autoplayNext === "off")
         localStorage.setItem("brisa-play-next-episode-v1", snapshot.preferences.autoplayNext);
       window.dispatchEvent(new CustomEvent("brisa-account-library-imported", { detail: snapshot }));
@@ -1649,6 +1656,8 @@
       message(error.message, true);
     } finally { voiceJoin.disabled = false; }
   });
+  void openDialog(true);
+
   mic.addEventListener("click", async () => {
     if (!room || !voiceEnabled) return;
     if (microphone) { stopMicrophone(); return; }
