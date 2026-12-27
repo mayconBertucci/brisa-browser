@@ -5977,14 +5977,18 @@ let controlsHideTimer;
 let suppressVideoClickUntil = 0;
 const controlsHideDelay = 3200;
 
+function hasKeyboardPlaybackFocus() {
+  return !!playbackActions.querySelector(":focus-visible");
+}
+
 function showPlaybackControls({ schedule = true } = {}) {
   window.clearTimeout(controlsHideTimer);
   picture.setAttribute("data-controls-visible", "");
   if (!schedule || video.paused || video.ended || document.hidden ||
-      playbackActions.contains(document.activeElement) || stopButton === document.activeElement ||
+      hasKeyboardPlaybackFocus() || stopButton === document.activeElement ||
       playbackActions.querySelector("details[open]")) return;
   controlsHideTimer = window.setTimeout(() => {
-    if (video.paused || video.ended || playbackActions.contains(document.activeElement) ||
+    if (video.paused || video.ended || hasKeyboardPlaybackFocus() ||
         stopButton === document.activeElement || playbackActions.querySelector("details[open]")) return;
     picture.removeAttribute("data-controls-visible");
   }, controlsHideDelay);
@@ -6021,10 +6025,10 @@ picture.addEventListener("pointerleave", event => {
 playbackActions.addEventListener("pointerdown", keepPlaybackControlsVisible);
 playbackActions.addEventListener("input", keepPlaybackControlsVisible);
 playbackActions.addEventListener("change", keepPlaybackControlsVisible);
-playbackActions.addEventListener("focusin", () => showPlaybackControls({ schedule: false }));
+playbackActions.addEventListener("focusin", () => showPlaybackControls({ schedule: true }));
 playbackActions.addEventListener("focusout", () => {
   window.setTimeout(() => {
-    if (!playbackActions.matches(":focus-within")) showPlaybackControls();
+    if (!hasKeyboardPlaybackFocus()) showPlaybackControls();
   }, 0);
 });
 playbackActions.addEventListener("toggle", keepPlaybackControlsVisible, true);

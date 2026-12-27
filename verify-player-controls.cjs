@@ -32,3 +32,9 @@ assert.match(styles, /#play-toggle[\s\S]*?width: 70px/, "O play central deve ter
 assert.match(styles, /@media \(max-width: 760px\)[\s\S]*?pointer-events: none/, "A camada móvel deve deixar toques fora dos controles chegarem ao vídeo");
 
 assert.match(styles, /\.media-actions\s*\{[\s\S]*?position: static[\s\S]*?width: 0[\s\S]*?height: 0/, "O grupo central deve usar a área do vídeo como referência, não o botão de volume");
+
+
+assert.match(source, /function hasKeyboardPlaybackFocus\(\)[\s\S]*?querySelector\(\":focus-visible\"\)/, "Somente foco visível de teclado deve impedir a auto-ocultação");
+assert.doesNotMatch(source, /playbackActions\.contains\(document\.activeElement\)/, "Foco de clique/toque não deve bloquear a auto-ocultação");
+assert.match(source, /focusin\", \(\) => showPlaybackControls\(\{ schedule: true \}\)/, "Após foco por ponteiro, o temporizador de ocultação deve continuar ativo");
+assert.match(styles, /:has\(:focus-visible\)/, "A camada visual deve respeitar foco de teclado, não foco residual de toque");
