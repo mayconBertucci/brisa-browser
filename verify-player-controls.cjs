@@ -38,3 +38,12 @@ assert.match(source, /function hasKeyboardPlaybackFocus\(\)[\s\S]*?querySelector
 assert.doesNotMatch(source, /playbackActions\.contains\(document\.activeElement\)/, "Foco de clique/toque não deve bloquear a auto-ocultação");
 assert.match(source, /focusin\", \(\) => showPlaybackControls\(\{ schedule: true \}\)/, "Após foco por ponteiro, o temporizador de ocultação deve continuar ativo");
 assert.match(styles, /:has\(:focus-visible\)/, "A camada visual deve respeitar foco de teclado, não foco residual de toque");
+
+
+assert.ok(source.includes("function shouldUseAppFullscreen()"), "PWA fullscreen mode is gated to installed mobile apps");
+assert.ok(source.includes('classList.toggle("app-fullscreen", enabled)'), "PWA uses CSS fullscreen");
+assert.ok(source.includes('event.target.closest(".playback-actions, .player-close-button")'), "Taps on controls do not toggle the overlay");
+assert.ok(source.includes('if (picture.hasAttribute("data-controls-visible")) picture.removeAttribute("data-controls-visible")'), "Tap toggles visible controls off");
+assert.ok(styles.includes(".app-fullscreen"), "CSS fullscreen styles are present");
+assert.ok(styles.includes(".picture:has(.playback-actions :focus-visible) > .player-close-button"), "Close button follows keyboard focus only");
+assert.ok(!styles.includes(".picture:has(.playback-actions:focus-within) > .player-close-button"), "Pointer focus does not pin close button");
