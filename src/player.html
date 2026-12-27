@@ -135,9 +135,11 @@
               <span id="total-time">0:00</span>
             </div>
             <div class="media-actions">
-              <button type="button" class="icon-button" id="play-toggle" aria-label="Reproduzir" title="Reproduzir"><svg aria-hidden="true" focusable="false"><use href="#icon-play"/></svg></button>
-              <button type="button" class="icon-button" id="skip-back" aria-label="Voltar 10 segundos" title="Voltar 10 segundos"><svg aria-hidden="true" focusable="false"><use href="#icon-back"/></svg></button>
-              <button type="button" class="icon-button" id="skip-forward" aria-label="Avançar 10 segundos" title="Avançar 10 segundos"><svg aria-hidden="true" focusable="false"><use href="#icon-forward"/></svg></button>
+              <div class="media-center-transport" role="group" aria-label="Controles de reprodução">
+                <button type="button" class="icon-button" id="skip-back" aria-label="Voltar 10 segundos" title="Voltar 10 segundos"><svg aria-hidden="true" focusable="false"><use href="#icon-back"/></svg></button>
+                <button type="button" class="icon-button" id="play-toggle" aria-label="Reproduzir" title="Reproduzir"><svg aria-hidden="true" focusable="false"><use href="#icon-play"/></svg></button>
+                <button type="button" class="icon-button" id="skip-forward" aria-label="Avançar 10 segundos" title="Avançar 10 segundos"><svg aria-hidden="true" focusable="false"><use href="#icon-forward"/></svg></button>
+              </div>
               <button type="button" class="icon-button" id="media-mute" aria-label="Silenciar" title="Silenciar" aria-pressed="false"><svg aria-hidden="true" focusable="false"><use href="#icon-volume"/></svg></button>
               <input type="range" id="media-volume" min="0" max="1" step=".05" value="1" aria-label="Volume">
             </div>

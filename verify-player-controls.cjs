@@ -24,3 +24,11 @@ assert.match(styles, /justify-content: space-between/, "Os três blocos devem di
 assert.match(markup, /class="media-actions"[\s\S]*class="media-center-actions"[\s\S]*id="fullscreen"/, "Os controles devem estar divididos em três blocos");
 assert.doesNotMatch(styles, /\.picture:not\(\[data-controls-visible\]\):hover \.playback-actions/, "Hover não deve manter controles permanentemente visíveis");
 console.log("Controles responsivos, auto-ocultação, orientação e layout verificados.");
+
+
+assert.match(markup, /class="media-center-transport"[\s\S]*id="skip-back"[\s\S]*id="play-toggle"[\s\S]*id="skip-forward"/, "Play e saltos devem formar um grupo central independente");
+assert.match(styles, /\.media-center-transport[\s\S]*?top: 50%[\s\S]*?left: 50%/, "O grupo de reprodução deve ficar centralizado no celular");
+assert.match(styles, /#play-toggle[\s\S]*?width: 70px/, "O play central deve ter alvo de toque ampliado no celular");
+assert.match(styles, /@media \(max-width: 760px\)[\s\S]*?pointer-events: none/, "A camada móvel deve deixar toques fora dos controles chegarem ao vídeo");
+
+assert.match(styles, /\.media-actions\s*\{[\s\S]*?position: static[\s\S]*?width: 0[\s\S]*?height: 0/, "O grupo central deve usar a área do vídeo como referência, não o botão de volume");
