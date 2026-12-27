@@ -5994,7 +5994,7 @@ let suppressVideoClickUntil = 0;
 const controlsHideDelay = 3200;
 
 function hasKeyboardPlaybackFocus() {
-  return !!playbackActions.querySelector(":focus-visible");
+  return !!playbackActions.querySelector(":focus-visible") || stopButton.matches(":focus-visible");
 }
 
 function showPlaybackControls({ schedule = true } = {}) {
@@ -6005,7 +6005,7 @@ function showPlaybackControls({ schedule = true } = {}) {
       playbackActions.querySelector("details[open]")) return;
   controlsHideTimer = window.setTimeout(() => {
     if (video.paused || video.ended || hasKeyboardPlaybackFocus() ||
-        stopButton === document.activeElement || playbackActions.querySelector("details[open]")) return;
+        playbackActions.querySelector("details[open]")) return;
     picture.removeAttribute("data-controls-visible");
   }, controlsHideDelay);
 }
@@ -6031,7 +6031,7 @@ picture.addEventListener("pointerdown", event => {
 });
 picture.addEventListener("pointerleave", event => {
   if (event.pointerType === "touch") return;
-  if (!video.paused && !hasKeyboardPlaybackFocus() && stopButton !== document.activeElement &&
+  if (!video.paused && !hasKeyboardPlaybackFocus() && !hasKeyboardPlaybackFocus() &&
       !playbackActions.querySelector("details[open]")) {
     window.clearTimeout(controlsHideTimer);
     controlsHideTimer = window.setTimeout(() => picture.removeAttribute("data-controls-visible"), 500);

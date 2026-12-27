@@ -47,3 +47,5 @@ assert.ok(source.includes('if (picture.hasAttribute("data-controls-visible")) pi
 assert.ok(styles.includes(".app-fullscreen"), "CSS fullscreen styles are present");
 assert.ok(styles.includes(".picture:has(.playback-actions :focus-visible) > .player-close-button"), "Close button follows keyboard focus only");
 assert.ok(!styles.includes(".picture:has(.playback-actions:focus-within) > .player-close-button"), "Pointer focus does not pin close button");
+
+assert.ok(source.includes('stopButton.matches(":focus-visible")'), "Foco residual de toque no X não pode bloquear a auto-ocultação");
