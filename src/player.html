@@ -49,6 +49,7 @@
       <h1><button id="brand-home"><span class="brand-play" aria-hidden="true"></span>Brisa Play</button></h1>
       <nav aria-label="Navegação do Brisa Play"><button type="button" data-page-link="home">Início</button><button type="button" data-page-link="movie">Filmes</button><button type="button" data-page-link="series">Séries</button><button type="button" data-page-link="novels">Novelas</button><button type="button" data-page-link="saved">Minha lista</button></nav>
       <div class="open-file">
+        <button type="button" id="install-app" class="icon-button" hidden>Instalar app</button>
         <button id="nav-search" aria-label="Pesquisar" title="Pesquisar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" />
   <circle cx="11" cy="11" r="8" />
 </svg></button>
@@ -368,9 +369,9 @@
       </form>
       <details id="library-sync" hidden>
         <summary>Sincronizar biblioteca entre dispositivos</summary>
-        <p>Combina as fontes online deste dispositivo com as fontes salvas na sua conta Google. A sincronização usa a sessão da conta, sem uma segunda senha.</p>
+        <p>Combina as fontes online, o progresso em Continuar assistindo, os itens assistidos, os favoritos e a preferência de avançar episódios entre dispositivos conectados à mesma conta Google.</p>
         <p><strong>Privacidade:</strong> o acesso é limitado à sua conta pelas regras do Firestore, mas os links são armazenados sem criptografia ponta a ponta. Administradores do projeto Firebase podem acessá-los. Não sincronize fontes com credenciais que você não queira guardar na nuvem.</p>
-        <p>Arquivos locais e histórico de reprodução ainda permanecem neste dispositivo. A sincronização atual combina fontes; remoções não apagam automaticamente a cópia da nuvem.</p>
+        <p>Arquivos locais permanecem neste dispositivo. A sincronização combina os dados; remoções ainda não são propagadas automaticamente para a nuvem.</p>
         <form id="library-sync-form" autocomplete="off">
           <button type="submit" class="primary">Sincronizar biblioteca agora</button>
         </form>
