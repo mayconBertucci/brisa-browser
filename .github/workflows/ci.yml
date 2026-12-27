@@ -48,6 +48,7 @@ jobs:
           node --check src/party.js
           node --check src/player.js
           node verify-account-scope.cjs
+          node verify-resume-playback.cjs
           python3 scripts/verify_pwa.py
       - name: Validar Cargo.toml e Cargo.lock
         id: version
