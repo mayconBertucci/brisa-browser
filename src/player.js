@@ -4666,11 +4666,18 @@ function openInfo(entry, resumeItem) {
     entry.mode === "live" ? "Assistir ao vivo" : "Assistir";
   play.onclick = () => {
     panel.close();
-    if (entry.addon) void openAddonEntry(entry, true, resumeItem);
-    else {
+    if (entry.addon) {
+      // showAddonSources() reveals the player synchronously before the first await,
+      // so fullscreen can still be requested within this user gesture.
+      void openAddonEntry(entry, true, resumeItem);
+      void toggleFullscreen();
+    } else {
       if (selectEntry) selectEntry(entry);
       else start(entry);
-      if (!get("screen").hidden) get("screen").scrollIntoView({ block: "start" });
+      if (!get("screen").hidden) {
+        get("screen").scrollIntoView({ block: "start" });
+        void toggleFullscreen();
+      }
     }
   };
   const row = get("info-row");
@@ -4757,10 +4764,15 @@ get("feature-live").addEventListener("click", () => {
 });
 get("feature-play").addEventListener("click", () => {
   if (!featured) return;
-  if (featured.addon) { void openAddonEntry(featured,true); return; }
+  if (featured.addon) {
+    void openAddonEntry(featured, true);
+    void toggleFullscreen();
+    return;
+  }
   start(featured);
   get("screen").scrollIntoView({ block: "nearest" });
   video.focus({ preventScroll: true });
+  void toggleFullscreen();
 });
 
 const playerBox = get("watch-layout");
@@ -4790,7 +4802,9 @@ globalThis.brisaSetPlayerFullscreen = function (enabled) {
   refreshFullscreen();
 };
 async function toggleFullscreen() {
-  if (!session) return;
+  // The details-to-player transition reveals the player before media loading
+  // creates a playback session. Allow fullscreen during that short interval.
+  if (!session && get("screen").hidden) return;
   if (nativeFullscreen) {
     nativeFullscreen.postMessage(!fullscreenElement());
     return;
