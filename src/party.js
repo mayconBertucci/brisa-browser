@@ -150,7 +150,6 @@
     get("party-title").textContent = pairId ? (name ? "Autorizar este dispositivo" : "Entrar no Brisa Play") : "Salas do Brisa Play";
     if (standalone) {
       if (name) googleButton.hidden = true;
-      if (serverProfile?.accountId) scheduleAutoSync(true);
       return;
     }
     if (!name && profileDialog.open) profileDialog.close();
