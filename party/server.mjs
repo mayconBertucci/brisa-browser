@@ -245,7 +245,7 @@ async function libraryRequest(account, data) {
   const writing = data.action === "save";
   if (!writing && data.action !== "read") fail(400, "Ação inválida.");
   const valid = value => typeof value === "string" && value.length <= 410000
-    && /^v1\.[A-Za-z0-9+/]{64,}={0,2}$/u.test(value);
+    && /^v2\\.[A-Za-z0-9+/]*={0,2}$/u.test(value);
   if (writing && (!valid(data.payload) || typeof data.revision !== "string"
       || (data.revision && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/u.test(data.revision)))) {
     fail(400, "Cópia inválida ou muito grande.");
