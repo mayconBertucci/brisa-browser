@@ -91,4 +91,11 @@ if "beforeinstallprompt" not in pwa or 'serviceWorker.register("/sw.js"' not in 
 if 'scope: "/brisa-play/"' not in pwa or 'Service-Worker-Allowed": "/brisa-play/"' not in server:
     raise SystemExit("Service worker scope must match the Brisa Play manifest scope")
 
-print("PWA manifest, 192/512 PNG icons, SVG fallback, iOS metadata and scoped service worker are valid.")
+csp_match = __import__("re").search(r'"Content-Security-Policy": `([^\n]+)`', server)
+if not csp_match:
+    raise SystemExit("Server Content-Security-Policy header is missing")
+csp = csp_match.group(1)
+if "default-src 'none'" not in csp or "manifest-src 'self'" not in csp:
+    raise SystemExit("CSP must keep default-src 'none' and explicitly allow same-origin PWA manifests")
+
+print("PWA manifest, 192/512 PNG icons, SVG fallback, iOS metadata, scoped service worker and CSP manifest policy are valid.")
