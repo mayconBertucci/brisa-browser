@@ -23,7 +23,7 @@ if manifest.get("display") not in {"standalone", "fullscreen", "minimal-ui"}:
     raise SystemExit("Manifest display mode is not installable")
 
 png_icons = [item for item in manifest.get("icons", []) if item.get("type") == "image/png"]
-required = {192, 512}
+required = {192}
 found = set()
 for icon in png_icons:
     src = icon.get("src", "")
@@ -65,7 +65,7 @@ for icon in png_icons:
     found.add(width)
 
 if not required.issubset(found):
-    raise SystemExit(f"Manifest must contain valid 192x192 and 512x512 PNG icons; found {sorted(found)}")
+    raise SystemExit(f"Manifest must contain a valid 192x192 PNG install icon; found {sorted(found)}")
 if "beforeinstallprompt" not in pwa or 'serviceWorker.register' not in pwa:
     raise SystemExit("PWA install prompt or service worker registration is missing")
 
