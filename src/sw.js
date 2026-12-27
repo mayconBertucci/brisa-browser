@@ -13,7 +13,6 @@ const SHELL = [
   "/hls.js",
   "/dash.js",
   "/mpegts.js",
-  "/play-icon.png",
   "/play-icon.svg",
   "/play-icon-192.png",
   "/player-catalog.json"
