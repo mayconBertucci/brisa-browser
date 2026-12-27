@@ -60,7 +60,6 @@ service cloud.firestore {
         && request.resource.data.payload is string
         && request.resource.data.payload.size() <= 410000
         && request.resource.data.payload.matches('^v2[.][A-Za-z0-9+/]*={0,2}$');
-      allow delete: if owner();
     }
   }
 }
