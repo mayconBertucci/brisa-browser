@@ -7,6 +7,8 @@
   "start_url": "/brisa-play/",
   "scope": "/brisa-play/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "prefer_related_applications": false,
   "orientation": "any",
   "background_color": "#10131b",
   "theme_color": "#10131b",
@@ -15,7 +17,7 @@
       "src": "/play-icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "/play-icon-512.png",
