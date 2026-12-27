@@ -4970,6 +4970,7 @@ function refreshFullscreen() {
   fullscreenButton.setAttribute("aria-label", label);
   fullscreenButton.title = label;
   fullscreenButton.setAttribute("aria-pressed", String(full));
+  if (!full && !stopButton.hidden) showPlaybackControls({ schedule: !video.paused && !video.ended });
 }
 
 function seekRange() {
@@ -5980,11 +5981,11 @@ function showPlaybackControls({ schedule = true } = {}) {
   window.clearTimeout(controlsHideTimer);
   picture.setAttribute("data-controls-visible", "");
   if (!schedule || video.paused || video.ended || document.hidden ||
-      playbackActions.contains(document.activeElement) ||
+      playbackActions.contains(document.activeElement) || stopButton === document.activeElement ||
       playbackActions.querySelector("details[open]")) return;
   controlsHideTimer = window.setTimeout(() => {
     if (video.paused || video.ended || playbackActions.contains(document.activeElement) ||
-        playbackActions.querySelector("details[open]")) return;
+        stopButton === document.activeElement || playbackActions.querySelector("details[open]")) return;
     picture.removeAttribute("data-controls-visible");
   }, controlsHideDelay);
 }
@@ -6011,7 +6012,7 @@ picture.addEventListener("pointerdown", event => {
 });
 picture.addEventListener("pointerleave", event => {
   if (event.pointerType === "touch") return;
-  if (!video.paused && !playbackActions.matches(":focus-within") &&
+  if (!video.paused && !playbackActions.matches(":focus-within") && stopButton !== document.activeElement &&
       !playbackActions.querySelector("details[open]")) {
     window.clearTimeout(controlsHideTimer);
     controlsHideTimer = window.setTimeout(() => picture.removeAttribute("data-controls-visible"), 500);

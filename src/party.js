@@ -43,6 +43,8 @@
   let user = null;
   let userPhoto = "";
   let serverProfile = null;
+  let friendProfileSyncAccount = "";
+  let friendProfileSyncPromise = null;
   let localProfile = {};
   const profilePrefix = "brisa-play-profile-v1:";
   const firebase = service?.content === "firebase";
@@ -136,6 +138,7 @@
       } catch {}
     }
     if (previousAccountId !== serverProfile?.accountId) {
+      friendProfileSyncAccount = "";
       syncAttempt++;
       lastAutoSyncAccount = "";
       syncPending = false;
@@ -153,6 +156,7 @@
     approval.hidden = !name || !pairId;
     if (pairId) get("approve-code").textContent = pairId.slice(0, 6).toUpperCase();
     get("party-title").textContent = pairId ? (name ? "Autorizar este dispositivo" : "Entrar no Brisa Play") : "Salas do Brisa Play";
+    void registerFriendProfile();
     if (standalone) {
       if (name) googleButton.hidden = true;
       return;
@@ -894,6 +898,20 @@
     if (primary) element.className = "primary";
     element.addEventListener("click", run);
     item.append(element);
+  }
+
+  async function registerFriendProfile() {
+    const current = serverProfile;
+    if (!current?.accountId || friendProfileSyncAccount === current.accountId || friendProfileSyncPromise) return;
+    const accountId = current.accountId;
+    friendProfileSyncPromise = api("friends", { accountId, action: "list" })
+      .then(() => { if (serverProfile?.accountId === accountId) friendProfileSyncAccount = accountId; })
+      .catch(error => { console.warn("Brisa friend profile registration failed:", error.message); })
+      .finally(() => {
+        friendProfileSyncPromise = null;
+        if (serverProfile?.accountId && serverProfile.accountId !== accountId) void registerFriendProfile();
+      });
+    return friendProfileSyncPromise;
   }
 
   async function loadFriends(action = "list", data = {}) {
@@ -1669,7 +1687,13 @@
       message(error.message, true);
     } finally { voiceJoin.disabled = false; }
   });
-  void openDialog(true);
+  if (desktop) {
+    void openDialog(true);
+  } else {
+    void loadWebAccount().then(() => {
+      if (!user) void openDialog(true);
+    });
+  }
 
   mic.addEventListener("click", async () => {
     if (!room || !voiceEnabled) return;
