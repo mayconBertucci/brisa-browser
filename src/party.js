@@ -626,7 +626,18 @@
         if (!payload.startsWith("v3.") || !value || !Array.isArray(value.sources)
             || !Array.isArray(value.viewing) || !Array.isArray(value.watched)
             || !Array.isArray(value.favorites) || !value.preferences || typeof value.preferences !== "object") throw Error();
-        return value;
+        const viewing = value.viewing.filter(item => item && !item.local
+          && typeof item.key === "string" && item.key.length <= 1100
+          && typeof item.title === "string" && item.title.length <= 300
+          && Number.isFinite(item.position) && item.position >= 3 && Number.isFinite(item.updated)
+          && (item.key.startsWith("series:") || item.key.startsWith("movie:")
+            || (typeof item.url === "string" && /^https:\/\//u.test(item.url) && !item.url.includes("?"))))
+          .sort((left, right) => right.updated - left.updated).slice(0, 120);
+        const watched = value.watched.filter(item => typeof item === "string" && item.length < 1100).slice(-300);
+        const favorites = value.favorites.filter(item => typeof item === "string" && /^[a-f0-9]{16}$/u.test(item)).slice(-500);
+        return { sources: value.sources, viewing, watched, favorites,
+          preferences: { autoplayNext: value.preferences.autoplayNext === "on" || value.preferences.autoplayNext === "off"
+            ? value.preferences.autoplayNext : null } };
       } catch (error) {
         if (error.message?.includes("cópia antiga")) throw error;
         throw Error("Cópia inválida ou danificada.");
