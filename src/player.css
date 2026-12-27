@@ -1100,3 +1100,19 @@ body:not([data-page=explore]) .library-views,body:is([data-page=movie],[data-pag
   .picture .playback-actions .fullscreen-toggle { width: 32px; min-width: 32px; height: 32px; }
   #info-dialog { width: 96vw; max-height: 94dvh; border-radius: 16px; }
 }
+
+
+/* Require a Google-authenticated session before exposing the player. */
+body:not(.brisa-authenticated) > main { display: none !important; }
+body:not(.brisa-authenticated) { min-height: 100dvh; }
+body:not(.brisa-authenticated) > #party-dialog[open] {
+  position: fixed; inset: 0; margin: auto; width: min(28rem, 94vw);
+  max-height: max-content; z-index: 1000;
+}
+body:not(.brisa-authenticated) > #party-dialog[open]::backdrop {
+  background: #03070c; backdrop-filter: blur(8px);
+}
+#party-dialog.google-only label,
+#party-dialog.google-only button[type="submit"],
+#party-dialog.google-only #reset-password,
+#party-dialog.google-only small { display: none !important; }
