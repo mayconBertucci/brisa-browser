@@ -45,6 +45,7 @@ const assets = new Map([
   ["/center.css", ["src/center.css", "text/css"]],
   ["/player.css", ["src/player.css", "text/css"]],
   ["/play-icon.png", ["src/play-icon.png", "image/png"]],
+  ["/play-icon.svg", ["src/play-icon.svg", "image/svg+xml"]],
   ["/manifest.webmanifest", ["src/manifest.webmanifest", "application/manifest+json"]],
   ["/sw.js", ["src/sw.js", "text/javascript"]],
   ["/pwa.js", ["src/pwa.js", "text/javascript"]],
