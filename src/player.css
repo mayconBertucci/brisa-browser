@@ -1303,3 +1303,13 @@ body:not(.brisa-authenticated) > #party-dialog[open]::backdrop {
 .picture[data-controls-visible] > .player-close-button { opacity: 1; pointer-events: auto; transform: translateY(0); }
 .picture > .player-close-button { transition: opacity .22s ease, transform .22s ease; }
 .picture:has(.playback-actions:focus-within) > .player-close-button { opacity: 1; pointer-events: auto; transform: translateY(0); }
+
+
+/* Keep the close control reachable and avoid browser tap-highlight flashes. */
+.picture button { -webkit-tap-highlight-color: transparent; }
+.picture .player-close-button:active { background: #ffffff2b; }
+.picture .playback-actions .icon-button:not(#play-toggle):active,
+.picture .playback-actions .fullscreen-toggle:active { background: #ffffff2b; }
+.picture:has(> .player-close-button:focus) > .player-close-button {
+  opacity: 1; pointer-events: auto; transform: translateY(0);
+}
