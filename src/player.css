@@ -369,6 +369,21 @@ summary.icon-button::-webkit-details-marker { display: none }
 body:has(:is(.native-fullscreen,.app-fullscreen)) { overflow: hidden }
 .watch-layout:is(.native-fullscreen,.app-fullscreen) { position: fixed; inset: 0; z-index: 20 }
 
+/* Visual fallback when Android refuses orientation lock in CSS fullscreen. */
+@media (orientation: portrait) and (max-width: 900px) and (pointer: coarse) {
+  .watch-layout.app-fullscreen.app-landscape-fallback {
+    inset: auto; top: 0; left: 100vw;
+    width: 100dvh; height: 100vw;
+    max-width: none; max-height: none;
+    transform: rotate(90deg); transform-origin: top left;
+  }
+}
+@media (orientation: landscape) and (max-width: 900px) and (pointer: coarse) {
+  .watch-layout.app-fullscreen.app-landscape-fallback {
+    inset: 0; width: 100%; height: 100%; transform: none;
+  }
+}
+
 #source-options:not(:has(#addon-stream-choices > *)), #episode-controls:not(:has(#addon-episodes > *)) { display: none }
 #source-options summary, #episode-menu summary { cursor: pointer; color: var(--mint); font-weight: 600; padding: .5rem .3rem }
 #source-options summary:focus-visible, #episode-menu summary:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px }
