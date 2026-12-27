@@ -164,7 +164,9 @@
     get("open-profile").replaceChildren(...(name ? [avatar(name, userPhoto), headerName] : [profileIcon.cloneNode(true)]));
     iconLabel(get("open-profile"), name ? "Meu perfil · " + name : "Entrar ou criar uma conta");
     join.querySelector('[value="create"]').textContent = currentShare() ? "Criar sala com este vídeo" : "Criar sala";
-    if (serverProfile?.accountId && /^[a-f0-9]{64}$/u.test(serverProfile.accountId)) scheduleAutoSync(true);
+    if (serverProfile?.accountId && /^[a-f0-9]{64}$/u.test(serverProfile.accountId)
+        && (lastAutoSyncAccount !== serverProfile.accountId || Date.now() - lastAutoSyncAt >= 60_000))
+      scheduleAutoSync(lastAutoSyncAccount !== serverProfile.accountId);
   }
 
   async function loadWebAccount() {
@@ -751,6 +753,7 @@
 
   function scheduleAutoSync(immediate = false) {
     if (!serverProfile?.accountId || !serverProfile?.email) return;
+    if (autoSyncTimer && !immediate) return;
     clearTimeout(autoSyncTimer);
     const wait = immediate ? 1200 : Math.max(8000, 60_000 - (Date.now() - lastAutoSyncAt));
     autoSyncTimer = window.setTimeout(() => {
