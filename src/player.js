@@ -4911,15 +4911,8 @@ new ResizeObserver(() => {
 }
 
 function fullscreenElement() {
-  if (playerBox.classList.contains("native-fullscreen") || playerBox.classList.contains("app-fullscreen")) return playerBox;
+  if (playerBox.classList.contains("native-fullscreen")) return playerBox;
   return documentFullscreenElement();
-}
-
-function shouldUseAppFullscreen() {
-  const mobile = window.matchMedia("(max-width: 900px) and (pointer: coarse)").matches;
-  const installed = window.matchMedia("(display-mode: standalone)").matches
-    || window.matchMedia("(display-mode: fullscreen)").matches || navigator.standalone === true;
-  return mobile && installed;
 }
 
 globalThis.brisaSetPlayerFullscreen = function (enabled) {
@@ -4935,15 +4928,6 @@ async function toggleFullscreen() {
     return;
   } else if (desktopFullscreen) {
     desktopFullscreen.postMessage(!fullscreenElement());
-    return;
-  } else if (shouldUseAppFullscreen()) {
-    const enabled = !playerBox.classList.contains("app-fullscreen");
-    playerBox.classList.toggle("app-fullscreen", enabled);
-    refreshFullscreen();
-    if (enabled) {
-      await lockMobileLandscape();
-      showPlaybackControls();
-    }
     return;
   }
   try {
@@ -4966,16 +4950,11 @@ async function toggleFullscreen() {
 async function lockMobileLandscape() {
   if (!window.matchMedia("(max-width: 900px) and (pointer: coarse)").matches) return false;
   const orientation = window.screen?.orientation;
-  if (typeof orientation?.lock !== "function") {
-    if (playerBox.classList.contains("app-fullscreen")) playerBox.classList.add("app-landscape-fallback");
-    return false;
-  }
+  if (typeof orientation?.lock !== "function") return false;
   try {
     await orientation.lock("landscape");
-    playerBox.classList.remove("app-landscape-fallback");
     return true;
   } catch {
-    if (playerBox.classList.contains("app-fullscreen")) playerBox.classList.add("app-landscape-fallback");
     return false;
   }
 }
@@ -4986,7 +4965,6 @@ function refreshFullscreen() {
   const full = !!fullscreenElement();
   if (!full) {
     picture.removeAttribute("data-controls-visible");
-    playerBox.classList.remove("app-landscape-fallback");
     unlockFullscreenOrientation();
   }
   const controls = get("episode-controls");
@@ -6069,13 +6047,12 @@ document.addEventListener("keydown", event => {
     event.preventDefault();
     return;
   }
-  if (event.key === "Escape" && (playerBox.classList.contains("native-fullscreen") || playerBox.classList.contains("app-fullscreen")) && !get("party-dialog").open) {
+  if (event.key === "Escape" && fullscreenElement() && !get("party-dialog").open) {
     event.preventDefault();
-    if (playerBox.classList.contains("app-fullscreen")) {
-      playerBox.classList.remove("app-fullscreen");
-      refreshFullscreen();
-    } else if (nativeFullscreen) nativeFullscreen.postMessage(false);
-    else desktopFullscreen?.postMessage(false);
+    if (nativeFullscreen) nativeFullscreen.postMessage(false);
+    else if (desktopFullscreen) desktopFullscreen.postMessage(false);
+    else if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    else document.webkitExitFullscreen?.();
     return;
   }
   if (!session || event.altKey || event.ctrlKey || event.metaKey || get("party-dialog").open

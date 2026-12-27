@@ -81,12 +81,12 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
 }
 #watch-party:is(:hover,[aria-expanded=true]) { background: #28443a }
 .watch-layout.room-active video::-webkit-media-controls-fullscreen-button,
-.watch-layout:is(.wrapper-fullscreen-only,:is(.native-fullscreen,.app-fullscreen)) video::-webkit-media-controls-fullscreen-button { display: none }
+.watch-layout:is(.wrapper-fullscreen-only,:is(.native-fullscreen)) video::-webkit-media-controls-fullscreen-button { display: none }
 .fullscreen-toggle {
   display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin-inline-start: auto; padding: 0;
   background: #132623; border-color: #7ba491; color: var(--text);
 }
-.watch-layout:is(:fullscreen,:is(.native-fullscreen,.app-fullscreen)) .fullscreen-toggle,
+.watch-layout:is(:fullscreen,:is(.native-fullscreen)) .fullscreen-toggle,
 .watch-layout.room-active .fullscreen-toggle,
 .watch-layout.wrapper-fullscreen-only .fullscreen-toggle { display: grid }
 .fullscreen-toggle:hover { background: #28443a }
@@ -100,7 +100,7 @@ main { max-width: 104rem; padding: clamp(1rem, 3.2vw, 3rem) }
   background: #111823f5; color: var(--text); border: 1px solid var(--border); border-radius: .7rem;
 }
 @media (hover: hover) {
-  .watch-layout:is(:fullscreen,:is(.native-fullscreen,.app-fullscreen)) .picture:not([data-controls-visible]) .playback-actions:not(:has(:focus-visible)):not(:has(details[open])) {
+  .watch-layout:is(:fullscreen,:is(.native-fullscreen)) .picture:not([data-controls-visible]) .playback-actions:not(:has(:focus-visible)):not(:has(details[open])) {
     opacity: 0; pointer-events: none;
   }
 }
@@ -346,43 +346,28 @@ summary.icon-button::-webkit-details-marker { display: none }
   #current-resolution { display: none }
 }
 #more-items:not([hidden]) { display: block; margin: .9rem auto 1.1rem }
-.watch-layout:is(:fullscreen,:is(.native-fullscreen,.app-fullscreen)):has(.screen:not([hidden])) {
+.watch-layout:is(:fullscreen,:is(.native-fullscreen)):has(.screen:not([hidden])) {
   display: grid; width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0; background: #080d0e;
   grid-template-rows: minmax(0,1fr);
 }
-.watch-layout:is(:fullscreen,:is(.native-fullscreen,.app-fullscreen)) .screen { position: relative; display: grid; grid-template-rows: minmax(0,1fr); align-self: stretch; min-height: 0; border: 0; border-radius: 0 }
-.watch-layout:is(:fullscreen,:is(.native-fullscreen,.app-fullscreen)) .picture { aspect-ratio: auto; max-height: none; min-height: 0 }
-.watch-layout:is(:fullscreen,:is(.native-fullscreen,.app-fullscreen)) .playback:not(:has([data-error="true"])) { display: none }
-.watch-layout:is(:fullscreen,:is(.native-fullscreen,.app-fullscreen)) .playback {
+.watch-layout:is(:fullscreen,:is(.native-fullscreen)) .screen { position: relative; display: grid; grid-template-rows: minmax(0,1fr); align-self: stretch; min-height: 0; border: 0; border-radius: 0 }
+.watch-layout:is(:fullscreen,:is(.native-fullscreen)) .picture { aspect-ratio: auto; max-height: none; min-height: 0 }
+.watch-layout:is(:fullscreen,:is(.native-fullscreen)) .playback:not(:has([data-error="true"])) { display: none }
+.watch-layout:is(:fullscreen,:is(.native-fullscreen)) .playback {
   position: absolute; inset: .65rem auto auto .65rem; max-width: 75%; padding: .5rem .85rem;
   background: #131f20; border-radius: .5rem; pointer-events: none;
 }
-.watch-layout:is(:fullscreen,:is(.native-fullscreen,.app-fullscreen)) #party-dock { overflow: auto }
-.watch-layout:is(:fullscreen,:is(.native-fullscreen,.app-fullscreen)) .room-panel:not([hidden]) { display: flex; flex-direction: column; min-height: 100% }
-.watch-layout:is(:fullscreen,:is(.native-fullscreen,.app-fullscreen)) .room-chat { flex: 1 1 9rem; min-height: 6rem }
+.watch-layout:is(:fullscreen,:is(.native-fullscreen)) #party-dock { overflow: auto }
+.watch-layout:is(:fullscreen,:is(.native-fullscreen)) .room-panel:not([hidden]) { display: flex; flex-direction: column; min-height: 100% }
+.watch-layout:is(:fullscreen,:is(.native-fullscreen)) .room-chat { flex: 1 1 9rem; min-height: 6rem }
 @media (max-width: 850px) {
-  .watch-layout:is(:fullscreen,:is(.native-fullscreen,.app-fullscreen)):has(.screen:not([hidden])):has(#party-dock:not([hidden])) { grid-template-rows: minmax(0,1fr) min(39vh,20rem) }
+  .watch-layout:is(:fullscreen,:is(.native-fullscreen)):has(.screen:not([hidden])):has(#party-dock:not([hidden])) { grid-template-rows: minmax(0,1fr) min(39vh,20rem) }
 }
 
 .watch-layout:-webkit-full-screen { margin: 0; background: #080d0e }
 
-body:has(:is(.native-fullscreen,.app-fullscreen)) { overflow: hidden }
-.watch-layout:is(.native-fullscreen,.app-fullscreen) { position: fixed; inset: 0; z-index: 20 }
-
-/* Visual fallback when Android refuses orientation lock in CSS fullscreen. */
-@media (orientation: portrait) and (max-width: 900px) and (pointer: coarse) {
-  .watch-layout.app-fullscreen.app-landscape-fallback {
-    inset: auto; top: 0; left: 100vw;
-    width: 100dvh; height: 100vw;
-    max-width: none; max-height: none;
-    transform: rotate(90deg); transform-origin: top left;
-  }
-}
-@media (orientation: landscape) and (max-width: 900px) and (pointer: coarse) {
-  .watch-layout.app-fullscreen.app-landscape-fallback {
-    inset: 0; width: 100%; height: 100%; transform: none;
-  }
-}
+body:has(:is(.native-fullscreen)) { overflow: hidden }
+.watch-layout:is(.native-fullscreen) { position: fixed; inset: 0; z-index: 20 }
 
 #source-options:not(:has(#addon-stream-choices > *)), #episode-controls:not(:has(#addon-episodes > *)) { display: none }
 #source-options summary, #episode-menu summary { cursor: pointer; color: var(--mint); font-weight: 600; padding: .5rem .3rem }
