@@ -1,4 +1,4 @@
-# Brisa 1.7.7
+# Brisa 1.8.0
 
 [Catálogo e favoritos](BRISA-PLAY-CINEMA.md) · [Verificação de complementos](BRISA-PLAY-STATUS.md) · [Brisa Play TV experimental no Windows](BRISA-PLAY-TV.md)
 
