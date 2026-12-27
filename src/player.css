@@ -1476,3 +1476,48 @@ body:not(.brisa-authenticated) > #party-dialog[open]::backdrop {
 @media (max-width: 430px) {
   .picture .playback-actions .media-actions > #media-mute { left: 9px; }
 }
+
+/* Chat da sala: hierarquia visual e layout responsivo */
+#room-panel { display:flex; flex-direction:column; min-height:0 }
+#room-panel > header h2 { display:flex; align-items:baseline; gap:.45rem; min-width:0; font-size:1.08rem; letter-spacing:-.02em }
+#room-code { color:var(--muted); font-size:.78rem; font-weight:500; letter-spacing:.04em }
+#room-members { display:flex; flex-wrap:nowrap; align-items:center; gap:.45rem; max-width:100%; max-height:none; padding:.2rem 0 .45rem; overflow-x:auto; overscroll-behavior-inline:contain; scrollbar-width:thin }
+#room-members li { display:flex; flex:0 0 auto; align-items:center; gap:.38rem; max-width:min(15rem,75vw); padding:.28rem .55rem .28rem .3rem; border:1px solid var(--border); border-radius:999px; background:var(--field); font-size:.78rem; white-space:nowrap }
+#room-members li > span:first-of-type { overflow:hidden; text-overflow:ellipsis }
+#room-members .avatar { width:1.55rem; height:1.55rem; flex:0 0 1.55rem }
+.member-voice { padding:.12rem .35rem; border-radius:999px; background:var(--selected); color:var(--mint); font-size:.68rem; font-weight:650 }
+.chat-bar { padding-block:.35rem; border-bottom:1px solid var(--border) }
+#room-chat { display:flex; flex-direction:column; align-items:stretch; min-height:12rem; height:clamp(14rem,35vh,28rem); gap:.72rem; padding:.85rem; margin:.25rem 0 .65rem; border:1px solid var(--border); border-radius:.8rem; background:linear-gradient(180deg,var(--field),color-mix(in srgb,var(--field) 92%,var(--surface))); overscroll-behavior:contain; scrollbar-color:var(--border) transparent }
+#room-chat:empty { justify-content:center; align-items:center }
+#room-chat:empty::before { content:"A conversa começa aqui. Envie uma mensagem para o grupo."; max-width:22rem; color:var(--muted); font-size:.88rem; line-height:1.55; text-align:center }
+#room-chat .chat-line { display:grid; grid-template-columns:2rem minmax(0,1fr); align-items:end; gap:.48rem; width:min(94%,34rem) }
+#room-chat .chat-line > div { min-width:0; padding:.58rem .72rem; border:1px solid var(--border); border-radius:.25rem .9rem .9rem .9rem; background:var(--surface); box-shadow:0 2px 8px #0002 }
+#room-chat .chat-line.chat-own { align-self:flex-end; grid-template-columns:minmax(0,1fr) 2rem }
+#room-chat .chat-line.chat-own .avatar { order:2 }
+#room-chat .chat-line.chat-own > div { border-color:#6b9b8a66; border-radius:.9rem .25rem .9rem .9rem; background:var(--selected) }
+#room-chat .chat-line strong { display:inline-block; max-width:72%; margin-right:.45rem; font-size:.8rem }
+#room-chat .chat-line time { font-size:.7rem }
+#room-chat .chat-line p { margin-top:.28rem; font-size:.94rem; line-height:1.48 }
+#room-chat .chat-line blockquote { margin:.35rem 0; padding:.35rem .55rem; border-left:2px solid var(--mint); border-radius:.2rem; background:#0002; color:var(--muted); font-size:.8rem; overflow-wrap:anywhere }
+#room-chat .chat-answer { float:right; min-width:1.7rem; min-height:1.7rem; padding:.1rem .35rem; margin:.2rem 0 0 .35rem; border-color:transparent; background:transparent; color:var(--muted) }
+#chat-reply:not([hidden]) { display:flex; align-items:center; justify-content:space-between; gap:.6rem; padding:.5rem .65rem; border:1px solid var(--border); border-radius:.6rem; background:var(--field); color:var(--muted); font-size:.82rem }
+#chat-reply span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#chat-form { display:flex; align-items:center; gap:.55rem; padding-top:.25rem }
+#chat-form input { min-width:0; flex:1; border-radius:999px; padding-inline:.95rem }
+#chat-form button { flex:0 0 2.8rem; width:2.8rem; height:2.8rem; border-radius:50% }
+#large-chat { display:flex; flex-direction:column; overflow:hidden }
+#large-chat[open] { display:flex }
+#large-chat #room-panel { width:100%; min-height:0; overflow:hidden }
+#large-chat #room-chat { flex:1 1 auto; min-height:0; height:auto }
+@media (max-width:850px) {
+  #party-dock #room-panel { padding:.8rem }
+  #party-dock #room-chat { height:clamp(13rem,38dvh,24rem); min-height:11rem }
+}
+@media (max-width:540px) {
+  #room-panel > header h2 { font-size:1rem }
+  #room-panel .room-actions { gap:.3rem }
+  #room-chat { padding:.65rem; gap:.6rem }
+  #room-chat .chat-line { width:98%; grid-template-columns:1.75rem minmax(0,1fr) }
+  #room-chat .chat-line.chat-own { grid-template-columns:minmax(0,1fr) 1.75rem }
+  #room-chat .chat-line .avatar { width:1.7rem; height:1.7rem }
+}
