@@ -32,7 +32,7 @@ for icon in png_icons:
         raise SystemExit(f"Icon URL must be a same-origin absolute path: {src!r}")
     path = ROOT / "src" / Path(parsed.path).name
     data = path.read_bytes()
-    if data[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise SystemExit(f"Invalid PNG signature: {path}")
     offset = 8
     width = height = None
