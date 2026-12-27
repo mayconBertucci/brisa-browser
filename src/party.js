@@ -1213,6 +1213,13 @@
         label.textContent = member.name + (member.peer === state.host ? " (anfitrião)" : "")
           + (member.peer === state.self ? " (você)" : "");
         person.append(avatar(member.name, member.photo), label);
+        if (member.voice) {
+          const voice = document.createElement("span");
+          voice.className = "member-voice";
+          voice.textContent = "Mic ligado";
+          voice.setAttribute("aria-label", "Microfone ligado");
+          person.append(voice);
+        }
         return person;
       }));
     }
