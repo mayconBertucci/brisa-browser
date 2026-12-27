@@ -448,7 +448,7 @@ function firestoreData(document) {
   return Object.fromEntries(Object.entries(fields).map(([key, item]) => [key, value(item)]));
 }
 
-async function friendsFirestore(account) {
+async function friendsFirestore(account, data) {
   const identity = await restoreFirebaseAccount(account.refresh);
   const active = sessions.get(account.digest);
   if (active && active.id === account.id) active.refresh = identity.refresh;
