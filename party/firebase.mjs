@@ -83,11 +83,12 @@ function cleanName(value) {
   return typeof value === "string" ? value.replace(/[\p{C}]/gu, "").trim().slice(0, 48) : "";
 }
 
-async function confirmAccount(idToken, refresh, google = null) {
+async function confirmAccount(idToken, refresh, google = null, requireGoogle = false) {
   const { users } = await googleIdentity("lookup", { idToken }, !!google);
   const account = users?.[0];
   if (!account?.localId || !account.emailVerified || account.disabled) return null;
   const provider = account.providerUserInfo?.find(item => item.providerId === "google.com");
+  if (requireGoogle && !provider) return null;
   const googlePhoto = provider?.photoUrl || google?.photoUrl || "";
   const googleName = cleanName(provider?.displayName) || cleanName(google?.displayName) || cleanName(google?.fullName);
   return {
@@ -191,7 +192,7 @@ export async function restoreFirebaseAccount(refresh) {
   }
   if (!response.ok) throw new IdentityError(401, "Sua sessão expirou. Entre novamente.");
   const { id_token: idToken, refresh_token: next } = await response.json();
-  const account = await confirmAccount(idToken, next || refresh);
-  if (!account) throw new IdentityError(401, "Entre com um endereço de e-mail confirmado.");
+  const account = await confirmAccount(idToken, next || refresh, null, true);
+  if (!account) throw new IdentityError(401, "Entre com uma conta Google verificada.");
   return account;
 }
