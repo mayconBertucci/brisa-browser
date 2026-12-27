@@ -45,6 +45,9 @@ const assets = new Map([
   ["/center.css", ["src/center.css", "text/css"]],
   ["/player.css", ["src/player.css", "text/css"]],
   ["/play-icon.png", ["src/play-icon.png", "image/png"]],
+  ["/manifest.webmanifest", ["src/manifest.webmanifest", "application/manifest+json"]],
+  ["/sw.js", ["src/sw.js", "text/javascript"]],
+  ["/pwa.js", ["src/pwa.js", "text/javascript"]],
   ["/player-logos.js", ["src/player-logos.js", "text/javascript"]],
   ["/player.js", ["src/player.js", "text/javascript"]],
   ["/party.js", ["src/party.js", "text/javascript"]],
@@ -837,7 +840,10 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       const file = assets.get(path);
       if (file) {
         const contentType = file.mime.startsWith("image/") ? file.mime : file.mime + "; charset=utf-8";
-        const assetHeaders = { ...headers, "Content-Type": contentType };
+        const assetHeaders = { ...headers, "Content-Type": contentType,
+        ...(path === "/sw.js" ? { "Service-Worker-Allowed": "/" } : {}),
+        ...(path === "/manifest.webmanifest" ? { "Cache-Control": "public, max-age=3600" } : {}),
+      };
         let data = file.data;
         if (file.mime === "text/html" && googleId) {
           // GIS applies the loader's nonce to the style element it creates.
