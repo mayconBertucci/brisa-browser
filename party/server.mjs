@@ -46,6 +46,8 @@ const assets = new Map([
   ["/player.css", ["src/player.css", "text/css"]],
   ["/play-icon.png", ["src/play-icon.png", "image/png"]],
   ["/play-icon.svg", ["src/play-icon.svg", "image/svg+xml"]],
+  ["/play-icon-192.png", ["src/play-icon-192.png", "image/png"]],
+  ["/play-icon-512.png", ["src/play-icon-512.png", "image/png"]],
   ["/manifest.webmanifest", ["src/manifest.webmanifest", "application/manifest+json"]],
   ["/sw.js", ["src/sw.js", "text/javascript"]],
   ["/pwa.js", ["src/pwa.js", "text/javascript"]],
@@ -279,8 +281,21 @@ async function libraryRequest(account, data) {
   if (writing && ["FAILED_PRECONDITION", "ALREADY_EXISTS", "ABORTED", "NOT_FOUND"].includes(result.error?.status)) {
     fail(409, "Outra alteração ocorreu. Sincronize novamente.");
   }
+  if (!response.ok) {
+    const status = result.error?.status;
+    if (response.status === 403 || status === "PERMISSION_DENIED") {
+      fail(403, "O Firestore recusou o acesso. Publique as regras atualizadas de firestore.rules no projeto Firebase e tente novamente.");
+    }
+    if (response.status === 401 || status === "UNAUTHENTICATED") {
+      fail(401, "A sessão do Google expirou. Saia e entre novamente para sincronizar.");
+    }
+    if (response.status === 429 || status === "RESOURCE_EXHAUSTED") {
+      fail(429, "O limite temporário do Firebase foi atingido. Aguarde um pouco e tente novamente.");
+    }
+    fail(503, "Falha no Firestore (" + (status || response.status) + ").");
+  }
   const payload = result.fields?.payload?.stringValue;
-  if (!response.ok || !result.updateTime || !validStoredPayload(payload)) fail(503, "Não foi possível acessar a cópia da conta.");
+  if (!result.updateTime || !validStoredPayload(payload)) fail(503, "O Firestore retornou uma cópia inválida.");
   return { revision: result.updateTime, payload };
 }
 
