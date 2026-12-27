@@ -564,7 +564,7 @@ function renderResume() {
   area.append(makeShelf("Continuar assistindo", entries, true, item => {
     if (item.resumeAddon) {
       const addon = resumeAddonEntry(item);
-      if (addon) return void openAddonEntry(addon, true, item);
+      if (addon) return void openInfo(addon, item);
       return feedback("A fonte deste título não está mais disponível.", true);
     }
     if (item.local) {
@@ -4643,7 +4643,7 @@ let initialView;
 try { initialView = JSON.parse(localStorage.getItem(LIBRARY_VIEW_KEY) ?? "null"); } catch {}
 const initialList = playlists.has(initialView?.list) && !playlists.get(initialView.list).disabled ? initialView.list : [...playlists.values()].find(item=>!item.disabled)?.key;
 updatePlaylistOptions(initialList);
-function openInfo(entry) {
+function openInfo(entry, resumeItem) {
   const panel = get("info-dialog");
   setArtwork(get("info-art"),entry.background || entry.art);
   get("info-title").textContent = entry.title;
@@ -4666,7 +4666,7 @@ function openInfo(entry) {
     entry.mode === "live" ? "Assistir ao vivo" : "Assistir";
   play.onclick = () => {
     panel.close();
-    if (entry.addon) void openAddonEntry(entry, entry.addon.type !== "series");
+    if (entry.addon) void openAddonEntry(entry, true, resumeItem);
     else {
       if (selectEntry) selectEntry(entry);
       else start(entry);
