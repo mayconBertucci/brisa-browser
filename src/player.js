@@ -3999,9 +3999,18 @@ async function openAddonEntry(entry, autoplay = true, resumeItem) {
     } else {
       renderEpisodes(entry, episodes, preferredId, request, autoplay);
     }
-  } catch {
-    if (!request.signal.aborted) addonStatus.textContent = type === "series"
-      ? "Não foi possível consultar os episódios." : "Não foi possível consultar as fontes deste item.";
+  } catch (error) {
+    if (!request.signal.aborted) {
+      addonStatus.textContent = type === "series"
+        ? "Não foi possível consultar os episódios. Verifique sua conexão e tente novamente."
+        : "Não foi possível consultar as fontes deste item. Verifique sua conexão e tente novamente.";
+      const retry = makeButton("Tentar novamente");
+      retry.addEventListener("click", () => {
+        if (!request.signal.aborted) void openAddonEntry(entry, autoplay, resumeItem);
+      });
+      addonChoices.replaceChildren(retry);
+      console.warn("Brisa Play: falha ao preparar conteúdo do complemento", error);
+    }
   } finally {
     loading(request);
   }
@@ -4649,7 +4658,10 @@ const initialList = playlists.has(initialView?.list) && !playlists.get(initialVi
 updatePlaylistOptions(initialList);
 function openInfo(entry, resumeItem) {
   const panel = get("info-dialog");
-  setArtwork(get("info-art"),entry.background || entry.art);
+  const infoArt = get("info-art");
+  setArtwork(infoArt, entry.background || entry.art);
+  infoArt.dataset.fit = entry.background ? "cover" : "contain";
+  panel.dataset.contentMode = entry.mode === "live" ? "live" : "vod";
   get("info-title").textContent = entry.title;
   get("info-meta").textContent = [entry.year,entry.genre || entry.genres?.join(" · "),entry.runtime].filter(Boolean).join("  ·  ");
   showRating(get("info-score"),entry.rating);
@@ -4671,18 +4683,14 @@ function openInfo(entry, resumeItem) {
   play.onclick = () => {
     panel.close();
     if (entry.addon) {
-      // showAddonSources() reveals the player synchronously before the first await,
-      // so fullscreen can still be requested within this user gesture.
+      // Reveal the player immediately; source lookup continues asynchronously.
+      // Fullscreen is deliberately user-controlled through the player toolbar.
       void openAddonEntry(entry, true, resumeItem);
-      void toggleFullscreen();
-    } else {
-      if (selectEntry) selectEntry(entry);
-      else start(entry);
-      if (!get("screen").hidden) {
-        get("screen").scrollIntoView({ block: "start" });
-        void toggleFullscreen();
-      }
+      return;
     }
+    if (selectEntry) selectEntry(entry);
+    else start(entry);
+    if (!get("screen").hidden) get("screen").scrollIntoView({ block: "start" });
   };
   const row = get("info-row");
   const related = relatedAddonTitles(entry);
@@ -4770,13 +4778,11 @@ get("feature-play").addEventListener("click", () => {
   if (!featured) return;
   if (featured.addon) {
     void openAddonEntry(featured, true);
-    void toggleFullscreen();
     return;
   }
   start(featured);
   get("screen").scrollIntoView({ block: "nearest" });
   video.focus({ preventScroll: true });
-  void toggleFullscreen();
 });
 
 const playerBox = get("watch-layout");
