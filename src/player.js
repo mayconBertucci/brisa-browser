@@ -1051,9 +1051,10 @@ function makeCard(entry, builtIn, selectEntry, removeEntry) {
   card.dataset.entry = entry.key ?? "";
   if (session?.entry === entry) card.setAttribute("aria-current", "true");
     card.addEventListener("click", () => {
-      // Open details for every catalog item. Resolve sources and play only after
-      // the user explicitly chooses the playback action in the details dialog.
-      openInfo(entry);
+      // Shelves may provide a specialized selection flow (notably Continue Watching).
+      // Preserve it so resume metadata and the saved episode/position reach playback.
+      if (selectEntry) selectEntry(entry);
+      else openInfo(entry);
     });
 
   const art = document.createElement("span");
@@ -4657,7 +4658,9 @@ let initialView;
 try { initialView = JSON.parse(localStorage.getItem(LIBRARY_VIEW_KEY) ?? "null"); } catch {}
 const initialList = playlists.has(initialView?.list) && !playlists.get(initialView.list).disabled ? initialView.list : [...playlists.values()].find(item=>!item.disabled)?.key;
 updatePlaylistOptions(initialList);
+let infoRequestId = 0;
 function openInfo(entry, resumeItem) {
+  const requestId = ++infoRequestId;
   const panel = get("info-dialog");
   const infoArt = get("info-art");
   setArtwork(infoArt, entry.background || entry.art);
@@ -4697,6 +4700,44 @@ function openInfo(entry, resumeItem) {
   const related = relatedAddonTitles(entry);
   get("info-related").hidden = !related.length;
   renderRelatedTitles(row, related, openInfo, () => play);
+
+  // Catalog cards can contain only the provider's short listing data. Hydrate
+  // the details dialog itself so synopsis, artwork, year, rating and suggestions
+  // are available before the user presses Play. This also covers live channels.
+  if (entry.addon) {
+    const hydrate = entry.mode === "live"
+      ? previewMetadata(entry, true).then(meta => ({ details: meta }))
+      : loadEntryMetadata(entry, AbortSignal.timeout(9000));
+    void hydrate.then(({ details, records = [] } = {}) => {
+      if (!details || requestId !== infoRequestId || !panel.open) return;
+      const fields = addonDetails(details, entry.addon.manifestUrl);
+      for (const record of records) {
+        if (!record || record === details) continue;
+        const fallback = addonDetails(record, entry.addon.manifestUrl);
+        for (const key of ["description", "descriptionPt", "art", "background", "scene", "runtime",
+          "year", "rating", "trailerId"]) fields[key] ||= fallback[key];
+        if (!fields.genres.length) fields.genres = fallback.genres;
+      }
+      for (const key of ["description", "descriptionPt", "art", "background", "scene", "runtime",
+        "year", "rating", "trailerId", "genres"]) {
+        if (fields[key] && (!Array.isArray(fields[key]) || fields[key].length) && !entry[key]) entry[key] = fields[key];
+      }
+      if (entry.descriptionPt || entry.description) get("info-note").textContent = entry.descriptionPt || entry.description;
+      get("info-meta").textContent = [entry.year, entry.genre || entry.genres?.join(" · "), entry.runtime]
+        .filter(Boolean).join("  ·  ");
+      showRating(get("info-score"), entry.rating);
+      if (entry.background || entry.art) {
+        setArtwork(infoArt, entry.background || entry.art);
+        infoArt.dataset.fit = entry.background ? "cover" : "contain";
+      }
+      trailer.hidden = !/^[\\w-]{11}$/.test(entry.trailerId || "");
+      if (!trailer.hidden) trailer.href = "https://www.youtube.com/watch?v=" + entry.trailerId;
+      else trailer.removeAttribute("href");
+      const enriched = relatedAddonTitles(entry);
+      get("info-related").hidden = !enriched.length;
+      renderRelatedTitles(row, enriched, openInfo, () => play);
+    }).catch(() => {});
+  }
   panel.onkeydown = event => {
     if (event.target.closest(".featured-actions, #info-close")) enterRelatedTitles(event, row);
   };
