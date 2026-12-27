@@ -704,13 +704,14 @@
   const syncForm = get("library-sync-form");
   const syncStatus = get("library-sync-status");
   let syncAttempt = 0;
+  let lastSyncStatus = "";
+  function setSyncStatus(value) { lastSyncStatus = value; syncStatus.textContent = value; }
   let lastAutoSyncAccount = "";
   let lastAutoSyncAt = 0;
   let autoSyncTimer = null;
   let syncRunning = false;
   let syncPending = false;
   profileDialog.addEventListener("close", () => {
-    syncStatus.textContent = "";
     syncDetails.open = false;
   });
   async function syncAccountLibrary(silent = false) {
@@ -722,7 +723,7 @@
     const check = () => {
       if (attempt !== syncAttempt || serverProfile?.accountId !== accountId) throw Error("A conta mudou. Sincronize novamente.");
     };
-    if (!silent) syncStatus.textContent = "Sincronizando listas, favoritos e histórico…";
+    if (!silent) setSyncStatus("Sincronizando listas, favoritos e histórico…");
     try {
       const { payload, revision } = await api("library", { action: "read", accountId });
       if (typeof payload !== "string" || typeof revision !== "string" || !!payload !== !!revision) throw Error("Cópia inválida.");
@@ -742,12 +743,12 @@
       try { plan.apply(); } finally { window.__brisaCloudApplying = false; }
       lastAutoSyncAccount = accountId;
       lastAutoSyncAt = Date.now();
-      if (!silent) syncStatus.textContent = "Sincronização concluída · " + plan.snapshot.sources.length + " fontes · "
-        + plan.snapshot.viewing.length + " itens em Continuar assistindo · " + plan.snapshot.favorites.length + " favoritos.";
+      if (!silent) setSyncStatus("Sincronização concluída · " + plan.snapshot.sources.length + " fontes · "
+        + plan.snapshot.viewing.length + " itens em Continuar assistindo · " + plan.snapshot.favorites.length + " favoritos.");
     } catch (error) {
       if (error.status === 409) syncPending = true;
-      if (!silent) syncStatus.textContent = error.status === 404
-        ? "O servidor ainda não oferece sincronização." : error.message || "Falha na sincronização.";
+      setSyncStatus((silent ? "A sincronização automática falhou: " : "") + (error.status === 404
+        ? "O servidor ainda não oferece sincronização." : error.message || "Falha na sincronização."));
     } finally {
       syncRunning = false;
       if (syncPending) { syncPending = false; scheduleAutoSync(false); }
@@ -781,6 +782,7 @@
     profilePhoto.value = "";
     chosenPhoto = "";
     profileStatus.textContent = Object.keys(localProfile).length ? localProfileNotice : "";
+    syncStatus.textContent = lastSyncStatus;
     get("profile-preview").replaceChildren(avatar(user, userPhoto));
     if (!profileDialog.open) profileDialog.showModal();
   }
