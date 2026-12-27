@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE = "brisa-play-shell-v4";
+const CACHE = "brisa-play-shell-v5";
 const SHELL = [
   "/brisa-play/",
   "/center.css",
@@ -15,6 +15,7 @@ const SHELL = [
   "/mpegts.js",
   "/play-icon.svg",
   "/play-icon-192.png",
+  "/play-icon-512.png",
   "/player-catalog.json"
 ];
 const STATIC = new Set(SHELL.filter(path => path !== "/brisa-play/"));

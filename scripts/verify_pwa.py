@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parents[1]
 manifest = json.loads((ROOT / "src/manifest.webmanifest").read_text(encoding="utf-8"))
 server = (ROOT / "party/server.mjs").read_text(encoding="utf-8")
+service_worker = (ROOT / "src/sw.js").read_text(encoding="utf-8")
 pwa = (ROOT / "src/pwa.js").read_text(encoding="utf-8")
 html = (ROOT / "src/player.html").read_text(encoding="utf-8")
 
@@ -22,12 +23,16 @@ if manifest.get("display") not in {"standalone", "fullscreen", "minimal-ui"}:
     raise SystemExit("Manifest display mode is not installable")
 
 icons = manifest.get("icons", [])
-png_192 = [item for item in icons if item.get("type") == "image/png" and item.get("sizes") == "192x192"]
-svg_512 = [item for item in icons if item.get("type") == "image/svg+xml" and item.get("sizes") == "512x512"]
-if not png_192 or not svg_512:
-    raise SystemExit("Manifest must advertise 192x192 PNG and 512x512 SVG icons")
+required_pngs = {"192x192", "512x512"}
+png_icons = [item for item in icons if item.get("type") == "image/png"]
+png_sizes = {item.get("sizes") for item in png_icons}
+missing = required_pngs - png_sizes
+if missing:
+    raise SystemExit(f"Manifest must advertise PNG icons at 192x192 and 512x512; missing: {sorted(missing)}")
 
-for icon in png_192:
+for icon in png_icons:
+    size = icon.get("sizes")
+    expected = int(size.split("x", 1)[0]) if isinstance(size, str) and "x" in size else None
     src = icon.get("src", "")
     parsed = urlparse(src)
     if parsed.scheme or parsed.netloc or not src.startswith("/"):
@@ -57,12 +62,17 @@ for icon in png_192:
                 raise SystemExit(f"Unexpected bytes after PNG IEND: {path}")
             break
         offset = end
-    if not saw_iend or width != height or width != 192:
-        raise SystemExit(f"Incomplete or unexpected PNG dimensions: {path} ({width}x{height})")
+    if not saw_iend or width != height or width != expected:
+        raise SystemExit(f"Incomplete or unexpected PNG dimensions: {path} ({width}x{height}, expected {expected}x{expected})")
     if src not in server:
         raise SystemExit(f"Server does not expose manifest icon path {src}")
+    if src not in service_worker:
+        raise SystemExit(f"Service worker shell does not cache manifest icon path {src}")
 
-for icon in svg_512:
+svg_icons = [item for item in icons if item.get("type") == "image/svg+xml" and item.get("sizes") == "512x512"]
+if not svg_icons:
+    raise SystemExit("Manifest must retain the 512x512 SVG icon as a scalable fallback")
+for icon in svg_icons:
     src = icon.get("src", "")
     parsed = urlparse(src)
     if parsed.scheme or parsed.netloc or not src.startswith("/"):
@@ -81,4 +91,4 @@ if "beforeinstallprompt" not in pwa or 'serviceWorker.register("/sw.js"' not in 
 if 'scope: "/brisa-play/"' not in pwa or 'Service-Worker-Allowed": "/brisa-play/"' not in server:
     raise SystemExit("Service worker scope must match the Brisa Play manifest scope")
 
-print("PWA manifest, 192/512 icons, iOS metadata and scoped service worker are valid.")
+print("PWA manifest, 192/512 PNG icons, SVG fallback, iOS metadata and scoped service worker are valid.")

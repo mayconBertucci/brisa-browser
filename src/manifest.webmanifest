@@ -20,6 +20,12 @@
       "purpose": "any"
     },
     {
+      "src": "/play-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
       "src": "/play-icon.svg",
       "sizes": "512x512",
       "type": "image/svg+xml",
