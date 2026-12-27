@@ -236,6 +236,9 @@ const MEDIA_ACCESS_ERRORS = new Map([
   [451, "A origem informou uma restrição legal para esta transmissão (HTTP 451)."],
 ]);
 const sources = new Map();
+function notifyAccountLibraryChanged() {
+  if (!window.__brisaCloudApplying) window.dispatchEvent(new Event("brisa-library-changed"));
+}
 let libraryView = "catalog";
 let filterMode = "all";
 let session = null;
@@ -311,7 +314,7 @@ try {
 
 function persistViewing() {
   viewing = new Map([...viewing].sort((a,b) => b[1].updated - a[1].updated).slice(0, HISTORY_LIMIT));
-  try { localStorage.setItem(HISTORY_KEY, JSON.stringify([...viewing.values()])); } catch {}
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify([...viewing.values()])); notifyAccountLibraryChanged(); } catch {}
 }
 
 function historyKey(entry) {
@@ -345,7 +348,7 @@ function markWatched(key) {
   if (!key || !/^(?:movie|series):/.test(key) || watched.has(key)) return;
   watched.add(key);
   if (watched.size > 300) watched.delete(watched.values().next().value);
-  try { localStorage.setItem(watchedKey,JSON.stringify([...watched])); } catch {}
+  try { localStorage.setItem(watchedKey,JSON.stringify([...watched])); notifyAccountLibraryChanged(); } catch {}
 }
 function incompleteAddonVideo(entry, duration) {
   const info = entry.mediaInfo;
@@ -522,7 +525,7 @@ function toggleSaved(entry) {
   if (!id) return false;
   const next = new Set(savedTitleIds);
   if (!next.delete(id)) next.add(id);
-  try { localStorage.setItem(SAVED_TITLES_KEY, JSON.stringify([...next])); }
+  try { localStorage.setItem(SAVED_TITLES_KEY, JSON.stringify([...next])); notifyAccountLibraryChanged(); }
   catch {
     feedback("Não foi possível salvar sua lista neste dispositivo.", true);
     return isSaved(entry);
@@ -653,6 +656,7 @@ function savePlaylists() {
           streamSpecVersion: streamSpecs ? ADDON_STREAM_SPEC_VERSION : undefined };
     })));
     localStorage.removeItem(LEGACY_PLAYLISTS_KEY);
+    notifyAccountLibraryChanged();
     return true;
   } catch { return false; }
 }
@@ -3957,7 +3961,7 @@ get("cancel-next-episode").addEventListener("click", () => {
   (nextEpisode.hidden ? mediaPlay : nextEpisode).focus({ preventScroll: true });
 });
 autoplayNextSetting.addEventListener("change", () => {
-  try { localStorage.setItem(NEXT_EPISODE_KEY, autoplayNextSetting.checked ? "on" : "off"); } catch {}
+  try { localStorage.setItem(NEXT_EPISODE_KEY, autoplayNextSetting.checked ? "on" : "off"); notifyAccountLibraryChanged(); } catch {}
   if (!autoplayNextSetting.checked) cancelNextEpisode(session);
 });
 
