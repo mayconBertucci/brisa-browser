@@ -16,7 +16,6 @@ const SHELL = [
   "/play-icon.png",
   "/play-icon.svg",
   "/play-icon-192.png",
-  "/play-icon-512.png",
   "/player-catalog.json"
 ];
 const STATIC = new Set(SHELL.filter(path => path !== "/brisa-play/"));
