@@ -6001,7 +6001,7 @@ function showPlaybackControls({ schedule = true } = {}) {
   window.clearTimeout(controlsHideTimer);
   picture.setAttribute("data-controls-visible", "");
   if (!schedule || video.paused || video.ended || document.hidden ||
-      hasKeyboardPlaybackFocus() || stopButton === document.activeElement ||
+      hasKeyboardPlaybackFocus() ||
       playbackActions.querySelector("details[open]")) return;
   controlsHideTimer = window.setTimeout(() => {
     if (video.paused || video.ended || hasKeyboardPlaybackFocus() ||
@@ -6031,7 +6031,7 @@ picture.addEventListener("pointerdown", event => {
 });
 picture.addEventListener("pointerleave", event => {
   if (event.pointerType === "touch") return;
-  if (!video.paused && !hasKeyboardPlaybackFocus() && !hasKeyboardPlaybackFocus() &&
+  if (!video.paused && !hasKeyboardPlaybackFocus() &&
       !playbackActions.querySelector("details[open]")) {
     window.clearTimeout(controlsHideTimer);
     controlsHideTimer = window.setTimeout(() => picture.removeAttribute("data-controls-visible"), 500);
