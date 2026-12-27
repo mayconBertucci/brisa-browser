@@ -610,42 +610,40 @@
     } finally { submit.disabled = false; }
   });
 
-  // v1 = salt (16 bytes), IV (12 bytes), ciphertext and GCM tag. Bind to the account.
-  async function libraryCipher(owner, password, payload, sources) {
-    const encoder = new TextEncoder();
-    const bytes = payload ? Uint8Array.from(atob(payload.slice(3)), c => c.charCodeAt(0)) : null;
-    const salt = bytes ? bytes.slice(0, 16) : crypto.getRandomValues(new Uint8Array(16));
-    const iv = bytes ? bytes.slice(16, 28) : crypto.getRandomValues(new Uint8Array(12));
-    const material = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveKey"]);
-    const key = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 600000 },
-      material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-    const options = { name: "AES-GCM", iv, additionalData: encoder.encode("brisa-library:v1:" + owner) };
-    if (bytes) {
-      if (!payload.startsWith("v1.")) throw Error("Versão da cópia incompatível.");
+  // v2 uses Firestore account access rules, not end-to-end encryption.
+  // Project administrators can access the stored library payload.
+  function libraryPayload(payload, sources) {
+    if (payload) {
+      if (!payload.startsWith("v2.")) {
+        if (payload.startsWith("v1.")) throw Error("Esta conta possui uma cópia antiga protegida por senha. A migração será tratada separadamente; a cópia antiga não foi alterada.");
+        throw Error("Versão da cópia incompatível.");
+      }
       try {
-        const clear = await crypto.subtle.decrypt(options, key, bytes.slice(28));
-        return JSON.parse(new TextDecoder().decode(clear));
-      } catch { throw Error("Senha incorreta ou cópia danificada. Nenhuma lista foi alterada."); }
+        const binary = atob(payload.slice(3));
+        const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+        const value = JSON.parse(new TextDecoder().decode(bytes));
+        if (!Array.isArray(value)) throw Error();
+        return value;
+      } catch (error) {
+        if (error.message?.includes("cópia antiga")) throw error;
+        throw Error("Cópia inválida ou danificada.");
+      }
     }
-    const sealed = await crypto.subtle.encrypt(options, key, encoder.encode(JSON.stringify(sources)));
-    const packed = new Uint8Array(28 + sealed.byteLength);
-    packed.set(salt);
-    packed.set(iv, 16);
-    packed.set(new Uint8Array(sealed), 28);
-    if (packed.length > 307000) throw Error("As fontes ultrapassam o tamanho máximo da cópia.");
-    let raw = "";
-    for (let i = 0; i < packed.length; i += 8192) raw += String.fromCharCode(...packed.subarray(i, i + 8192));
-    return "v1." + btoa(raw);
+    const bytes = new TextEncoder().encode(JSON.stringify(sources));
+    if (bytes.length > 307000) throw Error("As fontes ultrapassam o tamanho máximo da cópia.");
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+    }
+    return "v2." + btoa(binary);
   }
 
   const syncDetails = get("library-sync");
   const syncForm = get("library-sync-form");
-  const syncPassword = get("library-password");
   const syncStatus = get("library-sync-status");
   let syncAttempt = 0;
   profileDialog.addEventListener("close", () => {
     syncAttempt++;
-    syncPassword.value = "";
     syncStatus.textContent = "";
     syncDetails.open = false;
   });
@@ -655,10 +653,8 @@
     const profile = serverProfile, accountId = profile?.accountId;
     if (button.disabled || !profile?.email || !/^[a-f0-9]{64}$/u.test(accountId)) return;
     const attempt = ++syncAttempt;
-    const password = syncPassword.value;
-    syncPassword.value = "";
     button.disabled = true;
-    syncStatus.textContent = "Verificando a cópia da conta…";
+    syncStatus.textContent = "Sincronizando suas fontes…";
     try {
       const saved = localStorage.getItem(PLAYLISTS_KEY);
       const local = JSON.stringify(librarySnapshot(accountId));
@@ -670,18 +666,18 @@
       }
       const { payload, revision } = await api("library", { action: "read", accountId });
       if (typeof payload !== "string" || typeof revision !== "string" || !!payload !== !!revision) throw Error("Cópia inválida.");
-      const remote = payload ? await libraryCipher(accountId, password, payload) : [];
+      const remote = payload ? libraryPayload(payload) : [];
       check();
       const plan = mergeLibrary(accountId, remote);
       if (!plan.sources.length) throw Error("Não há fontes online disponíveis para esta conta.");
       if (JSON.stringify(plan.sources) !== JSON.stringify(remote)) {
-        const encrypted = await libraryCipher(accountId, password, null, plan.sources);
+        const encoded = libraryPayload(null, plan.sources);
         check();
-        await api("library", { action: "save", accountId, revision, payload: encrypted });
+        await api("library", { action: "save", accountId, revision, payload: encoded });
         check();
       }
       plan.apply();
-      syncStatus.textContent = "Fontes na conta: " + plan.sources.length + ". Adicionadas neste computador: " + plan.added + ".";
+      syncStatus.textContent = "Sincronização concluída. Fontes na conta: " + plan.sources.length + ". Adicionadas neste dispositivo: " + plan.added + ".";
     } catch (error) {
       if (attempt === syncAttempt) syncStatus.textContent = error.status === 404
         ? "O servidor ainda não oferece sincronização." : error.message || "Falha na sincronização.";

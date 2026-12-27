@@ -368,12 +368,10 @@
       </form>
       <details id="library-sync" hidden>
         <summary>Sincronizar listas e complementos</summary>
-        <p>Junta as fontes online deste perfil com as da conta acima. Links com dados de acesso serão criptografados. Arquivos e histórico ficam neste computador.</p>
-        <p>As fontes continuam disponíveis aqui ao sair da conta. Use apenas um perfil do navegador de uso pessoal. Remoções locais não apagam a cópia da conta.</p>
+        <p>Combina as fontes online deste dispositivo com as fontes salvas na sua conta Google. A sincronização usa a sessão da conta, sem uma segunda senha.</p>
+        <p><strong>Privacidade:</strong> o acesso é limitado à sua conta pelas regras do Firestore, mas os links são armazenados sem criptografia ponta a ponta. Administradores do projeto Firebase podem acessá-los. Não sincronize fontes com credenciais que você não queira guardar na nuvem.</p>
+        <p>Arquivos locais e histórico de reprodução ainda permanecem neste dispositivo. A sincronização atual combina fontes; remoções não apagam automaticamente a cópia da nuvem.</p>
         <form id="library-sync-form" autocomplete="off">
-          <label for="library-password">Senha da cópia (12 caracteres ou mais)</label>
-          <input id="library-password" type="password" minlength="12" maxlength="256" required autocomplete="off" aria-describedby="library-password-help">
-          <small id="library-password-help">Crie uma senha diferente da do Google e repita-a em cada computador. Não é possível recuperá-la.</small>
           <button type="submit" class="primary">Sincronizar agora</button>
         </form>
         <p role="status" id="library-sync-status"></p>
