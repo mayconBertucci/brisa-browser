@@ -1112,7 +1112,7 @@ body:not(.brisa-authenticated) > #party-dialog[open] {
 body:not(.brisa-authenticated) > #party-dialog[open]::backdrop {
   background: #03070c; backdrop-filter: blur(8px);
 }
-#party-dialog.google-only label,
-#party-dialog.google-only button[type="submit"],
-#party-dialog.google-only #reset-password,
-#party-dialog.google-only small { display: none !important; }
+#party-auth.google-only label,
+#party-auth.google-only button[type="submit"],
+#party-auth.google-only #reset-password,
+#party-auth.google-only small { display: none !important; }
