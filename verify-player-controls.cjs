@@ -30,3 +30,5 @@ assert.match(markup, /class="media-center-transport"[\s\S]*id="skip-back"[\s\S]*
 assert.match(styles, /\.media-center-transport[\s\S]*?top: 50%[\s\S]*?left: 50%/, "O grupo de reprodução deve ficar centralizado no celular");
 assert.match(styles, /#play-toggle[\s\S]*?width: 70px/, "O play central deve ter alvo de toque ampliado no celular");
 assert.match(styles, /@media \(max-width: 760px\)[\s\S]*?pointer-events: none/, "A camada móvel deve deixar toques fora dos controles chegarem ao vídeo");
+
+assert.match(styles, /\.media-actions\s*\{[\s\S]*?position: static[\s\S]*?width: 0[\s\S]*?height: 0/, "O grupo central deve usar a área do vídeo como referência, não o botão de volume");

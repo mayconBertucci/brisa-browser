@@ -1456,3 +1456,23 @@ body:not(.brisa-authenticated) > #party-dialog[open]::backdrop {
 @media (prefers-reduced-motion: reduce) {
   .picture .playback-actions .media-center-transport .icon-button { transition: none; }
 }
+
+
+/* The transport cluster is positioned against the full video overlay, not the
+   bottom-left utility-control anchor. */
+@media (max-width: 760px) {
+  .picture .playback-actions .media-actions {
+    position: static;
+    width: 0;
+    height: 0;
+    overflow: visible;
+  }
+  .picture .playback-actions .media-actions > #media-mute {
+    position: absolute;
+    left: 13px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 430px) {
+  .picture .playback-actions .media-actions > #media-mute { left: 9px; }
+}
