@@ -56,6 +56,23 @@ const themeToggle = get("group-by-theme");
 const moreItems = get("more-items");
 const playlists = new Map();
 const PLAYLISTS_KEY = "brisa-play-playlists-v2";
+const ACCOUNT_SCOPE_KEY = "brisa-play-account-scope-v1";
+let accountScope = "";
+try {
+  const savedScope = localStorage.getItem(ACCOUNT_SCOPE_KEY);
+  if (/^[a-f0-9]{64}$/u.test(savedScope || "")) accountScope = savedScope;
+} catch {}
+function accountStorageKey(key) {
+  return accountScope ? key + "::" + accountScope : key;
+}
+window.brisaAccountStorageKey = accountStorageKey;
+window.brisaSetAccountScope = accountId => {
+  const next = /^[a-f0-9]{64}$/u.test(accountId || "") ? accountId : "";
+  if (next === accountScope) return false;
+  accountScope = next;
+  try { localStorage.setItem(ACCOUNT_SCOPE_KEY, next); } catch {}
+  return true;
+};
 const LEGACY_PLAYLISTS_KEY = "brisa-play-playlists-v1";
 const LIBRARY_VIEW_KEY = "brisa-play-library-view-v1";
 const BESTCINE_ORIGIN = "https://bestcine.dpdns.org";
@@ -299,9 +316,9 @@ const HISTORY_KEY = "brisa-play-progress-v1";
 const HISTORY_LIMIT = 120;
 let viewing = new Map();
 let reopenFile = null;
-try { autoplayNextSetting.checked = localStorage.getItem(NEXT_EPISODE_KEY) !== "off"; } catch {}
+try { autoplayNextSetting.checked = localStorage.getItem(accountStorageKey(NEXT_EPISODE_KEY)) !== "off"; } catch {}
 try {
-  const saved = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]");
+  const saved = JSON.parse(localStorage.getItem(accountStorageKey(HISTORY_KEY)) ?? "[]");
   if (Array.isArray(saved)) {
     viewing = new Map(saved.slice(0, HISTORY_LIMIT).flatMap(item => {
       if (!item || typeof item.key !== "string" || typeof item.title !== "string"
@@ -314,7 +331,7 @@ try {
 
 function persistViewing() {
   viewing = new Map([...viewing].sort((a,b) => b[1].updated - a[1].updated).slice(0, HISTORY_LIMIT));
-  try { localStorage.setItem(HISTORY_KEY, JSON.stringify([...viewing.values()])); notifyAccountLibraryChanged(); } catch {}
+  try { localStorage.setItem(accountStorageKey(HISTORY_KEY), JSON.stringify([...viewing.values()])); notifyAccountLibraryChanged(); } catch {}
 }
 
 function historyKey(entry) {
@@ -341,14 +358,14 @@ function storedArt(value) {
 const watchedKey = "brisa-play-watched-v1";
 let watched = new Set();
 try {
-  const items = JSON.parse(localStorage.getItem(watchedKey) || "[]");
+  const items = JSON.parse(localStorage.getItem(accountStorageKey(watchedKey)) || "[]");
   if (Array.isArray(items)) watched = new Set(items.filter(id => typeof id === "string" && id.length < 1100).slice(-300));
 } catch {}
 function markWatched(key) {
   if (!key || !/^(?:movie|series):/.test(key) || watched.has(key)) return;
   watched.add(key);
   if (watched.size > 300) watched.delete(watched.values().next().value);
-  try { localStorage.setItem(watchedKey,JSON.stringify([...watched])); notifyAccountLibraryChanged(); } catch {}
+  try { localStorage.setItem(accountStorageKey(watchedKey),JSON.stringify([...watched])); notifyAccountLibraryChanged(); } catch {}
 }
 function incompleteAddonVideo(entry, duration) {
   const info = entry.mediaInfo;
@@ -453,7 +470,7 @@ const SAVED_TITLES_KEY = "brisa-play-saved-titles-v1";
 const favoriteButtons = new WeakMap();
 let savedTitleIds = new Set();
 try {
-  const values = JSON.parse(localStorage.getItem(SAVED_TITLES_KEY) || "[]");
+  const values = JSON.parse(localStorage.getItem(accountStorageKey(SAVED_TITLES_KEY)) || "[]");
   if (Array.isArray(values)) savedTitleIds = new Set(values.filter(id => typeof id === "string" && /^[a-f0-9]{16}$/u.test(id)));
 } catch {}
 
@@ -504,12 +521,12 @@ window.addEventListener("brisa-account-library-imported", event => {
     .map(item => [item.key, item]));
   persistViewing();
   watched = new Set(data.watched.filter(value => typeof value === "string" && value.length < 1100).slice(-300));
-  try { localStorage.setItem(watchedKey, JSON.stringify([...watched])); } catch {}
+  try { localStorage.setItem(accountStorageKey(watchedKey), JSON.stringify([...watched])); } catch {}
   savedTitleIds = new Set(data.favorites.filter(value => typeof value === "string" && /^[a-f0-9]{16}$/u.test(value)).slice(-500));
-  try { localStorage.setItem(SAVED_TITLES_KEY, JSON.stringify([...savedTitleIds])); } catch {}
+  try { localStorage.setItem(accountStorageKey(SAVED_TITLES_KEY), JSON.stringify([...savedTitleIds])); } catch {}
   if (data.preferences?.autoplayNext === "on" || data.preferences?.autoplayNext === "off") {
     autoplayNextSetting.checked = data.preferences.autoplayNext === "on";
-    try { localStorage.setItem(NEXT_EPISODE_KEY, data.preferences.autoplayNext); } catch {}
+    try { localStorage.setItem(accountStorageKey(NEXT_EPISODE_KEY), data.preferences.autoplayNext); } catch {}
   }
   renderResume();
   renderList();
@@ -525,7 +542,7 @@ function toggleSaved(entry) {
   if (!id) return false;
   const next = new Set(savedTitleIds);
   if (!next.delete(id)) next.add(id);
-  try { localStorage.setItem(SAVED_TITLES_KEY, JSON.stringify([...next])); notifyAccountLibraryChanged(); }
+  try { localStorage.setItem(accountStorageKey(SAVED_TITLES_KEY), JSON.stringify([...next])); notifyAccountLibraryChanged(); }
   catch {
     feedback("Não foi possível salvar sua lista neste dispositivo.", true);
     return isSaved(entry);
@@ -610,7 +627,13 @@ function renderResume() {
 }
 
 try {
-  const saved = JSON.parse(localStorage.getItem(PLAYLISTS_KEY) ?? localStorage.getItem(LEGACY_PLAYLISTS_KEY) ?? "[]");
+  const globalSaved = JSON.parse(localStorage.getItem(PLAYLISTS_KEY) ?? localStorage.getItem(LEGACY_PLAYLISTS_KEY) ?? "[]");
+  const accountSaved = accountScope
+    ? JSON.parse(localStorage.getItem(accountStorageKey(PLAYLISTS_KEY)) || "[]") : [];
+  const saved = accountScope && Array.isArray(globalSaved) && Array.isArray(accountSaved)
+    ? [...globalSaved.filter(entry => entry?.local === true || entry?.syncOwner === accountScope),
+      ...accountSaved.filter(entry => entry?.local !== true)]
+    : globalSaved;
   if (Array.isArray(saved)) {
     for (const entry of saved.slice(0, STORED_PLAYLIST_LIMIT)) {
       if (typeof entry?.title !== "string") continue;
@@ -648,14 +671,24 @@ function updatePlaylistOptions(selected = playlistFilter.value) {
 
 function savePlaylists() {
   try {
-    localStorage.setItem(PLAYLISTS_KEY, JSON.stringify([...playlists.values()].map(list => {
+    const stored = [...playlists.values()].map(list => {
+      if (!list.local && accountScope && !list.syncOwner) list.syncOwner = accountScope;
       const { key, title, url, mode, local, catalog, providerId, configurationRequired, streamSpecs } = list;
       return local ? { key, title, mode, local }
         : { title, url, mode, catalog, providerId, configurationRequired, streamSpecs,
           disabled:list.disabled===true, info:list.info, syncOwner:list.syncOwner,
           streamSpecVersion: streamSpecs ? ADDON_STREAM_SPEC_VERSION : undefined };
-    })));
-    localStorage.removeItem(LEGACY_PLAYLISTS_KEY);
+    });
+    if (accountScope) {
+      const globalSaved = JSON.parse(localStorage.getItem(PLAYLISTS_KEY) || "[]");
+      const preserved = Array.isArray(globalSaved)
+        ? globalSaved.filter(item => item?.local !== true && item?.syncOwner !== accountScope) : [];
+      localStorage.setItem(PLAYLISTS_KEY, JSON.stringify([...preserved, ...stored.filter(item => item.local)]));
+      localStorage.setItem(accountStorageKey(PLAYLISTS_KEY), JSON.stringify(stored.filter(item => !item.local)));
+    } else {
+      localStorage.setItem(PLAYLISTS_KEY, JSON.stringify(stored));
+      localStorage.removeItem(LEGACY_PLAYLISTS_KEY);
+    }
     notifyAccountLibraryChanged();
     return true;
   } catch { return false; }
@@ -3967,7 +4000,7 @@ get("cancel-next-episode").addEventListener("click", () => {
   (nextEpisode.hidden ? mediaPlay : nextEpisode).focus({ preventScroll: true });
 });
 autoplayNextSetting.addEventListener("change", () => {
-  try { localStorage.setItem(NEXT_EPISODE_KEY, autoplayNextSetting.checked ? "on" : "off"); notifyAccountLibraryChanged(); } catch {}
+  try { localStorage.setItem(accountStorageKey(NEXT_EPISODE_KEY), autoplayNextSetting.checked ? "on" : "off"); notifyAccountLibraryChanged(); } catch {}
   if (!autoplayNextSetting.checked) cancelNextEpisode(session);
 });
 
