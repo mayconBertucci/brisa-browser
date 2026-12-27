@@ -1521,3 +1521,6 @@ body:not(.brisa-authenticated) > #party-dialog[open]::backdrop {
   #room-chat .chat-line.chat-own { grid-template-columns:minmax(0,1fr) 1.75rem }
   #room-chat .chat-line .avatar { width:1.7rem; height:1.7rem }
 }
+
+/* Preserve the native hidden/closed states after setting explicit flex layouts. */
+#room-panel[hidden], #large-chat:not([open]) { display:none }
