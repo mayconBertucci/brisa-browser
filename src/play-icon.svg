@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <title>Brisa Play</title>
-  <rect width="512" height="512" rx="112" fill="#10131b"/>
-  <path d="M108 118h110c112 0 184 55 184 138s-72 138-184 138H108z" fill="#20c997"/>
-  <path d="M224 191v130l112-65z" fill="#10131b"/>
-  <path d="M108 118h64v276h-64z" fill="#e9fff8"/>
-</svg>
