@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Validate the Brisa Play install manifest and the raster icons it advertises."""
+"""Validate the Brisa Play PWA manifest, install icons and service-worker scope."""
 from __future__ import annotations
 
 import json
-import re
 import struct
-import sys
 import zlib
 from pathlib import Path
 from urllib.parse import urlparse
@@ -14,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 manifest = json.loads((ROOT / "src/manifest.webmanifest").read_text(encoding="utf-8"))
 server = (ROOT / "party/server.mjs").read_text(encoding="utf-8")
 pwa = (ROOT / "src/pwa.js").read_text(encoding="utf-8")
+html = (ROOT / "src/player.html").read_text(encoding="utf-8")
 
 scope = manifest.get("scope", "/")
 start_url = manifest.get("start_url", "/")
@@ -22,10 +21,13 @@ if not start_url.startswith(scope):
 if manifest.get("display") not in {"standalone", "fullscreen", "minimal-ui"}:
     raise SystemExit("Manifest display mode is not installable")
 
-png_icons = [item for item in manifest.get("icons", []) if item.get("type") == "image/png"]
-required = {192}
-found = set()
-for icon in png_icons:
+icons = manifest.get("icons", [])
+png_192 = [item for item in icons if item.get("type") == "image/png" and item.get("sizes") == "192x192"]
+svg_512 = [item for item in icons if item.get("type") == "image/svg+xml" and item.get("sizes") == "512x512"]
+if not png_192 or not svg_512:
+    raise SystemExit("Manifest must advertise 192x192 PNG and 512x512 SVG icons")
+
+for icon in png_192:
     src = icon.get("src", "")
     parsed = urlparse(src)
     if parsed.scheme or parsed.netloc or not src.startswith("/"):
@@ -55,18 +57,28 @@ for icon in png_icons:
                 raise SystemExit(f"Unexpected bytes after PNG IEND: {path}")
             break
         offset = end
-    if not saw_iend or width != height:
-        raise SystemExit(f"Incomplete or non-square PNG: {path}")
-    declared = icon.get("sizes", "")
-    if declared != f"{width}x{height}":
-        raise SystemExit(f"Icon size mismatch for {src}: manifest={declared}, file={width}x{height}")
+    if not saw_iend or width != height or width != 192:
+        raise SystemExit(f"Incomplete or unexpected PNG dimensions: {path} ({width}x{height})")
     if src not in server:
         raise SystemExit(f"Server does not expose manifest icon path {src}")
-    found.add(width)
 
-if not required.issubset(found):
-    raise SystemExit(f"Manifest must contain a valid 192x192 PNG install icon; found {sorted(found)}")
-if "beforeinstallprompt" not in pwa or 'serviceWorker.register' not in pwa:
+for icon in svg_512:
+    src = icon.get("src", "")
+    parsed = urlparse(src)
+    if parsed.scheme or parsed.netloc or not src.startswith("/"):
+        raise SystemExit(f"Icon URL must be a same-origin absolute path: {src!r}")
+    path = ROOT / "src" / Path(parsed.path).name
+    content = path.read_text(encoding="utf-8")
+    if "<svg" not in content or 'viewBox="0 0 512 512"' not in content:
+        raise SystemExit(f"Invalid 512 SVG icon: {path}")
+    if src not in server:
+        raise SystemExit(f"Server does not expose manifest icon path {src}")
+
+if 'rel="apple-touch-icon"' not in html or 'apple-mobile-web-app-capable' not in html:
+    raise SystemExit("iOS home-screen metadata or touch icon is missing")
+if "beforeinstallprompt" not in pwa or 'serviceWorker.register("/sw.js"' not in pwa:
     raise SystemExit("PWA install prompt or service worker registration is missing")
+if 'scope: "/brisa-play/"' not in pwa or 'Service-Worker-Allowed": "/brisa-play/"' not in server:
+    raise SystemExit("Service worker scope must match the Brisa Play manifest scope")
 
-print("PWA manifest, service-worker registration and 192/512 PNG icons are valid.")
+print("PWA manifest, 192/512 icons, iOS metadata and scoped service worker are valid.")
