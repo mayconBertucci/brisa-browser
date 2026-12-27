@@ -493,6 +493,30 @@ function paintFavorite(button, entry) {
   button.textContent = saved ? "✓" : "+";
 }
 
+window.addEventListener("brisa-account-library-imported", event => {
+  const data = event.detail;
+  if (!data || !Array.isArray(data.viewing) || !Array.isArray(data.watched) || !Array.isArray(data.favorites)) return;
+  viewing = new Map(data.viewing.filter(item => item && typeof item.key === "string" && typeof item.title === "string"
+    && Number.isFinite(item.position) && item.position >= 3 && Number.isFinite(item.updated))
+    .map(item => [item.key, item]));
+  persistViewing();
+  watched = new Set(data.watched.filter(value => typeof value === "string" && value.length < 1100).slice(-300));
+  try { localStorage.setItem(watchedKey, JSON.stringify([...watched])); } catch {}
+  savedTitleIds = new Set(data.favorites.filter(value => typeof value === "string" && /^[a-f0-9]{16}$/u.test(value)).slice(-500));
+  try { localStorage.setItem(SAVED_TITLES_KEY, JSON.stringify([...savedTitleIds])); } catch {}
+  if (data.preferences?.autoplayNext === "on" || data.preferences?.autoplayNext === "off") {
+    autoplayNextSetting.checked = data.preferences.autoplayNext === "on";
+    try { localStorage.setItem(NEXT_EPISODE_KEY, data.preferences.autoplayNext); } catch {}
+  }
+  renderResume();
+  renderList();
+  paintHeroSave();
+  for (const button of document.querySelectorAll(".card-favorite")) {
+    const item = favoriteButtons.get(button);
+    if (item) paintFavorite(button, item);
+  }
+});
+
 function toggleSaved(entry) {
   const id = favoriteId(entry);
   if (!id) return false;
