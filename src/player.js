@@ -4911,8 +4911,15 @@ new ResizeObserver(() => {
 }
 
 function fullscreenElement() {
-  if (playerBox.classList.contains("native-fullscreen")) return playerBox;
+  if (playerBox.classList.contains("native-fullscreen") || playerBox.classList.contains("app-fullscreen")) return playerBox;
   return documentFullscreenElement();
+}
+
+function shouldUseAppFullscreen() {
+  const mobile = window.matchMedia("(max-width: 900px) and (pointer: coarse)").matches;
+  const installed = window.matchMedia("(display-mode: standalone)").matches
+    || window.matchMedia("(display-mode: fullscreen)").matches || navigator.standalone === true;
+  return mobile && installed;
 }
 
 globalThis.brisaSetPlayerFullscreen = function (enabled) {
@@ -4928,6 +4935,15 @@ async function toggleFullscreen() {
     return;
   } else if (desktopFullscreen) {
     desktopFullscreen.postMessage(!fullscreenElement());
+    return;
+  } else if (shouldUseAppFullscreen()) {
+    const enabled = !playerBox.classList.contains("app-fullscreen");
+    playerBox.classList.toggle("app-fullscreen", enabled);
+    refreshFullscreen();
+    if (enabled) {
+      await lockMobileLandscape();
+      showPlaybackControls();
+    }
     return;
   }
   try {
@@ -5978,18 +5994,18 @@ let suppressVideoClickUntil = 0;
 const controlsHideDelay = 3200;
 
 function hasKeyboardPlaybackFocus() {
-  return !!playbackActions.querySelector(":focus-visible");
+  return !!playbackActions.querySelector(":focus-visible") || stopButton.matches(":focus-visible");
 }
 
 function showPlaybackControls({ schedule = true } = {}) {
   window.clearTimeout(controlsHideTimer);
   picture.setAttribute("data-controls-visible", "");
   if (!schedule || video.paused || video.ended || document.hidden ||
-      hasKeyboardPlaybackFocus() || stopButton === document.activeElement ||
+      hasKeyboardPlaybackFocus() ||
       playbackActions.querySelector("details[open]")) return;
   controlsHideTimer = window.setTimeout(() => {
     if (video.paused || video.ended || hasKeyboardPlaybackFocus() ||
-        stopButton === document.activeElement || playbackActions.querySelector("details[open]")) return;
+        playbackActions.querySelector("details[open]")) return;
     picture.removeAttribute("data-controls-visible");
   }, controlsHideDelay);
 }
@@ -6007,16 +6023,15 @@ picture.addEventListener("pointerdown", event => {
     keepPlaybackControlsVisible();
     return;
   }
-  if (!picture.hasAttribute("data-controls-visible")) {
-    showPlaybackControls();
-    suppressVideoClickUntil = performance.now() + 450;
-  } else {
-    keepPlaybackControlsVisible();
-  }
+  if (event.target.closest(".playback-actions, .player-close-button")) return;
+  window.clearTimeout(controlsHideTimer);
+  if (picture.hasAttribute("data-controls-visible")) picture.removeAttribute("data-controls-visible");
+  else showPlaybackControls();
+  suppressVideoClickUntil = performance.now() + 450;
 });
 picture.addEventListener("pointerleave", event => {
   if (event.pointerType === "touch") return;
-  if (!video.paused && !playbackActions.matches(":focus-within") && stopButton !== document.activeElement &&
+  if (!video.paused && !hasKeyboardPlaybackFocus() &&
       !playbackActions.querySelector("details[open]")) {
     window.clearTimeout(controlsHideTimer);
     controlsHideTimer = window.setTimeout(() => picture.removeAttribute("data-controls-visible"), 500);
@@ -6051,9 +6066,12 @@ document.addEventListener("keydown", event => {
     event.preventDefault();
     return;
   }
-  if (event.key === "Escape" && playerBox.classList.contains("native-fullscreen") && !get("party-dialog").open) {
+  if (event.key === "Escape" && (playerBox.classList.contains("native-fullscreen") || playerBox.classList.contains("app-fullscreen")) && !get("party-dialog").open) {
     event.preventDefault();
-    if (nativeFullscreen) nativeFullscreen.postMessage(false);
+    if (playerBox.classList.contains("app-fullscreen")) {
+      playerBox.classList.remove("app-fullscreen");
+      refreshFullscreen();
+    } else if (nativeFullscreen) nativeFullscreen.postMessage(false);
     else desktopFullscreen?.postMessage(false);
     return;
   }
