@@ -4759,8 +4759,7 @@ function openInfo(entry, resumeItem) {
       void openAddonEntry(entry, true, resumeItem);
       return;
     }
-    if (selectEntry) selectEntry(entry);
-    else start(entry);
+    start(entry);
     if (!get("screen").hidden) get("screen").scrollIntoView({ block: "start" });
   };
   const row = get("info-row");
