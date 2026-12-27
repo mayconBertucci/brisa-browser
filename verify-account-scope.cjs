@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const player = fs.readFileSync("src/player.js", "utf8");
 const party = fs.readFileSync("src/party.js", "utf8");
+const server = fs.readFileSync("party/server.mjs", "utf8");
+const firebase = fs.readFileSync("party/firebase.mjs", "utf8");
 const start = player.indexOf('const ACCOUNT_SCOPE_KEY = "brisa-play-account-scope-v1";');
 const end = player.indexOf('const LEGACY_PLAYLISTS_KEY', start);
 assert(start >= 0 && end > start, "account storage scope helper exists");
