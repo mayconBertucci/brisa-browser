@@ -1222,7 +1222,7 @@ body:not(.brisa-authenticated) > #party-dialog[open]::backdrop {
   transform: translateY(10px);
 }
 .picture[data-controls-visible] .playback-actions,
-.picture .playback-actions:focus-within,
+.picture .playback-actions:has(:focus-visible),
 .picture .playback-actions:has(details[open]) {
   opacity: 1;
   pointer-events: auto;
@@ -1335,7 +1335,7 @@ body:not(.brisa-authenticated) > #party-dialog[open]::backdrop {
   }
   .picture:not([data-controls-visible]) .playback-actions,
   .picture[data-controls-visible] .playback-actions,
-  .picture .playback-actions:focus-within,
+  .picture .playback-actions:has(:focus-visible),
   .picture .playback-actions:has(details[open]) {
     transform: none;
   }
