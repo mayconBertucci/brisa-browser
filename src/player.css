@@ -1103,7 +1103,7 @@ body:not([data-page=explore]) .library-views,body:is([data-page=movie],[data-pag
 
 
 /* Require a Google-authenticated session before exposing the player. */
-body:not(.brisa-authenticated) > main { display: none !important; }
+body:not(.party-login-page):not(.brisa-authenticated) > main { display: none !important; }
 body:not(.brisa-authenticated) { min-height: 100dvh; }
 body:not(.brisa-authenticated) > #party-dialog[open] {
   position: fixed; inset: 0; margin: auto; width: min(28rem, 94vw);
