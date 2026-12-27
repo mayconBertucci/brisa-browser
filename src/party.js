@@ -720,7 +720,7 @@
     syncRunning = true;
     const attempt = ++syncAttempt;
     const check = () => {
-      if (attempt !== syncAttempt || profile !== serverProfile) throw Error("A conta mudou. Sincronize novamente.");
+      if (attempt !== syncAttempt || serverProfile?.accountId !== accountId) throw Error("A conta mudou. Sincronize novamente.");
     };
     if (!silent) syncStatus.textContent = "Sincronizando listas, favoritos e histórico…";
     try {
@@ -745,6 +745,7 @@
       if (!silent) syncStatus.textContent = "Sincronização concluída · " + plan.snapshot.sources.length + " fontes · "
         + plan.snapshot.viewing.length + " itens em Continuar assistindo · " + plan.snapshot.favorites.length + " favoritos.";
     } catch (error) {
+      if (error.status === 409) syncPending = true;
       if (!silent) syncStatus.textContent = error.status === 404
         ? "O servidor ainda não oferece sincronização." : error.message || "Falha na sincronização.";
     } finally {
