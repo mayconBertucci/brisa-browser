@@ -239,6 +239,18 @@ async function changeProfile(account, data) {
   finally { if (profileWrites.get(account.id) === write) profileWrites.delete(account.id); }
 }
 
+function assertFirebaseProject(identity, account, project) {
+  let claims;
+  try { claims = JSON.parse(Buffer.from(identity.idToken.split(".")[1], "base64url").toString("utf8")); }
+  catch {}
+  if (!claims || claims.aud !== project) {
+    console.error("Firebase project mismatch:", { configuredProject: project, tokenAudience: claims?.aud || "UNKNOWN" });
+    fail(503, "O BRISA_FIREBASE_PROJECT_ID no Render não corresponde ao projeto Firebase usado no login.");
+  }
+  if (claims.sub !== account.id) fail(401, "A sessão do Google pertence a outra conta. Entre novamente.");
+  if (claims.email_verified !== true) fail(403, "Verifique o e-mail da conta Google para usar a sincronização.");
+}
+
 // The authenticated Firebase UID, never a caller-supplied path, selects the document.
 async function libraryRequest(account, data) {
   const project = process.env.BRISA_FIREBASE_PROJECT_ID;
@@ -263,6 +275,7 @@ async function libraryRequest(account, data) {
     fail(401, "Entre novamente para sincronizar.");
   }
   active.refresh = identity.refresh;
+  assertFirebaseProject(identity, account, project);
   const url = new URL("https://firestore.googleapis.com/v1/projects/" + project
     + "/databases/(default)/documents/brisaLibraries/" + encodeURIComponent(account.id));
   if (writing) {
@@ -282,8 +295,10 @@ async function libraryRequest(account, data) {
   }
   if (!response.ok) {
     const status = result.error?.status;
+    console.warn("Firestore library request failed:", writing ? "write" : "read", response.status,
+      status || "UNKNOWN", result.error?.message || "");
     if (response.status === 403 || status === "PERMISSION_DENIED") {
-      fail(403, "O Firestore recusou o acesso. Publique as regras atualizadas de firestore.rules no projeto Firebase e tente novamente.");
+      fail(403, "O Firestore recusou o acesso. Confirme se firestore.rules foi publicado no mesmo projeto Firebase configurado no Render e tente novamente.");
     }
     if (response.status === 401 || status === "UNAUTHENTICATED") {
       fail(401, "A sessão do Google expirou. Saia e entre novamente para sincronizar.");
@@ -439,6 +454,7 @@ async function friendsFirestore(account) {
   if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/u.test(project || "")) {
     fail(503, "A busca e a sincronização de amigos precisam do Firestore configurado.");
   }
+  assertFirebaseProject(identity, account, project);
   const base = "https://firestore.googleapis.com/v1/projects/" + project + "/databases/(default)/documents";
   async function request(path, method = "GET", data) {
     let response;
@@ -451,7 +467,7 @@ async function friendsFirestore(account) {
     const result = await response.json().catch(() => ({}));
     if (response.status === 404) return null;
     if (!response.ok) {
-      console.warn("Firestore friends request failed:", response.status, result.error?.status ?? "UNKNOWN");
+      console.warn("Firestore friends request failed:", response.status, result.error?.status ?? "UNKNOWN", result.error?.message ?? "");
       fail(response.status === 429 ? 429 : response.status >= 500 ? 503 : 502,
         "Não foi possível sincronizar seus amigos. Tente novamente.");
     }
