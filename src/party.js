@@ -1023,6 +1023,7 @@
     const currentVideo = session;
     const alias = get("party-alias").value;
     const buttons = join.querySelectorAll('button[type="submit"]');
+    let stage = "request";
     joining = true;
     buttons.forEach(button => { button.disabled = true; });
     try {
@@ -1031,6 +1032,7 @@
         code, alias, ...invitation,
         ...(playback && { playback }),
       });
+      stage = "initialize";
       room = { code: result.code, alias, createdHere: creating, cursor: 0, accepted: "", revision: 0, failures: 0 };
       const active = room;
       if (result.playback && sourceIsLocal(result.playback.source)) room.accepted = sourceKey(result.playback.source);
@@ -1054,12 +1056,20 @@
       get("copy-code").focus({ preventScroll: true });
       dock.scrollIntoView({ block: "nearest" });
       if (creating && playback && !result.playback && session === currentVideo) {
+        stage = "share";
         await shareCurrentVideo();
       } else if (creating && currentVideo && !playback) {
         message("Sala criada. O vídeo atual não pôde ser identificado para compartilhamento.", true);
       }
+      stage = "poll";
       schedulePoll(active);
-    } catch (error) { message(error.message, true); }
+    } catch (error) {
+      console.warn("[Brisa room] falha ao abrir sala", {
+        operation: creating ? "create" : "join", stage,
+        status: error.status ?? null, name: error.name, message: error.message,
+      });
+      message(error.message, true);
+    }
     finally {
       joining = false;
       buttons.forEach(button => { button.disabled = false; });
@@ -1118,6 +1128,10 @@
     } catch (error) {
       if (active !== room) return;
       if ([401, 403, 404, 409].includes(error.status)) {
+        console.warn("[Brisa room] sala fechada após falha de reconexão", {
+          code: active.code, status: error.status, message: error.message,
+          failures: active.failures,
+        });
         closeRoom();
         void openDialog().then(() => { if (!room) message(error.message, true); });
         return;

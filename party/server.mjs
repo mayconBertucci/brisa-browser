@@ -966,7 +966,15 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
     if (!match) fail(404, "Recurso indisponível.");
     reply(res, 200, roomAction(match[1], match[2], account, data));
   } catch (error) {
-    if (!(error instanceof Problem || error instanceof IdentityError)) console.error("Erro interno do serviço:", error.code ?? error.name);
+    if (!(error instanceof Problem || error instanceof IdentityError)) {
+      console.error("Erro interno do serviço:", JSON.stringify({
+        method: req.method,
+        route: typeof req.url === "string" ? req.url.split("?")[0] : "",
+        status: error.status ?? 500,
+        name: error.name,
+        stack: typeof error.stack === "string" ? error.stack.split("\n").slice(0, 6).join("\n") : "",
+      }));
+    }
     if (!res.headersSent && !res.destroyed) {
       reply(res, error.status ?? 500, { error: error.status ? error.message : "Serviço indisponível." });
     }
