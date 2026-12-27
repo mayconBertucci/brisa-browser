@@ -720,10 +720,8 @@
     if (syncRunning) { syncPending = true; return; }
     syncRunning = true;
     const attempt = ++syncAttempt;
-    const local = JSON.stringify(accountLibrarySnapshot(accountId));
     const check = () => {
-      if (attempt !== syncAttempt || profile !== serverProfile
-          || local !== JSON.stringify(accountLibrarySnapshot(accountId))) throw Error("A conta ou a biblioteca mudou. Sincronize novamente.");
+      if (attempt !== syncAttempt || profile !== serverProfile) throw Error("A conta mudou. Sincronize novamente.");
     };
     if (!silent) syncStatus.textContent = "Sincronizando listas, favoritos e histórico…";
     try {
@@ -731,11 +729,16 @@
       if (typeof payload !== "string" || typeof revision !== "string" || !!payload !== !!revision) throw Error("Cópia inválida.");
       const remote = payload ? libraryPayload(payload) : { sources: [], viewing: [], watched: [], favorites: [], preferences: {} };
       check();
+      const mergeBase = JSON.stringify(accountLibrarySnapshot(accountId));
       const plan = mergeAccountLibrary(accountId, remote);
       const encoded = libraryPayload(null, plan.snapshot);
       check();
-      await api("library", { action: "save", accountId, revision, payload: encoded });
+      if (encoded !== payload) await api("library", { action: "save", accountId, revision, payload: encoded });
       check();
+      if (mergeBase !== JSON.stringify(accountLibrarySnapshot(accountId))) {
+        syncPending = true;
+        return;
+      }
       window.__brisaCloudApplying = true;
       try { plan.apply(); } finally { window.__brisaCloudApplying = false; }
       lastAutoSyncAccount = accountId;
