@@ -50,16 +50,10 @@
   const googleButton = get("google-signin");
   let googleScript;
   if (desktop) iconLabel(get("copy-code"), "Copiar convite");
-  if (firebase) {
-    userInput.type = "email";
-    userInput.maxLength = 254;
-    userInput.autocomplete = "email";
-    userInput.removeAttribute("pattern");
-    userInput.minLength = 0;
-    get("party-user-label").textContent = "E-mail";
-    get("party-password-help").textContent = "Use uma senha de pelo menos 12 caracteres. O endereço precisa ser confirmado antes do primeiro acesso.";
-    get("reset-password").hidden = false;
-  }
+  auth.classList.add("google-only");
+  auth.querySelectorAll("label, button[type=submit], #reset-password, small").forEach(element => { element.hidden = true; });
+  userInput.required = false;
+  get("party-password").required = false;
 
   async function renderGoogle() {
     const { clientId, nonce } = await api("google");
@@ -130,6 +124,8 @@
       username: profile.username, photo: profile.photo || "",
       accountId: profile.accountId, email: profile.email,
     } : null;
+    document.body.classList.toggle("brisa-authenticated", !!serverProfile);
+    if (serverProfile && dialog.open) dialog.close();
     localProfile = {};
     for (const key of profileKeys()) {
       try {
@@ -238,7 +234,7 @@
   rooms.append(partyButton.querySelector("svg").cloneNode(true), "Salas");
   get("open-profile").before(rooms);
   get("party-login-panel").querySelector("p").textContent =
-    "Entre com e-mail ou Google para criar uma sala, convidar amigos e conversar durante o vídeo.";
+    "Entre com sua conta Google para acessar o Brisa Play, criar salas e conversar com amigos.";
   get("join-code").placeholder = "Cole o código do convite";
   rooms.addEventListener("click", () => {
     if (room) {
@@ -548,9 +544,10 @@
     }
     try {
       await api("logout", {});
-      if (room) { closeRoom(); await openDialog(); }
+      if (room) closeRoom();
       account(null);
       showGoogle();
+      await openDialog(true);
       message("");
     } catch (error) { message(error.message, true); }
   }
@@ -1659,6 +1656,8 @@
       message(error.message, true);
     } finally { voiceJoin.disabled = false; }
   });
+  void openDialog(true);
+
   mic.addEventListener("click", async () => {
     if (!room || !voiceEnabled) return;
     if (microphone) { stopMicrophone(); return; }
