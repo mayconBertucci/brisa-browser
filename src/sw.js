@@ -11,6 +11,8 @@ const SHELL = [
   "/pwa.js",
   "/player-logos.js",
   "/hls.js",
+  "/dash.js",
+  "/mpegts.js",
   "/play-icon.png",
   "/manifest.webmanifest",
   "/player-catalog.json"
