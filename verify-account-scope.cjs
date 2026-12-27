@@ -39,5 +39,8 @@ for (const key of ["HISTORY_KEY", "watchedKey", "SAVED_TITLES_KEY"]) {
 assert(player.includes('localStorage.getItem(accountStorageKey(HISTORY_KEY))'));
 assert(player.includes('localStorage.getItem(accountStorageKey(PLAYLISTS_KEY))'));
 assert(player.includes('entry?.syncOwner === accountScope'), "legacy migration requires matching ownership");
+assert.match(party, /brisa-authenticated.*!!serverProfile/u, "player visibility follows authenticated account state");
+assert.match(party, /void openDialog\(true\);\s*\n\s*mic\.addEventListener/u, "login is required on app startup");
+assert.match(party, /auth\.classList\.add\("google-only"\)/u, "login UI exposes Google authentication only");
 assert(player.includes('item?.syncOwner !== accountScope'), "account-owned sources are moved into account storage");
 console.log("OK - anonymous and account data remain isolated across A → B → logout → A");
