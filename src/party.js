@@ -154,8 +154,17 @@
       autoSyncTimer = null;
     }
     if (window.brisaSetAccountScope?.(serverProfile?.accountId)) {
-      location.reload();
-      return;
+      // A failed localStorage write must not trap the desktop app in a reload loop.
+      const reloadKey = "brisa-play-account-scope-reloaded:" + (serverProfile?.accountId || "anonymous");
+      let alreadyReloaded = false;
+      try {
+        alreadyReloaded = sessionStorage.getItem(reloadKey) === "1";
+        if (!alreadyReloaded) sessionStorage.setItem(reloadKey, "1");
+      } catch { alreadyReloaded = true; }
+      if (!alreadyReloaded) {
+        location.reload();
+        return;
+      }
     }
     const name = localProfile.username ?? serverProfile?.username ?? null;
     user = name;
