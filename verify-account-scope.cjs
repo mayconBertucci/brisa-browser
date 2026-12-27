@@ -1,4 +1,5 @@
 "use strict";
+// Regression coverage for account-scoped local storage and identity changes.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const player = fs.readFileSync("src/player.js", "utf8");
