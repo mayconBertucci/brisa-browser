@@ -46,6 +46,14 @@
   let friendProfileSyncAccount = "";
   let friendProfileSyncPromise = null;
   let localProfile = {};
+  // Initialize account-library sync state before account() can run during login.
+  let syncAttempt = 0;
+  let lastSyncStatus = "";
+  let lastAutoSyncAccount = "";
+  let lastAutoSyncAt = 0;
+  let autoSyncTimer = null;
+  let syncRunning = false;
+  let syncPending = false;
   const profilePrefix = "brisa-play-profile-v1:";
   const firebase = service?.content === "firebase";
   const userInput = get("party-user");
@@ -713,14 +721,7 @@
   const syncDetails = get("library-sync");
   const syncForm = get("library-sync-form");
   const syncStatus = get("library-sync-status");
-  let syncAttempt = 0;
-  let lastSyncStatus = "";
   function setSyncStatus(value) { lastSyncStatus = value; syncStatus.textContent = value; }
-  let lastAutoSyncAccount = "";
-  let lastAutoSyncAt = 0;
-  let autoSyncTimer = null;
-  let syncRunning = false;
-  let syncPending = false;
   profileDialog.addEventListener("close", () => {
     syncDetails.open = false;
   });
@@ -1688,7 +1689,9 @@
     } finally { voiceJoin.disabled = false; }
   });
   if (desktop) {
-    void openDialog(true);
+    void connectAccount(false).then(() => {
+      if (!user) void openDialog(true);
+    });
   } else {
     void loadWebAccount().then(() => {
       if (!user) void openDialog(true);
