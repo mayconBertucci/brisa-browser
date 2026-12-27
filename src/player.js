@@ -4937,15 +4937,31 @@ async function toggleFullscreen() {
     } else {
       if (playerBox.requestFullscreen) await playerBox.requestFullscreen();
       else if (playerBox.webkitRequestFullscreen) playerBox.webkitRequestFullscreen();
-      else status("A tela cheia não está disponível nesta janela.", true);
+      else {
+        status("A tela cheia não está disponível nesta janela.", true);
+        return;
+      }
+      if (fullscreenElement()) await lockMobileLandscape();
     }
   } catch {
     status("Não foi possível alternar para tela cheia.", true);
   }
 }
+async function lockMobileLandscape() {
+  if (!window.matchMedia("(max-width: 900px) and (pointer: coarse)").matches) return;
+  const orientation = window.screen?.orientation;
+  if (typeof orientation?.lock !== "function") return;
+  try { await orientation.lock("landscape"); } catch {}
+}
+function unlockFullscreenOrientation() {
+  try { window.screen?.orientation?.unlock?.(); } catch {}
+}
 function refreshFullscreen() {
   const full = !!fullscreenElement();
-  if (!full) picture.removeAttribute("data-controls-visible");
+  if (!full) {
+    picture.removeAttribute("data-controls-visible");
+    unlockFullscreenOrientation();
+  }
   const controls = get("episode-controls");
   if (full) episodeMenu.append(controls);
   else addonPanel.prepend(controls);
@@ -5973,9 +5989,7 @@ function keepPlaybackControlsVisible() {
 
 picture.addEventListener("pointermove", event => {
   if (event.pointerType === "touch") return;
-  const bottom = picture.getBoundingClientRect().bottom;
-  const controlsTop = playbackActions.getBoundingClientRect().top;
-  if (event.clientY >= Math.min(controlsTop, bottom - 72)) showPlaybackControls();
+  showPlaybackControls();
 });
 picture.addEventListener("pointerdown", event => {
   if (event.pointerType !== "touch") {
