@@ -4964,20 +4964,10 @@ async function toggleFullscreen() {
   }
 }
 async function lockMobileLandscape() {
-  if (!window.matchMedia("(max-width: 900px) and (pointer: coarse)").matches) return false;
+  if (!window.matchMedia("(max-width: 900px) and (pointer: coarse)").matches) return;
   const orientation = window.screen?.orientation;
-  if (typeof orientation?.lock !== "function") {
-    if (playerBox.classList.contains("app-fullscreen")) playerBox.classList.add("app-landscape-fallback");
-    return false;
-  }
-  try {
-    await orientation.lock("landscape");
-    playerBox.classList.remove("app-landscape-fallback");
-    return true;
-  } catch {
-    if (playerBox.classList.contains("app-fullscreen")) playerBox.classList.add("app-landscape-fallback");
-    return false;
-  }
+  if (typeof orientation?.lock !== "function") return;
+  try { await orientation.lock("landscape"); } catch {}
 }
 function unlockFullscreenOrientation() {
   try { window.screen?.orientation?.unlock?.(); } catch {}
@@ -4986,7 +4976,6 @@ function refreshFullscreen() {
   const full = !!fullscreenElement();
   if (!full) {
     picture.removeAttribute("data-controls-visible");
-    playerBox.classList.remove("app-landscape-fallback");
     unlockFullscreenOrientation();
   }
   const controls = get("episode-controls");

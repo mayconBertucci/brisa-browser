@@ -47,8 +47,8 @@ assert.ok(source.includes('if (window.matchMedia("(pointer: coarse)").matches) r
 assert.ok(source.includes('event.detail === 0'), "Keyboard activation does not toggle the touch overlay");
 assert.ok(source.includes('if (picture.hasAttribute("data-controls-visible")) picture.removeAttribute("data-controls-visible")'), "Tap toggles visible controls off");
 assert.ok(styles.includes(".app-fullscreen"), "CSS fullscreen styles are present");
-assert.ok(styles.includes(".app-fullscreen.app-landscape-fallback"), "CSS landscape fallback is present");
-assert.ok(source.includes('playerBox.classList.add("app-landscape-fallback")'), "Orientation lock failure activates the visual fallback");
+assert.ok(source.includes('orientation.lock("landscape")'), "Mobile fullscreen requests landscape orientation when supported");
+assert.ok(!styles.includes("app-landscape-fallback"), "No simulated CSS rotation is applied when orientation lock is unavailable");
 assert.ok(styles.includes(".picture:has(.playback-actions :focus-visible) > .player-close-button"), "Close button follows keyboard focus only");
 assert.ok(!styles.includes(".picture:has(.playback-actions:focus-within) > .player-close-button"), "Pointer focus does not pin close button");
 
