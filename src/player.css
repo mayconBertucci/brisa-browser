@@ -1116,3 +1116,146 @@ body:not(.brisa-authenticated) > #party-dialog[open]::backdrop {
 #party-auth.google-only button[type="submit"],
 #party-auth.google-only #reset-password,
 #party-auth.google-only small { display: none !important; }
+
+
+/* Brisa Play — immersive streaming controls (desktop + touch). */
+.picture { isolation: isolate; }
+.picture .playback-actions {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: clamp(8px, 1.15vw, 16px);
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: clamp(42px, 5.2vw, 76px) clamp(16px, 3.2vw, 48px) clamp(14px, 1.8vw, 24px);
+  border: 0;
+  border-radius: 0;
+  color: #fff;
+  background: linear-gradient(0deg, #03070df2 0%, #03070dba 42%, #03070d00 100%);
+  box-shadow: none;
+  backdrop-filter: none;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity .22s ease, transform .22s ease;
+}
+.picture .playback-actions .timeline {
+  order: -1;
+  flex: 1 0 100%;
+  min-width: 0;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  gap: clamp(8px, 1.2vw, 16px);
+  margin: 0 0 3px;
+  color: #f4f7fa;
+}
+.picture .playback-actions .media-actions {
+  flex: 0 0 auto;
+  align-items: center;
+  gap: clamp(5px, .7vw, 10px);
+  margin-inline: auto;
+}
+.picture .playback-actions .icon-button,
+.picture .playback-actions .fullscreen-toggle {
+  width: 42px;
+  min-width: 42px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #f7fafc;
+  background: #ffffff12;
+  transition: background .16s ease, color .16s ease, transform .16s ease;
+}
+.picture .playback-actions .icon-button:hover,
+.picture .playback-actions .fullscreen-toggle:hover {
+  color: #fff;
+  background: #ffffff2b;
+  transform: scale(1.06);
+}
+.picture .playback-actions #play-toggle {
+  width: 52px;
+  min-width: 52px;
+  height: 52px;
+  min-height: 52px;
+  color: #071411;
+  background: var(--mint);
+}
+.picture .playback-actions #play-toggle:hover { background: #b7ffe9; }
+.picture .playback-actions #skip-back,
+.picture .playback-actions #skip-forward { background: transparent; }
+.picture .playback-actions #current-time,
+.picture .playback-actions #total-time,
+.picture .playback-actions #current-resolution {
+  color: #f1f5f9;
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+}
+.picture .playback-actions #seek-position {
+  height: 1.15rem;
+  accent-color: var(--mint);
+  cursor: pointer;
+}
+.picture .playback-actions #seek-position::-webkit-slider-thumb { cursor: grab; }
+.picture .playback-actions #media-volume { width: clamp(54px, 6vw, 86px); }
+.picture .playback-actions .media-settings { margin-inline-start: 0; }
+.picture .playback-actions .media-settings-menu {
+  z-index: 8;
+  color: var(--text);
+  background: #111c28f5;
+  border-color: #ffffff24;
+  backdrop-filter: blur(16px);
+}
+.picture .playback-actions #watch-party { margin-inline-start: 0; }
+.picture .playback-actions #fullscreen { margin-inline-start: auto; }
+.picture:not([data-controls-visible]) .playback-actions {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(10px);
+}
+.picture[data-controls-visible] .playback-actions,
+.picture .playback-actions:focus-within,
+.picture .playback-actions:has(details[open]) {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.picture video { cursor: pointer; }
+.picture:not([data-controls-visible]) video { cursor: none; }
+@media (hover: hover) and (pointer: fine) {
+  .picture:not([data-controls-visible]):hover .playback-actions { opacity: 1; pointer-events: auto; transform: none; }
+}
+@media (max-width: 760px) {
+  .picture .playback-actions {
+    gap: 7px;
+    padding: 38px 12px max(12px, env(safe-area-inset-bottom));
+  }
+  .picture .playback-actions .media-actions { gap: 5px; }
+  .picture .playback-actions .icon-button,
+  .picture .playback-actions .fullscreen-toggle {
+    width: 40px; min-width: 40px; height: 40px; min-height: 40px;
+  }
+  .picture .playback-actions #play-toggle {
+    width: 48px; min-width: 48px; height: 48px; min-height: 48px;
+  }
+  .picture .playback-actions #media-volume,
+  .picture .playback-actions #current-resolution { display: none; }
+}
+@media (max-width: 430px) {
+  .picture .playback-actions { padding-inline: 9px; gap: 5px; }
+  .picture .playback-actions .media-actions { gap: 2px; }
+  .picture .playback-actions .icon-button,
+  .picture .playback-actions .fullscreen-toggle {
+    width: 36px; min-width: 36px; height: 36px; min-height: 36px;
+  }
+  .picture .playback-actions #play-toggle {
+    width: 44px; min-width: 44px; height: 44px; min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .picture .playback-actions { transition: none; }
+}

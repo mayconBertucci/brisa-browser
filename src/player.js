@@ -5920,7 +5920,10 @@ function refreshPlaybackButtons() {
 }
 
 mediaPlay.addEventListener("click", togglePlayback);
-video.addEventListener("click", togglePlayback);
+video.addEventListener("click", () => {
+  if (performance.now() < suppressVideoClickUntil) return;
+  togglePlayback();
+});
 mediaMute.addEventListener("click", () => {
   if (video.volume === 0) video.volume = 1;
   else video.muted = !video.muted;
@@ -5939,17 +5942,76 @@ get("pip").addEventListener("click", async () => {
 for (const name of ["emptied", "play", "pause", "ended", "error", "volumechange", "loadedmetadata", "resize"]) {
   video.addEventListener(name, refreshPlaybackButtons);
 }
+video.addEventListener("play", () => showPlaybackControls());
+video.addEventListener("playing", () => showPlaybackControls());
+video.addEventListener("pause", () => showPlaybackControls({ schedule: false }));
+video.addEventListener("ended", () => showPlaybackControls({ schedule: false }));
 
 skipBack.addEventListener("click", () => skipBy(-10));
 skipForward.addEventListener("click", () => skipBy(10));
 fullscreenButton.addEventListener("click", toggleFullscreen);
+let controlsHideTimer;
+let suppressVideoClickUntil = 0;
+const controlsHideDelay = 3200;
+
+function showPlaybackControls({ schedule = true } = {}) {
+  window.clearTimeout(controlsHideTimer);
+  picture.setAttribute("data-controls-visible", "");
+  if (!schedule || video.paused || video.ended || document.hidden ||
+      playbackActions.contains(document.activeElement) ||
+      playbackActions.querySelector("details[open]")) return;
+  controlsHideTimer = window.setTimeout(() => {
+    if (video.paused || video.ended || playbackActions.contains(document.activeElement) ||
+        playbackActions.querySelector("details[open]")) return;
+    picture.removeAttribute("data-controls-visible");
+  }, controlsHideDelay);
+}
+
+function keepPlaybackControlsVisible() {
+  showPlaybackControls({ schedule: !video.paused && !video.ended });
+}
+
 picture.addEventListener("pointermove", event => {
+  if (event.pointerType === "touch") return;
   const bottom = picture.getBoundingClientRect().bottom;
   const controlsTop = playbackActions.getBoundingClientRect().top;
-  picture.toggleAttribute("data-controls-visible", event.clientY >= Math.min(controlsTop, bottom - 56));
+  if (event.clientY >= Math.min(controlsTop, bottom - 72)) showPlaybackControls();
 });
-picture.addEventListener("pointerleave", () => picture.removeAttribute("data-controls-visible"));
-picture.addEventListener("keydown", () => picture.setAttribute("data-controls-visible", ""));
+picture.addEventListener("pointerdown", event => {
+  if (event.pointerType !== "touch") {
+    keepPlaybackControlsVisible();
+    return;
+  }
+  if (!picture.hasAttribute("data-controls-visible")) {
+    showPlaybackControls();
+    suppressVideoClickUntil = performance.now() + 450;
+  } else {
+    keepPlaybackControlsVisible();
+  }
+});
+picture.addEventListener("pointerleave", event => {
+  if (event.pointerType === "touch") return;
+  if (!video.paused && !playbackActions.matches(":focus-within") &&
+      !playbackActions.querySelector("details[open]")) {
+    window.clearTimeout(controlsHideTimer);
+    controlsHideTimer = window.setTimeout(() => picture.removeAttribute("data-controls-visible"), 500);
+  }
+});
+playbackActions.addEventListener("pointerdown", keepPlaybackControlsVisible);
+playbackActions.addEventListener("input", keepPlaybackControlsVisible);
+playbackActions.addEventListener("change", keepPlaybackControlsVisible);
+playbackActions.addEventListener("focusin", () => showPlaybackControls({ schedule: false }));
+playbackActions.addEventListener("focusout", () => {
+  window.setTimeout(() => {
+    if (!playbackActions.matches(":focus-within")) showPlaybackControls();
+  }, 0);
+});
+playbackActions.addEventListener("toggle", keepPlaybackControlsVisible, true);
+picture.addEventListener("keydown", () => showPlaybackControls());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) window.clearTimeout(controlsHideTimer);
+  else if (!video.paused) showPlaybackControls();
+});
 document.addEventListener("fullscreenchange", refreshFullscreen);
 document.addEventListener("webkitfullscreenchange", refreshFullscreen);
 for (const name of ["emptied", "loadedmetadata", "durationchange", "timeupdate", "progress"]) {
