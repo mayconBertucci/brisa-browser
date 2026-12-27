@@ -4964,10 +4964,20 @@ async function toggleFullscreen() {
   }
 }
 async function lockMobileLandscape() {
-  if (!window.matchMedia("(max-width: 900px) and (pointer: coarse)").matches) return;
+  if (!window.matchMedia("(max-width: 900px) and (pointer: coarse)").matches) return false;
   const orientation = window.screen?.orientation;
-  if (typeof orientation?.lock !== "function") return;
-  try { await orientation.lock("landscape"); } catch {}
+  if (typeof orientation?.lock !== "function") {
+    if (playerBox.classList.contains("app-fullscreen")) playerBox.classList.add("app-landscape-fallback");
+    return false;
+  }
+  try {
+    await orientation.lock("landscape");
+    playerBox.classList.remove("app-landscape-fallback");
+    return true;
+  } catch {
+    if (playerBox.classList.contains("app-fullscreen")) playerBox.classList.add("app-landscape-fallback");
+    return false;
+  }
 }
 function unlockFullscreenOrientation() {
   try { window.screen?.orientation?.unlock?.(); } catch {}
@@ -4976,6 +4986,7 @@ function refreshFullscreen() {
   const full = !!fullscreenElement();
   if (!full) {
     picture.removeAttribute("data-controls-visible");
+    playerBox.classList.remove("app-landscape-fallback");
     unlockFullscreenOrientation();
   }
   const controls = get("episode-controls");
@@ -5954,13 +5965,7 @@ function refreshPlaybackButtons() {
 
 mediaPlay.addEventListener("click", togglePlayback);
 video.addEventListener("click", () => {
-  if (performance.now() < suppressVideoClickUntil) return;
-  if (window.matchMedia("(pointer: coarse)").matches) {
-    window.clearTimeout(controlsHideTimer);
-    if (picture.hasAttribute("data-controls-visible")) picture.removeAttribute("data-controls-visible");
-    else showPlaybackControls();
-    return;
-  }
+  if (window.matchMedia("(pointer: coarse)").matches) return;
   togglePlayback();
 });
 mediaMute.addEventListener("click", () => {
@@ -5990,7 +5995,6 @@ skipBack.addEventListener("click", () => skipBy(-10));
 skipForward.addEventListener("click", () => skipBy(10));
 fullscreenButton.addEventListener("click", toggleFullscreen);
 let controlsHideTimer;
-let suppressVideoClickUntil = 0;
 const controlsHideDelay = 3200;
 
 function hasKeyboardPlaybackFocus() {
@@ -6019,15 +6023,14 @@ picture.addEventListener("pointermove", event => {
   showPlaybackControls();
 });
 picture.addEventListener("pointerdown", event => {
-  if (event.pointerType !== "touch") {
-    keepPlaybackControlsVisible();
-    return;
-  }
+  if (event.pointerType !== "touch") keepPlaybackControlsVisible();
+});
+picture.addEventListener("click", event => {
+  if (!window.matchMedia("(pointer: coarse)").matches || event.detail === 0) return;
   if (event.target.closest(".playback-actions, .player-close-button")) return;
   window.clearTimeout(controlsHideTimer);
   if (picture.hasAttribute("data-controls-visible")) picture.removeAttribute("data-controls-visible");
   else showPlaybackControls();
-  suppressVideoClickUntil = performance.now() + 450;
 });
 picture.addEventListener("pointerleave", event => {
   if (event.pointerType === "touch") return;

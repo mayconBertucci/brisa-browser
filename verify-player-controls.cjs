@@ -7,7 +7,7 @@ const markup = fs.readFileSync("src/player.html", "utf8");
 
 assert.match(source, /const controlsHideDelay = 3200/, "Os controles devem ter um intervalo curto de auto-ocultação");
 assert.match(source, /picture\.addEventListener\("pointerdown"/, "Toque deve revelar os controles");
-assert.match(source, /suppressVideoClickUntil/, "O primeiro toque para revelar controles não pode pausar o vídeo");
+assert.match(source, /picture\.addEventListener\("click", event =>[\s\S]*?event\.target\.closest\("\.playback-actions, \.player-close-button"\)/, "Toques na área livre do player alternam os controles sem interferir nos botões");
 assert.match(source, /playbackActions\.addEventListener\("focusin"/, "Foco de teclado deve manter os controles visíveis");
 assert.match(source, /playbackActions\.querySelector\("details\[open\]"\)/, "Menus abertos devem impedir a ocultação");
 assert.match(styles, /linear-gradient\(0deg, #03070df2 0%, #03070dba 42%, #03070d00 100%\)/, "Os controles devem integrar-se ao vídeo com gradiente, sem barra opaca");
@@ -43,8 +43,12 @@ assert.match(styles, /:has\(:focus-visible\)/, "A camada visual deve respeitar f
 assert.ok(source.includes("function shouldUseAppFullscreen()"), "PWA fullscreen mode is gated to installed mobile apps");
 assert.ok(source.includes('classList.toggle("app-fullscreen", enabled)'), "PWA uses CSS fullscreen");
 assert.ok(source.includes('event.target.closest(".playback-actions, .player-close-button")'), "Taps on controls do not toggle the overlay");
+assert.ok(source.includes('if (window.matchMedia("(pointer: coarse)").matches) return;'), "Touch video clicks never toggle playback");
+assert.ok(source.includes('event.detail === 0'), "Keyboard activation does not toggle the touch overlay");
 assert.ok(source.includes('if (picture.hasAttribute("data-controls-visible")) picture.removeAttribute("data-controls-visible")'), "Tap toggles visible controls off");
 assert.ok(styles.includes(".app-fullscreen"), "CSS fullscreen styles are present");
+assert.ok(styles.includes(".app-fullscreen.app-landscape-fallback"), "CSS landscape fallback is present");
+assert.ok(source.includes('playerBox.classList.add("app-landscape-fallback")'), "Orientation lock failure activates the visual fallback");
 assert.ok(styles.includes(".picture:has(.playback-actions :focus-visible) > .player-close-button"), "Close button follows keyboard focus only");
 assert.ok(!styles.includes(".picture:has(.playback-actions:focus-within) > .player-close-button"), "Pointer focus does not pin close button");
 
