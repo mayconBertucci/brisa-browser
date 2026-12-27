@@ -33,9 +33,11 @@ assert.equal(scope.setAccountScope(""), false);
 assert.match(party, /syncAttempt\+\+;[\s\S]{0,180}window\.brisaSetAccountScope\?\.\(serverProfile\?\.accountId\)[\s\S]{0,100}location\.reload\(\)/u);
 assert.match(party, /localStorage\.getItem\(window\.brisaAccountStorageKey\(key\)\)/u);
 for (const key of ["brisa-play-progress-v1","brisa-play-watched-v1","brisa-play-saved-titles-v1"])
-  assert(player.includes('localStorage.setItem(accountStorageKey("' + key + '")'), "scoped write: " + key);
+  const writeKeys = ["HISTORY_KEY", "watchedKey", "SAVED_TITLES_KEY"];
+for (const key of writeKeys)
+  assert(player.includes("localStorage.setItem(accountStorageKey(" + key + ")"), "scoped write: " + key);
 assert(player.includes('localStorage.getItem(accountStorageKey(HISTORY_KEY))'));
 assert(player.includes('localStorage.getItem(accountStorageKey(PLAYLISTS_KEY))'));
-assert(player.includes('item?.syncOwner === accountScope'), "legacy migration requires matching ownership");
+assert(player.includes('entry?.syncOwner === accountScope'), "legacy migration requires matching ownership");
 assert(player.includes('item?.syncOwner !== accountScope'), "account-owned sources are moved into account storage");
 console.log("OK - anonymous and account data remain isolated across A → B → logout → A");
