@@ -1689,7 +1689,9 @@
     } finally { voiceJoin.disabled = false; }
   });
   if (desktop) {
-    void openDialog(true);
+    void connectAccount(false).then(() => {
+      if (!user) void openDialog(true);
+    });
   } else {
     void loadWebAccount().then(() => {
       if (!user) void openDialog(true);
