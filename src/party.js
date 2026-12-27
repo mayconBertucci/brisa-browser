@@ -125,6 +125,7 @@
   }
 
   function account(profile) {
+    const previousAccountId = serverProfile?.accountId;
     serverProfile = profile?.username ? {
       username: profile.username, photo: profile.photo || "",
       accountId: profile.accountId, email: profile.email,
@@ -139,6 +140,7 @@
         break;
       } catch {}
     }
+    if (previousAccountId !== serverProfile?.accountId) { syncAttempt++; lastAutoSyncAccount = ""; }
     const name = localProfile.username ?? serverProfile?.username ?? null;
     user = name;
     userPhoto = localProfile.photo ?? serverProfile?.photo ?? "";
@@ -148,6 +150,7 @@
     get("party-title").textContent = pairId ? (name ? "Autorizar este dispositivo" : "Entrar no Brisa Play") : "Salas do Brisa Play";
     if (standalone) {
       if (name) googleButton.hidden = true;
+      if (serverProfile?.accountId) scheduleAutoSync(true);
       return;
     }
     if (!name && profileDialog.open) profileDialog.close();
@@ -161,6 +164,7 @@
     get("open-profile").replaceChildren(...(name ? [avatar(name, userPhoto), headerName] : [profileIcon.cloneNode(true)]));
     iconLabel(get("open-profile"), name ? "Meu perfil · " + name : "Entrar ou criar uma conta");
     join.querySelector('[value="create"]').textContent = currentShare() ? "Criar sala com este vídeo" : "Criar sala";
+    if (serverProfile?.accountId && /^[a-f0-9]{64}$/u.test(serverProfile.accountId)) scheduleAutoSync(true);
   }
 
   async function loadWebAccount() {
@@ -699,25 +703,28 @@
   const syncForm = get("library-sync-form");
   const syncStatus = get("library-sync-status");
   let syncAttempt = 0;
+  let lastAutoSyncAccount = "";
+  let lastAutoSyncAt = 0;
+  let autoSyncTimer = null;
+  let syncRunning = false;
+  let syncPending = false;
   profileDialog.addEventListener("close", () => {
-    syncAttempt++;
     syncStatus.textContent = "";
     syncDetails.open = false;
   });
-  syncForm.addEventListener("submit", async event => {
-    event.preventDefault();
-    const button = syncForm.querySelector("button");
+  async function syncAccountLibrary(silent = false) {
     const profile = serverProfile, accountId = profile?.accountId;
-    if (button.disabled || !profile?.email || !/^[a-f0-9]{64}$/u.test(accountId)) return;
+    if (!profile?.email || !/^[a-f0-9]{64}$/u.test(accountId)) return;
+    if (syncRunning) { syncPending = true; return; }
+    syncRunning = true;
     const attempt = ++syncAttempt;
-    button.disabled = true;
-    syncStatus.textContent = "Sincronizando listas, favoritos e histórico…";
+    const local = JSON.stringify(accountLibrarySnapshot(accountId));
+    const check = () => {
+      if (attempt !== syncAttempt || profile !== serverProfile
+          || local !== JSON.stringify(accountLibrarySnapshot(accountId))) throw Error("A conta ou a biblioteca mudou. Sincronize novamente.");
+    };
+    if (!silent) syncStatus.textContent = "Sincronizando listas, favoritos e histórico…";
     try {
-      const local = JSON.stringify(accountLibrarySnapshot(accountId));
-      function check() {
-        if (attempt !== syncAttempt || profile !== serverProfile
-            || local !== JSON.stringify(accountLibrarySnapshot(accountId))) throw Error("A conta ou a biblioteca mudou. Sincronize novamente.");
-      }
       const { payload, revision } = await api("library", { action: "read", accountId });
       if (typeof payload !== "string" || typeof revision !== "string" || !!payload !== !!revision) throw Error("Cópia inválida.");
       const remote = payload ? libraryPayload(payload) : { sources: [], viewing: [], watched: [], favorites: [], preferences: {} };
@@ -727,14 +734,37 @@
       check();
       await api("library", { action: "save", accountId, revision, payload: encoded });
       check();
-      plan.apply();
-      syncStatus.textContent = "Sincronização concluída · " + plan.snapshot.sources.length + " fontes · "
+      window.__brisaCloudApplying = true;
+      try { plan.apply(); } finally { window.__brisaCloudApplying = false; }
+      lastAutoSyncAccount = accountId;
+      lastAutoSyncAt = Date.now();
+      if (!silent) syncStatus.textContent = "Sincronização concluída · " + plan.snapshot.sources.length + " fontes · "
         + plan.snapshot.viewing.length + " itens em Continuar assistindo · " + plan.snapshot.favorites.length + " favoritos.";
     } catch (error) {
-      if (attempt === syncAttempt) syncStatus.textContent = error.status === 404
+      if (!silent) syncStatus.textContent = error.status === 404
         ? "O servidor ainda não oferece sincronização." : error.message || "Falha na sincronização.";
-    } finally { button.disabled = false; }
+    } finally {
+      syncRunning = false;
+      if (syncPending) { syncPending = false; scheduleAutoSync(false); }
+    }
+  }
+
+  function scheduleAutoSync(immediate = false) {
+    if (!serverProfile?.accountId || !serverProfile?.email) return;
+    clearTimeout(autoSyncTimer);
+    const wait = immediate ? 1200 : Math.max(8000, 60_000 - (Date.now() - lastAutoSyncAt));
+    autoSyncTimer = window.setTimeout(() => {
+      if (!serverProfile?.accountId || !serverProfile?.email) return;
+      void syncAccountLibrary(true);
+    }, wait);
+  }
+
+  syncForm.addEventListener("submit", event => {
+    event.preventDefault();
+    if (syncRunning) return;
+    void syncAccountLibrary(false);
   });
+  window.addEventListener("brisa-library-changed", () => scheduleAutoSync(false));
 
   function showProfile() {
     if (!user) { void openDialog(true); return; }
