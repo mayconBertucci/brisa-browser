@@ -564,7 +564,7 @@ function renderResume() {
   area.append(makeShelf("Continuar assistindo", entries, true, item => {
     if (item.resumeAddon) {
       const addon = resumeAddonEntry(item);
-      if (addon) return void openAddonEntry(addon, true, item);
+      if (addon) return void openInfo(addon, item);
       return feedback("A fonte deste título não está mais disponível.", true);
     }
     if (item.local) {
@@ -3943,7 +3943,6 @@ async function openAddonEntry(entry, autoplay = true, resumeItem) {
   const { type, id, defaultVideoId, videos } = entry.addon;
   const isChannel = ["tv", "channel"].includes(type);
   addonStatus.textContent = type === "series" ? "Carregando episódios…" : "Buscando fontes de vídeo…";
-  const loadingSources = entry.mode === "live" ? loadAddonStreams(entry, isChannel ? id : defaultVideoId ?? id, request) : null;
   try {
     const { details: meta, records } = await loadEntryMetadata(entry, request.signal);
     if (request.signal.aborted) return;
@@ -3966,8 +3965,13 @@ async function openAddonEntry(entry, autoplay = true, resumeItem) {
       if (!artworkStage.hidden) renderTitleArtwork(entry);
       showAddonDetails(entry);
     }
-    if (loadingSources) { await loadingSources; return; }
     const preferredId = addonId(meta?.behaviorHints?.defaultVideoId) ? meta.behaviorHints.defaultVideoId : defaultVideoId;
+    // Resolve live streams only after the title details are ready. Starting the
+    // live source request in parallel used to race the details/player transition.
+    if (entry.mode === "live") {
+      await loadAddonStreams(entry, isChannel ? id : preferredId ?? id, request, undefined, undefined, autoplay);
+      return;
+    }
     const allRecords = [{ videos }, ...records];
     const series = isSeriesType(type) || records.some(record => isSeriesType(record?.type))
       || addonEpisodesFor(allRecords, true).length > 0;
@@ -4643,7 +4647,7 @@ let initialView;
 try { initialView = JSON.parse(localStorage.getItem(LIBRARY_VIEW_KEY) ?? "null"); } catch {}
 const initialList = playlists.has(initialView?.list) && !playlists.get(initialView.list).disabled ? initialView.list : [...playlists.values()].find(item=>!item.disabled)?.key;
 updatePlaylistOptions(initialList);
-function openInfo(entry) {
+function openInfo(entry, resumeItem) {
   const panel = get("info-dialog");
   setArtwork(get("info-art"),entry.background || entry.art);
   get("info-title").textContent = entry.title;
@@ -4666,11 +4670,18 @@ function openInfo(entry) {
     entry.mode === "live" ? "Assistir ao vivo" : "Assistir";
   play.onclick = () => {
     panel.close();
-    if (entry.addon) void openAddonEntry(entry, entry.addon.type !== "series");
-    else {
+    if (entry.addon) {
+      // showAddonSources() reveals the player synchronously before the first await,
+      // so fullscreen can still be requested within this user gesture.
+      void openAddonEntry(entry, true, resumeItem);
+      void toggleFullscreen();
+    } else {
       if (selectEntry) selectEntry(entry);
       else start(entry);
-      if (!get("screen").hidden) get("screen").scrollIntoView({ block: "start" });
+      if (!get("screen").hidden) {
+        get("screen").scrollIntoView({ block: "start" });
+        void toggleFullscreen();
+      }
     }
   };
   const row = get("info-row");
@@ -4757,10 +4768,15 @@ get("feature-live").addEventListener("click", () => {
 });
 get("feature-play").addEventListener("click", () => {
   if (!featured) return;
-  if (featured.addon) { void openAddonEntry(featured,true); return; }
+  if (featured.addon) {
+    void openAddonEntry(featured, true);
+    void toggleFullscreen();
+    return;
+  }
   start(featured);
   get("screen").scrollIntoView({ block: "nearest" });
   video.focus({ preventScroll: true });
+  void toggleFullscreen();
 });
 
 const playerBox = get("watch-layout");
@@ -4790,7 +4806,9 @@ globalThis.brisaSetPlayerFullscreen = function (enabled) {
   refreshFullscreen();
 };
 async function toggleFullscreen() {
-  if (!session) return;
+  // The details-to-player transition reveals the player before media loading
+  // creates a playback session. Allow fullscreen during that short interval.
+  if (!session && get("screen").hidden) return;
   if (nativeFullscreen) {
     nativeFullscreen.postMessage(!fullscreenElement());
     return;

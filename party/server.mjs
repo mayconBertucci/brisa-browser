@@ -602,7 +602,12 @@ function hostPeer(room) {
   for (const member of room.members.values()) {
     if (member.accountId === room.creator) return member.peer;
   }
-  return null;
+  // If the creator leaves, promote the first remaining member without
+  // changing the shared playback state or interrupting the room.
+  const successor = room.members.values().next().value;
+  if (!successor) return null;
+  room.creator = successor.accountId;
+  return successor.peer;
 }
 
 function addMember(room, account, alias) {
