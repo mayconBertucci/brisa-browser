@@ -874,7 +874,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       if (file) {
         const contentType = file.mime.startsWith("image/") ? file.mime : file.mime + "; charset=utf-8";
         const assetHeaders = { ...headers, "Content-Type": contentType,
-        ...(path === "/sw.js" ? { "Service-Worker-Allowed": "/" } : {}),
+        ...(path === "/sw.js" ? { "Service-Worker-Allowed": "/brisa-play/" } : {}),
         ...(path === "/manifest.webmanifest" ? { "Cache-Control": "no-cache, must-revalidate" } : {}),
       };
         let data = file.data;
