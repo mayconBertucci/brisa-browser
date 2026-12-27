@@ -5,16 +5,16 @@
   "description": "Filmes, séries, TV ao vivo e salas compartilhadas.",
   "lang": "pt-BR",
   "start_url": "/brisa-play/",
-  "scope": "/",
+  "scope": "/brisa-play/",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#10131b",
   "theme_color": "#10131b",
   "icons": [
     {
-      "src": "/play-icon.png",
+      "src": "/play-icon.svg",
       "sizes": "any",
-      "type": "image/png",
+      "type": "image/svg+xml",
       "purpose": "any maskable"
     }
   ]
