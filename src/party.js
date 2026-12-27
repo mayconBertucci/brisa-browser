@@ -125,7 +125,7 @@
       accountId: profile.accountId, email: profile.email,
     } : null;
     document.body.classList.toggle("brisa-authenticated", !!serverProfile);
-    if (serverProfile && dialog.open) dialog.close();
+    if (serverProfile && dialog?.open) dialog.close();
     localProfile = {};
     for (const key of profileKeys()) {
       try {
