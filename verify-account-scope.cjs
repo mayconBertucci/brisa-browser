@@ -44,6 +44,7 @@ assert(player.includes('localStorage.getItem(accountStorageKey(PLAYLISTS_KEY))')
 assert(player.includes('entry?.syncOwner === accountScope'), "legacy migration requires matching ownership");
 assert.match(party, /brisa-authenticated.*!!serverProfile/u, "player visibility follows authenticated account state");
 assert.match(party, /if \(desktop\) \{\s*void connectAccount\(false\)\.then\(\(\) => \{\s*if \(!user\) void openDialog\(true\);\s*\}\);\s*\} else \{\s*void loadWebAccount\(\)\.then\(\(\) => \{\s*if \(!user\) void openDialog\(true\);/u, "desktop and web startup open login only when the session is not authenticated");
+assert.doesNotMatch(party, /if \(desktop && credential\) void connectAccount\(false\)/u, "desktop session restoration runs only once during startup");
 assert.match(party, /void registerFriendProfile\(\)/u, "Google login automatically registers the social profile");
 assert.match(party, /api\("friends", \{ accountId, action: "list" \}\)/u, "profile registration uses the existing friends API");
 assert.match(party, /auth\.classList\.add\("google-only"\)/u, "login UI exposes Google authentication only");
