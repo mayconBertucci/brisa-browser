@@ -293,26 +293,49 @@
   const overlayLog = document.createElement("div");
   overlayLog.id = "room-chat-overlay";
   overlayLog.className = "room-chat-overlay";
-  overlayLog.setAttribute("role", "log");
-  overlayLog.setAttribute("aria-label", "Mensagens recentes sobre o vídeo");
-  overlayLog.setAttribute("aria-live", "polite");
+  overlayLog.setAttribute("aria-hidden", "true");
   get("video").parentElement.append(overlayLog);
+  let chatMode = "overlay";
   let previousChatMode = "overlay";
+  const recentChatItems = [];
+  const overlayEntries = new Set();
+
+  function removeOverlayEntry(entry) {
+    for (const timer of entry.timers) clearTimeout(timer);
+    overlayEntries.delete(entry);
+    entry.element.remove();
+  }
+
+  function clearOverlay() {
+    for (const entry of [...overlayEntries]) removeOverlayEntry(entry);
+  }
+
+  function showOverlayMessage(item, self, lifetime = 8200) {
+    if (chatMode !== "overlay" || lifetime <= 0) return;
+    const element = createChatLine(item, self, false);
+    overlayLog.append(element);
+    const entry = { element, timers: [] };
+    overlayEntries.add(entry);
+    while (overlayEntries.size > 4) removeOverlayEntry(overlayEntries.values().next().value);
+    const fadeAfter = Math.max(0, lifetime - 1400);
+    entry.timers.push(window.setTimeout(() => element.classList.add("chat-fade"), fadeAfter));
+    entry.timers.push(window.setTimeout(() => removeOverlayEntry(entry), lifetime));
+  }
+
   function setChatMode(mode) {
     const next = mode === "sidebar" ? "sidebar" : "overlay";
+    chatMode = next;
     document.body.dataset.chatMode = next;
     overlayMode.setAttribute("aria-pressed", String(next === "overlay"));
     sidebarMode.setAttribute("aria-pressed", String(next === "sidebar"));
     overlayLog.hidden = next !== "overlay";
+    clearOverlay();
     if (next === "overlay") {
-      overlayLog.replaceChildren();
-      for (const entry of [...chatLog.children].slice(-4)) {
-        const floating = entry.cloneNode(true);
-        floating.querySelector(".chat-answer")?.remove();
-        overlayLog.append(floating);
-        window.setTimeout(() => floating.classList.add("chat-fade"), 6500);
-        window.setTimeout(() => floating.remove(), 8200);
-      }
+      const now = Date.now();
+      const recent = recentChatItems
+        .filter(item => Number.isFinite(item.time) && now - item.time < 8200)
+        .slice(-4);
+      for (const item of recent) showOverlayMessage(item, room?.state?.self, 8200 - (now - item.time));
     }
   }
   overlayMode.addEventListener("click", () => setChatMode("overlay"));
@@ -340,6 +363,59 @@
   cancel.onclick = resetReply;
   replyBar.append(quote, cancel);
   chatLog.after(unread,replyBar);
+
+  function createChatLine(item, self, replyable = true, previous = null) {
+    const line = document.createElement("article");
+    line.className = "chat-line";
+    line.classList.toggle("chat-own", item.peer === self);
+    const previousTime = Number(previous?.dataset.time);
+    const sameAuthor = previous?.dataset.peer === String(item.peer ?? "");
+    const closeInTime = Number.isFinite(item.time) && Number.isFinite(previousTime)
+      && item.time >= previousTime && item.time - previousTime <= 120_000;
+    if (sameAuthor && closeInTime) line.classList.add("chat-continuation");
+    line.dataset.peer = String(item.peer ?? "");
+    line.dataset.time = String(item.time ?? 0);
+
+    const label = document.createElement("div");
+    const meta = document.createElement("div");
+    meta.className = "chat-meta";
+    const author = document.createElement("strong");
+    author.textContent = item.name;
+    meta.append(author);
+    if (Number.isFinite(item.time)) {
+      const time = document.createElement("time");
+      const stamp = new Date(item.time);
+      time.dateTime = stamp.toISOString();
+      time.textContent = stamp.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      meta.append(time);
+    }
+    label.append(meta);
+    if (item.reply) {
+      const context = document.createElement("blockquote");
+      context.textContent = item.reply.name + " · " + item.reply.message;
+      label.append(context);
+    }
+    const text = document.createElement("p");
+    text.textContent = item.message;
+    label.append(text);
+    if (replyable) {
+      const reply = document.createElement("button");
+      reply.type = "button";
+      reply.className = "chat-answer";
+      reply.textContent = "↩";
+      reply.setAttribute("aria-label", "Responder a " + item.name);
+      reply.title = "Responder";
+      reply.onclick = () => {
+        replyId = item.id;
+        quote.textContent = item.name + " · " + item.message;
+        replyBar.hidden = false;
+        get("chat-message").focus();
+      };
+      label.append(reply);
+    }
+    line.append(avatar(item.name, item.photo), label);
+    return line;
+  }
 
   function resizeChat(large) {
     if (large === largeChat.open) return;
@@ -1271,59 +1347,12 @@
     for (const item of state.messages) {
       if (item.id <= previousCursor) continue;
       hasNewChat = true;
-      const line = document.createElement("article");
-      line.className = "chat-line";
-      line.classList.toggle("chat-own", item.peer === state.self);
-      const label = document.createElement("div");
       const previous = chat.lastElementChild;
-      const previousTime = Number(previous?.dataset.time);
-      const sameAuthor = previous?.dataset.peer === String(item.peer ?? "");
-      const closeInTime = Number.isFinite(item.time) && Number.isFinite(previousTime)
-        && item.time >= previousTime && item.time - previousTime <= 120_000;
-      if (sameAuthor && closeInTime) line.classList.add("chat-continuation");
-      line.dataset.peer = String(item.peer ?? "");
-      line.dataset.time = String(item.time ?? 0);
-      const meta = document.createElement("div");
-      meta.className = "chat-meta";
-      const author = document.createElement("strong");
-      author.textContent = item.name;
-      meta.append(author);
-      if (Number.isFinite(item.time)) {
-        const time = document.createElement("time");
-        const stamp = new Date(item.time);
-        time.dateTime = stamp.toISOString();
-        time.textContent = stamp.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-        meta.append(time);
-      }
-      label.append(meta);
-      const text = document.createElement("p");
-      text.textContent = item.message;
-      if (item.reply) {
-        const context = document.createElement("blockquote");
-        context.textContent = item.reply.name + " · " + item.reply.message;
-        label.append(context);
-      }
-      const reply = document.createElement("button");
-      reply.type = "button";
-      reply.className = "chat-answer";
-      reply.textContent = "↩";
-      reply.setAttribute("aria-label", "Responder a " + item.name);
-      reply.title = "Responder";
-      reply.onclick = () => {
-        replyId = item.id;
-        quote.textContent = item.name + " · " + item.message;
-        replyBar.hidden = false;
-        get("chat-message").focus();
-      };
-      label.append(text,reply);
-      line.append(avatar(item.name, item.photo), label);
+      const line = createChatLine(item, state.self, true, previous);
       chat.append(line);
-      const floating = line.cloneNode(true);
-      floating.querySelector(".chat-answer")?.remove();
-      overlayLog.append(floating);
-      while (overlayLog.childElementCount > 4) overlayLog.firstElementChild.remove();
-      window.setTimeout(() => floating.classList.add("chat-fade"), 6500);
-      window.setTimeout(() => floating.remove(), 8200);
+      recentChatItems.push(item);
+      while (recentChatItems.length > 60) recentChatItems.shift();
+      showOverlayMessage(item, state.self);
     }
     while (chat.childElementCount > 60) chat.firstElementChild.remove();
     if (atBottom) { chat.scrollTop = chat.scrollHeight; unread.hidden = true; }
@@ -1338,6 +1367,9 @@
     clearTimeout(room?.sourceTimer);
     if (room?.correction) resetPlaybackSync(room);
     room = null;
+    clearOverlay();
+    recentChatItems.length = 0;
+    document.body.dataset.chatMode = "";
     resetFriends();
     stopVoice();
     releaseControls();
