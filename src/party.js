@@ -1233,16 +1233,27 @@
       line.className = "chat-line";
       line.classList.toggle("chat-own", item.peer === state.self);
       const label = document.createElement("div");
+      const previous = chat.lastElementChild;
+      const previousTime = Number(previous?.dataset.time);
+      const sameAuthor = previous?.dataset.peer === String(item.peer ?? "");
+      const closeInTime = Number.isFinite(item.time) && Number.isFinite(previousTime)
+        && item.time >= previousTime && item.time - previousTime <= 120_000;
+      if (sameAuthor && closeInTime) line.classList.add("chat-continuation");
+      line.dataset.peer = String(item.peer ?? "");
+      line.dataset.time = String(item.time ?? 0);
+      const meta = document.createElement("div");
+      meta.className = "chat-meta";
       const author = document.createElement("strong");
       author.textContent = item.name;
-      label.append(author);
+      meta.append(author);
       if (Number.isFinite(item.time)) {
         const time = document.createElement("time");
         const stamp = new Date(item.time);
         time.dateTime = stamp.toISOString();
         time.textContent = stamp.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-        label.append(time);
+        meta.append(time);
       }
+      label.append(meta);
       const text = document.createElement("p");
       text.textContent = item.message;
       if (item.reply) {
