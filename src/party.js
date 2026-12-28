@@ -277,8 +277,37 @@
   const chatBar = document.createElement("div");
   chatBar.className = "chat-bar";
   const participants = document.createElement("span");
-  chatBar.append(participants, expandChat);
+  const chatModes = document.createElement("div");
+  chatModes.className = "chat-modes";
+  const overlayMode = document.createElement("button");
+  overlayMode.type = "button";
+  overlayMode.textContent = "Sobre o vídeo";
+  overlayMode.setAttribute("aria-label", "Mostrar mensagens sobre o vídeo");
+  const sidebarMode = document.createElement("button");
+  sidebarMode.type = "button";
+  sidebarMode.textContent = "Lateral";
+  sidebarMode.setAttribute("aria-label", "Mostrar conversa lateral");
+  chatModes.append(overlayMode, sidebarMode);
+  chatBar.append(participants, chatModes, expandChat);
   const chatLog = get("room-chat");
+  const overlayLog = document.createElement("div");
+  overlayLog.id = "room-chat-overlay";
+  overlayLog.className = "room-chat-overlay";
+  overlayLog.setAttribute("role", "log");
+  overlayLog.setAttribute("aria-label", "Mensagens recentes sobre o vídeo");
+  overlayLog.setAttribute("aria-live", "polite");
+  get("video").parentElement.append(overlayLog);
+  let previousChatMode = "overlay";
+  function setChatMode(mode) {
+    const next = mode === "sidebar" ? "sidebar" : "overlay";
+    document.body.dataset.chatMode = next;
+    overlayMode.setAttribute("aria-pressed", String(next === "overlay"));
+    sidebarMode.setAttribute("aria-pressed", String(next === "sidebar"));
+    overlayLog.hidden = next !== "overlay";
+  }
+  overlayMode.addEventListener("click", () => setChatMode("overlay"));
+  sidebarMode.addEventListener("click", () => setChatMode("sidebar"));
+  setChatMode("overlay");
   chatLog.before(chatBar);
   const unread = document.createElement("button");
   unread.type = "button";
@@ -308,12 +337,15 @@
     const offset = chatLog.scrollTop;
     expandChat.textContent = large ? "Reduzir chat" : "Ampliar chat";
     if (large) {
+      previousChatMode = document.body.dataset.chatMode || "overlay";
+      setChatMode("sidebar");
       largeChat.append(roomPanel);
       largeChat.showModal();
       get("chat-message").focus({ preventScroll: true });
     } else {
       largeChat.close();
       dock.prepend(roomPanel);
+      setChatMode(previousChatMode);
       expandChat.focus({ preventScroll: true });
     }
     chatLog.scrollTop = bottom ? chatLog.scrollHeight : offset;
@@ -1276,6 +1308,12 @@
       label.append(text,reply);
       line.append(avatar(item.name, item.photo), label);
       chat.append(line);
+      const floating = line.cloneNode(true);
+      floating.querySelector(".chat-answer")?.remove();
+      overlayLog.append(floating);
+      while (overlayLog.childElementCount > 4) overlayLog.firstElementChild.remove();
+      window.setTimeout(() => floating.classList.add("chat-fade"), 6500);
+      window.setTimeout(() => floating.remove(), 8200);
     }
     while (chat.childElementCount > 60) chat.firstElementChild.remove();
     if (atBottom) { chat.scrollTop = chat.scrollHeight; unread.hidden = true; }
