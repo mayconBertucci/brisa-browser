@@ -241,63 +241,91 @@
           <div id="voice-audio"></div>
         </section>
         <dialog id="party-dialog" aria-labelledby="party-title">
-          <header><h2 id="party-title">Salas do Brisa Play</h2>
+          <header class="party-dialog-header">
+            <div class="party-brand-mark" aria-hidden="true"><span></span></div>
+            <div class="party-dialog-heading">
+              <span class="party-eyebrow">BRISA PLAY · WATCH PARTY</span>
+              <h2 id="party-title">Salas do Brisa Play</h2>
+            </div>
             <form method="dialog"><button type="submit" aria-label="Fechar painel da sala">×</button></form>
           </header>
-          <div id="party-login-panel" hidden>
-            <p>Entre com sua conta Google para assistir em grupo.</p>
-            <button type="button" id="party-login" class="primary">Entrar na conta</button>
-            <button type="button" id="open-party-server" hidden>Reabrir janela de login ↗</button>
-            <small id="pairing-code" hidden></small>
-          </div>
-          <div id="party-approval" hidden>
-            <p>Confira se o Brisa Play mostra o mesmo código antes de permitir o acesso.</p>
-            <p>Código <strong id="approve-code"></strong></p>
-            <button type="button" class="primary" id="approve-player">Autorizar Brisa Play</button>
-          </div>
-          <form id="party-auth" hidden>
-            <label for="party-user"><span id="party-user-label">Nome de usuário</span> <input id="party-user" required minlength="3" maxlength="24" autocomplete="username" pattern="[A-Za-z0-9_]{3,24}"></label>
-            <label for="party-password">Senha <input id="party-password" type="password" required minlength="12" maxlength="128" autocomplete="current-password"></label>
-            <button type="submit" value="login" class="primary">Entrar</button>
-            <button type="submit" value="register">Criar conta</button>
-            <button type="button" id="reset-password" hidden>Redefinir senha</button>
-            <small id="party-password-help">Use 3 a 24 letras sem acento, números ou “_” e uma senha de pelo menos 12 caracteres.</small>
-            <div id="google-signin" hidden></div>
-          </form>
-          <form id="party-join" hidden>
-            <p>Conectado como <strong id="party-name"></strong>.</p>
-            <label for="party-alias">Apelido na sala <input id="party-alias" maxlength="32" autocomplete="nickname" placeholder="Opcional"></label>
-            <label for="join-code">Código do convite <input id="join-code" maxlength="32" autocomplete="off" spellcheck="false"></label>
-            <div class="room-actions">
-              <button type="submit" value="join">Entrar na sala</button>
-              <button type="submit" value="create" class="primary">Criar sala com este vídeo</button>
-              <button type="button" id="party-logout">Sair da conta</button>
+          <div class="party-dialog-body">
+            <section class="party-dialog-hero" aria-label="Assistir em grupo">
+              <span class="party-hero-icon" aria-hidden="true">✦</span>
+              <div>
+                <p class="party-hero-title">A distância fica menor quando assistimos juntos.</p>
+                <p class="party-hero-copy">Crie uma sala privada ou entre com o convite de alguém. Sincronize o vídeo e aproveite a conversa em tempo real.</p>
+              </div>
+              <div class="party-hero-orbit" aria-hidden="true"><i></i><i></i><i></i></div>
+            </section>
+            <div id="party-login-panel" class="party-panel party-login-panel" hidden>
+              <div class="party-panel-heading">
+                <span class="party-step">01</span>
+                <div><h3>Entre para continuar</h3><p>Use sua conta Google para acessar suas salas e amigos.</p></div>
+              </div>
+              <p>Seu perfil acompanha você entre dispositivos. Suas salas e conversas ficam disponíveis somente para sua conta.</p>
+              <button type="button" id="party-login" class="primary">Entrar na conta</button>
+              <button type="button" id="open-party-server" hidden>Reabrir janela de login ↗</button>
+              <small id="pairing-code" hidden></small>
             </div>
-          </form>
-          <details id="party-friends" hidden>
-            <summary>Amigos e convites</summary>
-            <p>Compartilhe seu código para receber pedidos. Seu nome de perfil aparece para a outra pessoa. Pedidos duram 7 dias e convites de sala, 15 minutos.</p>
-            <output id="friend-code"></output>
-            <button type="button" id="copy-friend-code">Copiar meu código</button>
-            <label for="friend-search">Encontrar pessoas
-              <input id="friend-search" type="search" autocomplete="off" maxlength="48" placeholder="Buscar por nome…">
-            </label>
-            <button type="button" id="friend-search-submit">Buscar pessoas</button>
-            <ul id="friend-search-results" aria-label="Resultados da busca"></ul>
-            <details class="friend-code-details">
-              <summary>Adicionar por código</summary>
-              <p>Seu código pessoal também pode ser compartilhado.</p>
-              <form id="friend-request">
-                <input id="friend-target" aria-label="Código de amizade" placeholder="Código de amizade" autocomplete="off" required maxlength="20" pattern="[a-fA-F0-9]{20}">
-                <button type="submit">Pedir amizade</button>
-              </form>
+            <div id="party-approval" class="party-panel party-approval-panel" hidden>
+              <div class="party-panel-heading"><span class="party-step">✓</span><div><h3>Autorizar dispositivo</h3><p>Confirme o código antes de conectar.</p></div></div>
+              <p>Confira se o Brisa Play mostra o mesmo código antes de permitir o acesso.</p>
+              <p class="party-approval-code">Código <strong id="approve-code"></strong></p>
+              <button type="button" class="primary" id="approve-player">Autorizar Brisa Play</button>
+            </div>
+            <form id="party-auth" class="party-panel" hidden>
+              <div class="party-panel-heading"><span class="party-step">01</span><div><h3>Acesse sua conta</h3><p>Entre para criar salas e conversar com amigos.</p></div></div>
+              <label for="party-user"><span id="party-user-label">Nome de usuário</span> <input id="party-user" required minlength="3" maxlength="24" autocomplete="username" pattern="[A-Za-z0-9_]{3,24}"></label>
+              <label for="party-password">Senha <input id="party-password" type="password" required minlength="12" maxlength="128" autocomplete="current-password"></label>
+              <button type="submit" value="login" class="primary">Entrar</button>
+              <button type="submit" value="register">Criar conta</button>
+              <button type="button" id="reset-password" hidden>Redefinir senha</button>
+              <small id="party-password-help">Use 3 a 24 letras sem acento, números ou “_” e uma senha de pelo menos 12 caracteres.</small>
+              <div id="google-signin" hidden></div>
+            </form>
+            <form id="party-join" class="party-panel party-join-panel" hidden>
+              <div class="party-panel-heading">
+                <span class="party-step">02</span>
+                <div><h3>Vamos assistir juntos</h3><p>Crie sua própria sala ou entre com um código de convite.</p></div>
+              </div>
+              <div class="party-account-chip"><span class="party-account-avatar" aria-hidden="true">●</span><span>Conectado como <strong id="party-name"></strong></span></div>
+              <label for="party-alias">Como você quer aparecer? <input id="party-alias" maxlength="32" autocomplete="nickname" placeholder="Seu apelido na sala (opcional)"></label>
+              <div class="party-invite-field">
+                <label for="join-code">Tem um convite? <input id="join-code" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Cole o código da sala"></label>
+                <p>O código é compartilhado por quem criou a sala.</p>
+              </div>
+              <div class="party-primary-actions">
+                <button type="submit" value="create" class="primary">＋ Criar sala</button>
+                <button type="submit" value="join">Entrar com convite <span aria-hidden="true">→</span></button>
+              </div>
+              <button type="button" id="party-logout" class="party-logout">Sair da conta</button>
+            </form>
+            <details id="party-friends" class="party-panel party-friends-panel" hidden>
+              <summary><span class="party-friends-symbol" aria-hidden="true">♧</span><span><strong>Amigos e convites</strong><small>Encontre pessoas e convide para assistir</small></span><span class="party-summary-chevron" aria-hidden="true">⌄</span></summary>
+              <p>Compartilhe seu código para receber pedidos. Seu nome de perfil aparece para a outra pessoa. Pedidos duram 7 dias e convites de sala, 15 minutos.</p>
+              <output id="friend-code"></output>
+              <button type="button" id="copy-friend-code">Copiar meu código</button>
+              <label for="friend-search">Encontrar pessoas
+                <input id="friend-search" type="search" autocomplete="off" maxlength="48" placeholder="Buscar por nome…">
+              </label>
+              <button type="button" id="friend-search-submit">Buscar pessoas</button>
+              <ul id="friend-search-results" aria-label="Resultados da busca"></ul>
+              <details class="friend-code-details">
+                <summary>Adicionar por código</summary>
+                <p>Seu código pessoal também pode ser compartilhado.</p>
+                <form id="friend-request">
+                  <input id="friend-target" aria-label="Código de amizade" placeholder="Código de amizade" autocomplete="off" required maxlength="20" pattern="[a-fA-F0-9]{20}">
+                  <button type="submit">Pedir amizade</button>
+                </form>
+              </details>
+              <button type="button" id="refresh-friends">Atualizar lista</button>
+              <p id="friends-status" role="status"></p>
+              <h3>Meus amigos</h3>
+              <ul id="friends-list"></ul>
             </details>
-            <button type="button" id="refresh-friends">Atualizar lista</button>
-            <p id="friends-status" role="status"></p>
-            <h3>Meus amigos</h3>
-            <ul id="friends-list"></ul>
-          </details>
-          <p id="party-status" role="status"></p>
+            <p id="party-status" role="status"></p>
+          </div>
         </dialog>
       </aside>
     </section>
