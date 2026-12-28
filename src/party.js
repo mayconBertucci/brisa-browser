@@ -304,6 +304,16 @@
     overlayMode.setAttribute("aria-pressed", String(next === "overlay"));
     sidebarMode.setAttribute("aria-pressed", String(next === "sidebar"));
     overlayLog.hidden = next !== "overlay";
+    if (next === "overlay") {
+      overlayLog.replaceChildren();
+      for (const entry of [...chatLog.children].slice(-4)) {
+        const floating = entry.cloneNode(true);
+        floating.querySelector(".chat-answer")?.remove();
+        overlayLog.append(floating);
+        window.setTimeout(() => floating.classList.add("chat-fade"), 6500);
+        window.setTimeout(() => floating.remove(), 8200);
+      }
+    }
   }
   overlayMode.addEventListener("click", () => setChatMode("overlay"));
   sidebarMode.addEventListener("click", () => setChatMode("sidebar"));
