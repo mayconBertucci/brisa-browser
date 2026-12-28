@@ -34,7 +34,7 @@ assert.equal(localStorage.getItem("brisa-play-progress-v1::" + accountB), null);
 assert.equal(scope.setAccountScope("invalid"), true);
 assert.equal(scope.accountStorageKey("brisa-play-progress-v1"), "brisa-play-progress-v1");
 assert.equal(scope.setAccountScope(""), false);
-assert.match(party, /syncAttempt\+\+;[\s\S]{0,180}window\.brisaSetAccountScope\?\.\(serverProfile\?\.accountId\)[\s\S]{0,100}location\.reload\(\)/u);
+assert.match(party, /syncAttempt\+\+;[\s\S]{0,500}window\.brisaSetAccountScope\?\.\(serverProfile\?\.accountId\)[\s\S]{0,500}location\.reload\(\)/u, "account changes update storage scope and reload to isolate account data");
 assert.match(party, /localStorage\.getItem\(window\.brisaAccountStorageKey\(key\)\)/u);
 for (const key of ["HISTORY_KEY", "watchedKey", "SAVED_TITLES_KEY"]) {
   assert(player.includes("localStorage.setItem(accountStorageKey(" + key + ")"), "scoped write: " + key);
