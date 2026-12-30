@@ -3511,25 +3511,20 @@ async function resolveEpisodeSources(entry,id,inline,signal) {
   if (activeAddon(ownList) && supportsAddonResource(ownSpecs, type, id)) {
     providerUrls.set(manifestUrl.href, { url: manifestUrl, specs: ownSpecs });
   }
+  // Query every eligible installed provider, up to the app's playlist capacity.
+  // The previous hard limit of eight silently skipped the remaining providers.
   for (const list of playlists.values()) {
-    if (providerUrls.size >= 8) break;
+    if (providerUrls.size >= PLAYLIST_LIMIT) break;
     if (!activeAddon(list) || list.url === manifestUrl.href || !supportsAddonResource(list.streamSpecs, type, id)) continue;
     const url = makeSource(list.url);
     if (url && isAddonManifest(url)) providerUrls.set(url.href, { url, specs: list.streamSpecs });
   }
-  // Once a playable result exists, allow a short window for higher quality alternatives.
-  const windowEnd = new AbortController();
   const limit = entry.mode === "vod" ? 28000 : ADDON_PROVIDER_TIMEOUT;
-  let grace;
-  function found(streams) {
-    if (grace == null && addonSources(streams,entry).some(item=>item.media && item.rank!==null))
-      grace = setTimeout(()=>windowEnd.abort(),entry.mode === "vod" ? 5000 : 1500);
-    return streams;
-  }
-  if (inlineStreams.length) found(inlineStreams);
   const providers = [...providerUrls.values()];
+  // Do not cancel slower providers as soon as the first playable result arrives:
+  // doing so made later sources appear untested and hid working alternatives.
   const results = await Promise.allSettled(providers.map(async ({ url, specs }) => {
-    const providerSignal = eitherSignal(eitherSignal(signal,windowEnd.signal), AbortSignal.timeout(limit));
+    const providerSignal = eitherSignal(signal, AbortSignal.timeout(limit));
     if (!specs) {
       const manifest = await loadAddonJson(url, providerSignal);
       specs = addonResourceSpecs(manifest, "stream");
@@ -3539,29 +3534,38 @@ async function resolveEpisodeSources(entry,id,inline,signal) {
     const requestType = addonResourceType(specs, type, id);
     if (!requestType) return [];
     const result = await loadAddonJson(addonResource(url, "stream", requestType, id), providerSignal, "stream");
-    return found(Array.isArray(result?.streams) ? result.streams.slice(0, 100).map(stream => ({ ...stream, manifestUrl: url })) : []);
+    return Array.isArray(result?.streams) ? result.streams.slice(0, 100).map(stream => ({ ...stream, manifestUrl: url })) : [];
   }));
-  clearTimeout(grace);
   signal.throwIfAborted();
-  // Keep the 100-item budget, sharing it between providers. A full first
-  // response (even 100 unusable links) must not crowd out a working provider.
   const groups = [activeAddon(playlists.get("all " + manifestUrl.href)) ? inlineStreams : []];
+  const providerDiagnostics = [];
   results.forEach((result, index) => {
     const providerList = playlists.get("all " + providers[index].url.href);
-    if (!activeAddon(providerList)) return;
+    const providerName = addonText(providerList?.title, 60) || "Complemento " + (index + 1);
+    if (!providerList || !activeAddon(providerList)) return;
     if (result.status === "fulfilled") {
       groups.push(result.value);
+      providerDiagnostics.push({ provider: providerName, status: result.value.length ? "success" : "empty",
+        receivedSources: result.value.length });
       if (!result.value.length) recordVideoResult(providerList, "Nenhuma fonte para o último título consultado.");
-    } else if (result.reason?.name !== "AbortError") {
-      const code = /HTTP (\d{3})/u.exec(result.reason?.message)?.[1];
-      recordVideoResult(providerList, code ? "Consulta de fontes falhou (HTTP " + code + ")."
-        : result.reason?.name === "TimeoutError" ? "Tempo esgotado ao consultar fontes." : "Falha na consulta de fontes.");
+    } else {
+      const code = /HTTP (\\d{3})/u.exec(result.reason?.message)?.[1];
+      const timedOut = result.reason?.name === "TimeoutError";
+      providerDiagnostics.push({ provider: providerName, status: timedOut ? "timeout" : "error",
+        http: code ? Number(code) : undefined });
+      if (result.reason?.name !== "AbortError") {
+        recordVideoResult(providerList, code ? "Consulta de fontes falhou (HTTP " + code + ")."
+          : timedOut ? "Tempo esgotado ao consultar fontes." : "Falha na consulta de fontes.");
+      }
     }
   });
   const streams = [];
   for (let index = 0; streams.length < 100 && groups.some(group => index < group.length); index++) {
     for (const group of groups) if (group[index] && streams.length < 100) streams.push(group[index]);
   }
+  addonDiagnostic("fontes consultadas", { providers: providerUrls.size,
+    failedProviders: results.filter(result => result.status === "rejected" && result.reason?.name !== "AbortError").length,
+    receivedSources: streams.length, providerResults: providerDiagnostics });
   return {streams,results,providerUrls};
 }
 
