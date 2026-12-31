@@ -1,7 +1,9 @@
 use std::{
+    collections::HashMap,
     ffi::c_void,
     io,
     mem::size_of,
+    net::{IpAddr, ToSocketAddrs},
     ptr::{null, null_mut},
     time::{Duration, Instant},
 };
@@ -107,7 +109,7 @@ fn open_with_range(
     range: Option<(u64, u64)>,
     budget: Option<Duration>,
 ) -> io::Result<Connection> {
-    open_target(host, path, accept, port, secure, range, budget, None)
+    open_target(host, path, accept, port, secure, range, budget, None, None)
 }
 
 // HTTP video connects to a validated numeric address. Only the Host header
@@ -122,6 +124,7 @@ fn open_target(
     range: Option<(u64, u64)>,
     budget: Option<Duration>,
     authority: Option<&str>,
+    extra_headers: Option<&[(String, String)]>,
 ) -> io::Result<Connection> {
     let host = crate::chrome::wide(host);
     let path = crate::chrome::wide(path);
@@ -135,6 +138,14 @@ fn open_target(
     }
     if let Some(authority) = authority {
         headers.push_str(&format!("Host: {authority}\r\n"));
+    }
+    if let Some(extra) = extra_headers {
+        for (name, value) in extra {
+            headers.push_str(name);
+            headers.push_str(": ");
+            headers.push_str(value);
+            headers.push_str("\r\n");
+        }
     }
     let headers = crate::chrome::wide(&headers);
     // SAFETY: All request strings are nul-terminated. Each WinHTTP handle is
@@ -305,33 +316,31 @@ fn request(
 pub fn read_hls_resource(
     source: &crate::player_transport::Source,
     range: Option<(u64, u64)>,
+    headers: Option<&HashMap<String, String>>,
     mut send: impl FnMut(&[u8]) -> bool,
 ) -> Result<Option<crate::player_transport::Source>, u16> {
     const MAX_SIZE: usize = 12 * 1024 * 1024;
-    const MAX_REDIRECTS: usize = 4;
-    let deadline = Instant::now() + Duration::from_secs(22);
-    let remaining = || {
-        deadline
-            .checked_duration_since(Instant::now())
-            .ok_or(504u16)
-    };
+    const MAX_REDIRECTS: usize = 5;
+    let deadline = Instant::now() + Duration::from_secs(28);
+    let remaining = || deadline.checked_duration_since(Instant::now()).ok_or(504u16);
+    let safe_headers = validated_hls_headers(headers)?;
+    let original_origin = source.url().origin();
     let mut redirect = None;
     let mut redirects = 0;
     let response = loop {
         let current = redirect.as_ref().unwrap_or(source);
         let url = current.url();
+        validate_hls_destination(url)?;
         let host = url.host_str().ok_or(520u16)?;
+        let port = url.port_or_known_default().ok_or(422u16)?;
         let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
-        let response = open_with_range(
-            host,
-            path,
-            "*/*",
-            url.port().unwrap_or(80),
-            false,
-            range,
-            Some(remaining()?),
-        )
-        .map_err(hls_io_status)?;
+        let request_headers: Vec<_> = safe_headers.iter().filter(|(name, _)|
+            url.origin() == original_origin || !matches!(name.to_ascii_lowercase().as_str(), "authorization" | "cookie")
+        ).cloned().collect();
+        let response = open_target(
+            host, path, "*/*", port, url.scheme() == "https", range,
+            Some(remaining()?), None, Some(&request_headers),
+        ).map_err(hls_io_status)?;
         let status = response.status().map_err(hls_io_status)?;
         match status {
             206 => break response,
@@ -353,16 +362,124 @@ pub fn read_hls_resource(
         remaining()?;
         let size = response.read(&mut chunk).map_err(hls_io_status)?;
         remaining()?;
-        if size == 0 {
-            return Ok(redirect);
-        }
-        if size > MAX_SIZE - received {
-            return Err(413);
-        }
+        if size == 0 { return Ok(redirect); }
+        if size > MAX_SIZE - received { return Err(413); }
         received += size;
-        if !send(&chunk[..size]) {
-            return Err(410);
+        if !send(&chunk[..size]) { return Err(410); }
+    }
+}
+
+fn validated_hls_headers(headers: Option<&HashMap<String, String>>) -> Result<Vec<(String, String)>, u16> {
+    let Some(headers) = headers else { return Ok(Vec::new()); };
+    if headers.len() > 24 { return Err(422); }
+    let mut result = Vec::with_capacity(headers.len());
+    let mut total = 0usize;
+    for (name, value) in headers {
+        let lower = name.to_ascii_lowercase();
+        let valid_name = !name.is_empty() && name.len() <= 64 && name.bytes().all(|b|
+            b.is_ascii_alphanumeric() || matches!(b,
+                b'!' | b'#' | b'
+
+fn hls_io_status(error: io::Error) -> u16 {
+    if error.kind() == io::ErrorKind::TimedOut
+        || error
+            .raw_os_error()
+            .and_then(|code| u32::try_from(code).ok())
+            == Some(ERROR_WINHTTP_TIMEOUT)
+    {
+        504
+    } else {
+        520
+    }
+}
+
+pub fn read_live_transport(
+    source: &crate::player_transport::Source,
+    mut send: impl FnMut(&[u8]) -> bool,
+) -> io::Result<u16> {
+    let url = source.url();
+    let host = url
+        .host_str()
+        .ok_or_else(|| io::Error::other("Endereço do sinal inválido."))?;
+    let port = url.port().unwrap_or(80);
+    let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
+    let response = open(host, path, "video/mp2t", port, false)?;
+    let status = u16::try_from(response.status()?).map_err(io::Error::other)?;
+    if status != 200 {
+        return Ok(status);
+    }
+    let mut format = [0u16; 128];
+    let mut length = size_of::<[u16; 128]>() as u32;
+    // SAFETY: The response owns the request and the buffer has length bytes.
+    unsafe {
+        succeeded(WinHttpQueryHeaders(
+            response.request.0,
+            WINHTTP_QUERY_CONTENT_TYPE,
+            null(),
+            format.as_mut_ptr().cast(),
+            &mut length,
+            null_mut(),
+        ))?;
+    }
+    let end = format
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(format.len());
+    let content_type = String::from_utf16_lossy(&format[..end]);
+    let mime = content_type.split(';').next().unwrap_or("").trim();
+    if !mime.eq_ignore_ascii_case("video/mp2t") {
+        return Ok(415);
+    }
+    let mut chunk = vec![0; 64 * 1024];
+    loop {
+        let read = response.read(&mut chunk)?;
+        if read == 0 || !send(&chunk[..read]) {
+            return Ok(410);
         }
+    }
+}
+ | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' |
+                b'.' | b'^' | b'_' | b'|' | b'~'));
+        let forbidden = matches!(lower.as_str(),
+            "host" | "connection" | "content-length" | "transfer-encoding" |
+            "proxy-authorization" | "proxy-connection" | "upgrade" | "accept-encoding" |
+            "range" | "te" | "trailer" | "keep-alive");
+        if !valid_name || forbidden || value.len() > 4096 ||
+            value.bytes().any(|b| (b < 0x20 && b != b'\t') || b == 0x7f) {
+            return Err(422);
+        }
+        total = total.saturating_add(name.len()).saturating_add(value.len());
+        if total > 8192 { return Err(422); }
+        result.push((name.clone(), value.clone()));
+    }
+    Ok(result)
+}
+
+fn validate_hls_destination(url: &url::Url) -> Result<(), u16> {
+    let host = url.host_str().ok_or(422u16)?;
+    let port = url.port_or_known_default().ok_or(422u16)?;
+    let mut resolved = false;
+    for address in (host, port).to_socket_addrs().map_err(|_| 520u16)? {
+        resolved = true;
+        if !is_public_ip(address.ip()) { return Err(422); }
+    }
+    if resolved { Ok(()) } else { Err(520) }
+}
+
+pub(crate) fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(address) => {
+            let [a, b, c, _] = address.octets();
+            !(address.is_private() || address.is_loopback() || address.is_link_local()
+                || address.is_broadcast() || address.is_documentation() || address.is_unspecified()
+                || address.is_multicast() || matches!((a,b,c),
+                    (0,_,_) | (100,64..=127,_) | (192,0,0) | (192,0,2) |
+                    (192,88,99) | (198,18..=19,_) | (198,51,100) | (203,0,113)))
+        }
+        IpAddr::V6(address) => address.to_ipv4().is_none()
+            && !address.is_loopback() && !address.is_unspecified() && !address.is_multicast()
+            && !address.is_unique_local() && !address.is_unicast_link_local()
+            && !address.is_documentation(),
     }
 }
 
