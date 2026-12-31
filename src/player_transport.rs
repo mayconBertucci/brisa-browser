@@ -1068,7 +1068,8 @@ impl Playback {
         }
         let (sender, receiver) = sync_channel(3);
         self.hls.insert(id, receiver);
-        let source = source.filter(|_| self.hls_origin.is_some());
+        let credential_origin = self.hls_origin.clone();
+        let source = source.filter(|_| credential_origin.is_some());
         let Some(source) = source else {
             let _ = sender.send(Packet::Finished(422));
             return;
@@ -1085,7 +1086,7 @@ impl Playback {
             .name("brisa-hls".to_owned())
             .spawn(move || {
                 let _slot = slot;
-                let result = crate::http::read_hls_resource(&source, range, headers.as_ref(), |chunk| {
+                let result = crate::http::read_hls_resource(&source, range, headers.as_ref(), credential_origin.as_ref(), |chunk| {
                     sender.send(Packet::Chunk(chunk.to_vec())).is_ok()
                 });
                 let _ = sender.send(match result {
