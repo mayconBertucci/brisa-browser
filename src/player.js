@@ -1802,7 +1802,16 @@ function detach() {
   video.load();
 }
 
+function cancelRemoteTvConversion() {
+  const job = remoteTvConversion;
+  if (!job) return;
+  job.controller?.abort();
+  if (job.running) transportBridge()?.postMessage({ brisaTransport: "convertstop", id: job.id });
+  remoteTvConversion = null;
+}
+
 function stop() {
+  cancelRemoteTvConversion();
   if (fullscreenElement()) void toggleFullscreen();
   detach();
   clearAddonSelection();
@@ -2074,6 +2083,7 @@ async function startIsolatedVideo(state, autoplay) {
 }
 
 function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, hlsFallbackError = "", automaticSources = null, conversion = "") {
+  cancelRemoteTvConversion();
   detach();
   if (!entry.mediaInfo) clearAddonSelection();
   const key = fromRoom ? null : historyKey(entry);
