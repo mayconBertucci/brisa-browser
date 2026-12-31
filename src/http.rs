@@ -377,75 +377,13 @@ fn validated_hls_headers(headers: Option<&HashMap<String, String>>) -> Result<Ve
     for (name, value) in headers {
         let lower = name.to_ascii_lowercase();
         let valid_name = !name.is_empty() && name.len() <= 64 && name.bytes().all(|b|
-            b.is_ascii_alphanumeric() || matches!(b,
-                b'!' | b'#' | b'
-
-fn hls_io_status(error: io::Error) -> u16 {
-    if error.kind() == io::ErrorKind::TimedOut
-        || error
-            .raw_os_error()
-            .and_then(|code| u32::try_from(code).ok())
-            == Some(ERROR_WINHTTP_TIMEOUT)
-    {
-        504
-    } else {
-        520
-    }
-}
-
-pub fn read_live_transport(
-    source: &crate::player_transport::Source,
-    mut send: impl FnMut(&[u8]) -> bool,
-) -> io::Result<u16> {
-    let url = source.url();
-    let host = url
-        .host_str()
-        .ok_or_else(|| io::Error::other("Endereço do sinal inválido."))?;
-    let port = url.port().unwrap_or(80);
-    let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
-    let response = open(host, path, "video/mp2t", port, false)?;
-    let status = u16::try_from(response.status()?).map_err(io::Error::other)?;
-    if status != 200 {
-        return Ok(status);
-    }
-    let mut format = [0u16; 128];
-    let mut length = size_of::<[u16; 128]>() as u32;
-    // SAFETY: The response owns the request and the buffer has length bytes.
-    unsafe {
-        succeeded(WinHttpQueryHeaders(
-            response.request.0,
-            WINHTTP_QUERY_CONTENT_TYPE,
-            null(),
-            format.as_mut_ptr().cast(),
-            &mut length,
-            null_mut(),
-        ))?;
-    }
-    let end = format
-        .iter()
-        .position(|&unit| unit == 0)
-        .unwrap_or(format.len());
-    let content_type = String::from_utf16_lossy(&format[..end]);
-    let mime = content_type.split(';').next().unwrap_or("").trim();
-    if !mime.eq_ignore_ascii_case("video/mp2t") {
-        return Ok(415);
-    }
-    let mut chunk = vec![0; 64 * 1024];
-    loop {
-        let read = response.read(&mut chunk)?;
-        if read == 0 || !send(&chunk[..read]) {
-            return Ok(410);
-        }
-    }
-}
- | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' |
-                b'.' | b'^' | b'_' | b'|' | b'~'));
+            b.is_ascii_alphanumeric() || matches!(b, 33 | 35..=39 | 42..=43 | 45..=46 | 94..=96 | 124 | 126));
         let forbidden = matches!(lower.as_str(),
             "host" | "connection" | "content-length" | "transfer-encoding" |
             "proxy-authorization" | "proxy-connection" | "upgrade" | "accept-encoding" |
             "range" | "te" | "trailer" | "keep-alive");
         if !valid_name || forbidden || value.len() > 4096 ||
-            value.bytes().any(|b| (b < 0x20 && b != b'\t') || b == 0x7f) {
+            value.bytes().any(|byte| (byte < 32 && byte != 9) || byte == 127) {
             return Err(422);
         }
         total = total.saturating_add(name.len()).saturating_add(value.len());
@@ -470,16 +408,19 @@ pub(crate) fn is_public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(address) => {
             let [a, b, c, _] = address.octets();
-            !(address.is_private() || address.is_loopback() || address.is_link_local()
-                || address.is_broadcast() || address.is_documentation() || address.is_unspecified()
-                || address.is_multicast() || matches!((a,b,c),
-                    (0,_,_) | (100,64..=127,_) | (192,0,0) | (192,0,2) |
-                    (192,88,99) | (198,18..=19,_) | (198,51,100) | (203,0,113)))
+            !(a == 0 || a >= 224 || address.is_private() || address.is_loopback()
+                || address.is_link_local() || address.is_broadcast() || address.is_documentation()
+                || address.is_unspecified() || address.is_multicast() || matches!((a,b,c),
+                    (100,64..=127,_) | (192,0,0) | (192,0,2) | (192,88,99) |
+                    (198,18..=19,_) | (198,51,100) | (203,0,113)))
         }
-        IpAddr::V6(address) => address.to_ipv4().is_none()
-            && !address.is_loopback() && !address.is_unspecified() && !address.is_multicast()
-            && !address.is_unique_local() && !address.is_unicast_link_local()
-            && !address.is_documentation(),
+        IpAddr::V6(address) => {
+            let first = address.segments()[0];
+            address.to_ipv4().is_none() && first & 0xe000 == 0x2000
+                && !address.is_loopback() && !address.is_unspecified()
+                && !address.is_multicast() && !address.is_unique_local()
+                && !address.is_unicast_link_local() && !address.is_documentation()
+        }
     }
 }
 
