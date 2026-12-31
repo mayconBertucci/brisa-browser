@@ -1802,7 +1802,16 @@ function detach() {
   video.load();
 }
 
+function cancelRemoteTvConversion() {
+  const job = remoteTvConversion;
+  if (!job) return;
+  job.controller?.abort();
+  if (job.running) transportBridge()?.postMessage({ brisaTransport: "convertstop", id: job.id });
+  remoteTvConversion = null;
+}
+
 function stop() {
+  cancelRemoteTvConversion();
   if (fullscreenElement()) void toggleFullscreen();
   detach();
   clearAddonSelection();
@@ -2074,6 +2083,7 @@ async function startIsolatedVideo(state, autoplay) {
 }
 
 function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, hlsFallbackError = "", automaticSources = null, conversion = "") {
+  cancelRemoteTvConversion();
   detach();
   if (!entry.mediaInfo) clearAddonSelection();
   const key = fromRoom ? null : historyKey(entry);
@@ -5226,6 +5236,82 @@ function refreshCastButton() {
 const tvDialog = get("tv-dialog");
 const tvMessage = get("tv-message");
 const tvDevices = get("tv-devices");
+const tvConvertButton = get("tv-convert");
+let remoteTvConversion = null;
+
+async function convertRemoteForTv() {
+  if (!session || !transportBridge() || remoteTvConversion?.running) return;
+  const entry = session.entry;
+  const source = makeSource(entry.url);
+  if (entry.mode !== "vod" || entry.local || entry.hls || entry.dash ||
+      !source || source.protocol !== "https:") return;
+  const id = crypto.getRandomValues(new Uint32Array(1))[0];
+  const token = tvSecret();
+  const controller = new AbortController();
+  const job = remoteTvConversion = { id, token, controller, running: true, ready: false };
+  tvConvertButton.disabled = true;
+  tvConvertButton.textContent = "Preparando vídeo…";
+  tvMessage.textContent = "Baixando a fonte com conexão segura. O arquivo será convertido para H.264/AAC; mantenha o Brisa aberto.";
+  transportBridge().postMessage({ brisaTransport: "convertremote", id, token, url: source.href, transcode: true });
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(2 * 60 * 60 * 1000)]);
+  try {
+    while (remoteTvConversion === job && !signal.aborted) {
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const response = await fetch("/player-convert?id=" + id, {
+        signal, cache: "no-store", credentials: "omit", redirect: "error"
+      });
+      if (!response.ok) throw Error("worker");
+      const result = await response.json();
+      if (remoteTvConversion !== job) return;
+      if (result === null) continue;
+      if (Number.isFinite(result.download) && Number.isFinite(result.total) && result.total > 0) {
+        const percent = Math.min(100, Math.floor(result.download / result.total * 100));
+        tvMessage.textContent = "Baixando fonte para conversão… " + percent + "%";
+        continue;
+      }
+      if (result.running) {
+        tvMessage.textContent = "Convertendo para H.264/AAC e preparando o arquivo para a TV…";
+        continue;
+      }
+      if (typeof result.address === "string") {
+        const route = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/([0-9a-f]{48})\.mp4$/u.exec(result.address);
+        if (!route || Number(route[1]) > 65535 || route[2] !== token) throw Error("route");
+        job.running = false;
+        job.ready = true;
+        tvConvertButton.disabled = false;
+        tvConvertButton.textContent = "Vídeo preparado — procurar TVs";
+        tvMessage.textContent = "Conversão concluída. Agora procure sua TV.";
+        startTvSearch();
+        return;
+      }
+      const errors = {
+        busy: "Outra conversão já está em andamento.",
+        missing: "FFmpeg não foi encontrado no PATH.",
+        unsupported: "Esta fonte exige autenticação especial ou não é um arquivo HTTPS progressivo compatível.",
+        invalid: "A fonte não entregou um arquivo de vídeo válido ou não aceita leitura por intervalos.",
+        network: "Não foi possível baixar a fonte. Verifique a conexão ou tente outra fonte.",
+        timeout: "O download ou a conversão excedeu o tempo permitido.",
+        transcode: "O FFmpeg não conseguiu converter este vídeo. Verifique se há suporte a libx264 e AAC.",
+        limit: "O arquivo excede o limite permitido para conversão.",
+        disk: "Não foi possível preparar o arquivo no disco.",
+        relay: "Não foi possível disponibilizar o vídeo convertido para a TV."
+      };
+      throw Error(errors[result.error] || "Não foi possível converter esta fonte.");
+    }
+  } catch (error) {
+    if (remoteTvConversion === job && !controller.signal.aborted) {
+      tvMessage.textContent = error.message || "Falha ao preparar a fonte para a TV.";
+      tvConvertButton.disabled = false;
+      tvConvertButton.textContent = "Tentar converter novamente";
+      job.running = false;
+    }
+  }
+}
+
+tvConvertButton.addEventListener("click", () => {
+  if (remoteTvConversion?.ready) startTvSearch();
+  else void convertRemoteForTv();
+});
 
 // The TV clock is authoritative. Never echo play/pause events caused by corrections.
 const tvOptions = get("tv-options");
@@ -6075,11 +6161,20 @@ function startTvSearch(target) {
   const preferredDevice=target?.key ?? target;
   cancelTvSearch();
   tvDevices.replaceChildren();
-  tvDialog.showModal();
+  if (!tvDialog.open) tvDialog.showModal();
   const url = makeSource(session.entry.url);
+  const canConvert = session.entry.mode === "vod" && !session.entry.local &&
+    !session.entry.hls && !session.entry.dash && url?.protocol === "https:";
+  tvConvertButton.hidden = !canConvert;
+  tvConvertButton.disabled = Boolean(remoteTvConversion?.running);
+  tvConvertButton.textContent = remoteTvConversion?.ready
+    ? "Vídeo preparado — procurar TVs" : "Converter para formato compatível com a TV";
   if (!url || url.protocol !== "https:" || session.entry.local || session.entry.dash) {
-    tvMessage.textContent = "Esta fonte não tem um link HTTPS compatível com a TV. Escolha outra fonte.";
-    return;
+    tvMessage.textContent = canConvert
+      ? "Esta fonte pode ser preparada para a TV." 
+      : "Esta fonte não tem um link HTTPS progressivo compatível com a TV. HLS e DASH ainda precisam de um adaptador específico.";
+    if (!canConvert) return;
+    if (!remoteTvConversion?.ready) return;
   }
   tvMessage.textContent = "Procurando TVs DLNA na rede local. Os resultados aparecem conforme forem encontrados…";
   tvRequest = {id:crypto.getRandomValues(new Uint32Array(1))[0], state:session, preferredDevice, controller:new AbortController()};

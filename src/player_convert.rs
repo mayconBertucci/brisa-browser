@@ -27,8 +27,9 @@ type Result<T> = std::result::Result<T, &'static str>;
 
 enum Event {
     Read(u64),
+    Download(u64, u64),
     Running,
-    Done(Result<LocalRoute>),
+    Done(Result<(LocalRoute, crate::http::tv_relay::Prepared)>),
 }
 
 pub(super) struct Job {
@@ -36,10 +37,34 @@ pub(super) struct Job {
     cancel: Arc<AtomicBool>,
     events: Receiver<Event>,
     chunks: SyncSender<(u64, Vec<u8>)>,
-    active: OnceCell<LocalRoute>,
+    active: OnceCell<(LocalRoute, crate::http::tv_relay::Prepared)>,
 }
 
 impl Job {
+    pub fn start_remote(id: u32, token: String, url: String, transcode: bool) -> Self {
+        let (tx, events) = sync_channel(2);
+        let (chunks, _rx) = sync_channel(1);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stopped = cancel.clone();
+        let _ = thread::Builder::new()
+            .name("brisa-remote-convert".into())
+            .spawn(move || {
+                let result = if BUSY.swap(true, Ordering::AcqRel) {
+                    Err("busy")
+                } else {
+                    let result = prepare_remote(&token, &url, transcode, &stopped, &tx);
+                    BUSY.store(false, Ordering::Release);
+                    result
+                };
+                let _ = tx.send(Event::Done(result));
+            });
+        Self { id, cancel, events, chunks, active: OnceCell::new() }
+    }
+
+    pub fn prepared(&self) -> Option<crate::http::tv_relay::Prepared> {
+        self.active.get().map(|(_, prepared)| prepared.clone())
+    }
+
     pub fn start(id: u32, token: String, size: u64, transcode: bool) -> Self {
         let (tx, events) = sync_channel(2);
         let (chunks, rx) = sync_channel(1);
@@ -84,17 +109,18 @@ impl Job {
     }
 
     pub fn address(&self) -> Option<&str> {
-        self.active.get().map(|route| route.1.as_str())
+        self.active.get().map(|(route, _)| route.1.as_str())
     }
 
     pub fn poll(&self) -> Value {
         if self.active.get().is_none() {
             match self.events.try_recv() {
                 Ok(Event::Read(offset)) => return json!({"offset":offset}),
+                Ok(Event::Download(offset, total)) => return json!({"download":offset,"total":total}),
                 Ok(Event::Running) => return json!({"running":true}),
                 Ok(Event::Done(Err(error))) => return json!({"error":error}),
-                Ok(Event::Done(Ok(route))) => {
-                    let _ = self.active.set(route);
+                Ok(Event::Done(Ok(result))) => {
+                    let _ = self.active.set(result);
                 }
                 Err(TryRecvError::Empty) => return Value::Null,
                 Err(_) => return json!({"error":"worker"}),
@@ -204,14 +230,14 @@ fn prepare(
     cancel: &AtomicBool,
     tx: &SyncSender<Event>,
     rx: Receiver<(u64, Vec<u8>)>,
-) -> Result<LocalRoute> {
+) -> Result<(LocalRoute, crate::http::tv_relay::Prepared)> {
     if token.len() != 48
         || !token.bytes().all(|c| c.is_ascii_hexdigit())
         || !(1..=LIMIT).contains(&size)
     {
         return Err("limit");
     }
-    let exe = executable()?;
+    let _exe = executable()?;
     let path = env::temp_dir().join(format!("brisa-media-{token}"));
     fs::create_dir(&path).map_err(|_| "disk")?;
     let scratch = Scratch(path);
@@ -233,6 +259,57 @@ fn prepare(
         offset += bytes.len() as u64;
     }
     drop(source);
+    finish_conversion(token, scratch, transcode, cancel, tx)
+}
+
+fn prepare_remote(
+    token: &str,
+    raw_url: &str,
+    transcode: bool,
+    cancel: &AtomicBool,
+    tx: &SyncSender<Event>,
+) -> Result<(LocalRoute, crate::http::tv_relay::Prepared)> {
+    if token.len() != 48 || !token.bytes().all(|c| c.is_ascii_hexdigit())
+        || raw_url.len() > 8192 {
+        return Err("limit");
+    }
+    let url = url::Url::parse(raw_url).map_err(|_| "invalid")?;
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some()
+        || url.fragment().is_some() {
+        return Err("unsupported");
+    }
+    let exe = executable()?;
+    let path = env::temp_dir().join(format!("brisa-media-{token}"));
+    fs::create_dir(&path).map_err(|_| "disk")?;
+    let scratch = Scratch(path);
+    let mut source = File::create_new(scratch.0.join("source.bin")).map_err(|_| "disk")?;
+    let started = Instant::now();
+    let downloaded = crate::http::tv_relay::download_for_conversion(
+        url, &mut source, LIMIT, cancel, |offset, total| {
+            let _ = tx.try_send(Event::Download(offset, total));
+        },
+    ).map_err(|error| match error.kind() {
+        std::io::ErrorKind::Interrupted => "cancel",
+        std::io::ErrorKind::Unsupported => "unsupported",
+        std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof => "invalid",
+        std::io::ErrorKind::TimedOut => "timeout",
+        _ => "network",
+    })?;
+    if downloaded == 0 || downloaded > LIMIT || started.elapsed() > Duration::from_secs(1800) {
+        return Err("limit");
+    }
+    drop(source);
+    finish_conversion(token, scratch, transcode, cancel, tx)
+}
+
+fn finish_conversion(
+    token: &str,
+    scratch: Scratch,
+    transcode: bool,
+    cancel: &AtomicBool,
+    tx: &SyncSender<Event>,
+) -> Result<(LocalRoute, crate::http::tv_relay::Prepared)> {
+    let exe = executable()?;
     tx.send(Event::Running).map_err(|_| "cancel")?;
     let mut child = command(exe, transcode)
         .current_dir(&scratch.0)
@@ -247,10 +324,8 @@ fn prepare(
                 }
                 break;
             }
-            Ok(None)
-                if !cancel.load(Ordering::Acquire)
-                    && started.elapsed() < Duration::from_secs(7200) =>
-            {
+            Ok(None) if !cancel.load(Ordering::Acquire)
+                && started.elapsed() < Duration::from_secs(7200) => {
                 thread::sleep(Duration::from_millis(180));
             }
             _ => {
@@ -263,23 +338,23 @@ fn prepare(
     let _ = fs::remove_file(scratch.0.join("source.bin"));
     let file = File::open(scratch.0.join("result.mp4")).map_err(|_| "disk")?;
     let total = file.metadata().map_err(|_| "disk")?.len();
-    // FFmpeg can exit successfully after -fs truncates output. Never play that partial file.
-    if !(1..LIMIT).contains(&total) {
-        return Err("limit");
-    }
-    let reader = Mutex::new((file, scratch));
-    crate::http::tv_relay::desktop_file(
-        token,
-        total,
+    if !(1..LIMIT).contains(&total) { return Err("limit"); }
+    let reader = Arc::new(Mutex::new((file, scratch)));
+    let read: crate::http::tv_relay::BrowserRead = {
+        let reader = reader.clone();
         Arc::new(move |begin, end| {
             let mut reader = reader.lock().map_err(|_| std::io::ErrorKind::Other)?;
-            let mut data = vec![0; (end - begin + 1) as usize];
+            let length = usize::try_from(end.checked_sub(begin).ok_or(std::io::ErrorKind::InvalidInput)? + 1)
+                .map_err(|_| std::io::ErrorKind::InvalidInput)?;
+            let mut data = vec![0; length];
             reader.0.seek(SeekFrom::Start(begin))?;
             reader.0.read_exact(&mut data)?;
             Ok((data, total))
-        }),
-    )
-    .map_err(|_| "relay")
+        })
+    };
+    let prepared = crate::http::tv_relay::Prepared::from_reader(total, read.clone()).map_err(|_| "relay")?;
+    let route = crate::http::tv_relay::desktop_file(token, total, read).map_err(|_| "relay")?;
+    Ok((route, prepared))
 }
 
 #[cfg(test)]
@@ -361,6 +436,19 @@ mod tests {
             assert_eq!(args.contains(&"libx264"), transcode);
             assert_eq!(args.contains(&"aac"), transcode);
         }
+    }
+
+    #[test]
+    fn invalid_remote_urls_fail_before_accessing_the_network() {
+        let (tx, _) = sync_channel(2);
+        let result = prepare_remote(
+            &"a".repeat(48),
+            "http://cdn.example/video.mp4",
+            true,
+            &AtomicBool::new(false),
+            &tx,
+        );
+        assert!(matches!(result, Err("unsupported")));
     }
 
     #[test]

@@ -22,15 +22,28 @@ pub struct Relay(
 );
 
 #[derive(Clone)]
-pub struct Prepared(Url, Arc<Cache>);
+pub struct Prepared(Option<Url>, Arc<Cache>);
 impl Prepared {
+    pub fn from_reader(total: u64, read: BrowserRead) -> io::Result<Self> {
+        if total == 0 || total > MAX_VIDEO {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(Self(None, Arc::new(Cache {
+            original: None,
+            kind: "video/mp4",
+            total,
+            bytes: Vec::new(),
+            browser: Some(read),
+        })))
+    }
+
     pub fn to_tv(&self, ip: Ipv4Addr, token: &str) -> io::Result<(Relay, String)> {
         if !ip.is_private() || token.len() != 48 || !token.bytes().all(|c| c.is_ascii_hexdigit()) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let Self(url, cache) = self.clone();
         listen(ip, token, "mp4", move |socket, path, stop, stage| {
-            serve(socket, path, Some(url.clone()), stop, stage, &cache)
+            serve(socket, path, url.clone(), stop, stage, &cache)
         })
     }
 }
@@ -88,7 +101,7 @@ pub fn desktop(token: &str, mut url: Url) -> io::Result<((Relay, String), Option
         bytes,
         browser: None,
     });
-    let prepared = (kind == "video/mp4").then(|| Prepared(url.clone(), cache.clone()));
+    let prepared = (kind == "video/mp4").then(|| Prepared(Some(url.clone()), cache.clone()));
     let (mut relay, address) = listen(
         Ipv4Addr::LOCALHOST,
         token,
@@ -901,9 +914,90 @@ fn isolated_mp4_restricts_each_destination() {
     assert!(clear_destination(&Url::parse("http://cdn.example:8880/a").unwrap()).is_ok());
 }
 
+/// Download a progressive HTTPS media resource through the same validated
+/// WinHTTP path used by the TV relay. Redirects stay within the original origin,
+/// every range is bounded, and no FFmpeg network protocol is enabled.
+pub fn download_for_conversion(
+    mut url: Url,
+    output: &mut impl Write,
+    limit: u64,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(u64, u64),
+) -> io::Result<u64> {
+    const BLOCK: u64 = 4 * 1024 * 1024;
+    if url.scheme() != "https" || limit == 0 || url.as_str().len() > 8192
+        || !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let original_origin = url.origin();
+    let deadline = Instant::now() + Duration::from_secs(30 * 60);
+    let mut offset = 0u64;
+    let mut total = None;
+    let mut kind = None;
+    while total.is_none_or(|size| offset < size) {
+        if Instant::now() >= deadline { return Err(io::ErrorKind::TimedOut.into()); }
+        if cancel.load(Ordering::Acquire) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let requested_end = offset.saturating_add(BLOCK - 1);
+        let (source, detected, size) = open_video_with_origin(&mut url, &original_origin, Some((offset, requested_end)), false)?;
+        if size == 0 || size > limit || total.is_some_and(|known| known != size)
+            || kind.is_some_and(|known| known != detected) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        total = Some(size);
+        kind = Some(detected);
+        let status = source.status()?;
+        let expected_end = if status == 200 {
+            if offset != 0 { return Err(io::ErrorKind::InvalidData.into()); }
+            size - 1
+        } else if status == 206 {
+            let header = source.header(WINHTTP_QUERY_CONTENT_RANGE)?;
+            let (span, whole) = header.trim().split_once('/').ok_or(io::ErrorKind::InvalidData)?;
+            if whole.trim().parse::<u64>().ok() != Some(size) { return Err(io::ErrorKind::InvalidData.into()); }
+            let (unit, bounds) = span.trim().split_once(' ').ok_or(io::ErrorKind::InvalidData)?;
+            let (start, end) = bounds.trim().split_once('-').ok_or(io::ErrorKind::InvalidData)?;
+            let start = start.parse::<u64>().map_err(|_| io::ErrorKind::InvalidData)?;
+            let end = end.parse::<u64>().map_err(|_| io::ErrorKind::InvalidData)?;
+            if !unit.eq_ignore_ascii_case("bytes") || start != offset || end < start || end >= size {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            end.min(requested_end)
+        } else {
+            return Err(io::ErrorKind::InvalidData.into());
+        };
+        let mut left = expected_end - offset + 1;
+        let mut buffer = vec![0u8; 64 * 1024];
+        while left > 0 {
+            if Instant::now() >= deadline { return Err(io::ErrorKind::TimedOut.into()); }
+            if cancel.load(Ordering::Acquire) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let chunk_size = left.min(buffer.len() as u64) as usize;
+            let count = source.read(&mut buffer[..chunk_size])?;
+            if count == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
+            output.write_all(&buffer[..count])?;
+            offset += count as u64;
+            left -= count as u64;
+        }
+        progress(offset, size);
+    }
+    Ok(total.unwrap_or_default())
+}
+
 fn open_video(
     url: &mut Url,
     requested: Option<(u64, u64)>,
+) -> io::Result<(super::Connection, &'static str, u64)> {
+    let original = url.origin();
+    open_video_with_origin(url, &original, requested, true)
+}
+
+fn open_video_with_origin(
+    url: &mut Url,
+    original: &url::Origin,
+    requested: Option<(u64, u64)>,
+    allow_cdn_redirect: bool,
 ) -> io::Result<(super::Connection, &'static str, u64)> {
     if url.scheme() == "http" {
         let video = open_clear(url, Some(requested.unwrap_or_default().0), false)?;
@@ -913,10 +1007,12 @@ fn open_video(
             video.total.ok_or(io::ErrorKind::InvalidData)?,
         ));
     }
-    let original = url.origin();
     let mut open_ended = false;
     for _ in 0..7 {
-        let (host, port) = media_destination(url, &original)?;
+        if !allow_cdn_redirect && url.origin() != *original {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        let (host, port) = media_destination(url, original)?;
         let addresses = (host, port).to_socket_addrs()?.collect::<Vec<_>>();
         if addresses.is_empty() || addresses.iter().any(|a| !public_address(a.ip())) {
             return Err(io::ErrorKind::NetworkUnreachable.into());
@@ -933,7 +1029,11 @@ fn open_video(
         let code = source.status()?;
 
         if matches!(code, 301 | 302 | 303 | 307 | 308) {
-            *url = secure_location(url, &source.location()?)?;
+            let next = secure_location(url, &source.location()?)?;
+            if !allow_cdn_redirect && next.origin() != *original {
+                return Err(io::ErrorKind::ConnectionAborted.into());
+            }
+            *url = next;
             continue;
         }
         // Some video origins only support the open-ended range used by HTML video.
@@ -980,6 +1080,20 @@ fn open_video(
         return Ok((source, kind, total));
     }
     Err(io::ErrorKind::InvalidData.into())
+}
+
+#[test]
+fn remote_conversion_rejects_cleartext_before_network_access() {
+    let mut output = Vec::new();
+    let result = download_for_conversion(
+        Url::parse("http://cdn.example/video.mp4").unwrap(),
+        &mut output,
+        1024,
+        &AtomicBool::new(false),
+        |_, _| {},
+    );
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+    assert!(output.is_empty());
 }
 
 #[test]

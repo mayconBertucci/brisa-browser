@@ -6,6 +6,8 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync("src/player.js", "utf8");
 const converter = fs.readFileSync("src/player_convert.rs", "utf8");
+const transport = fs.readFileSync("src/player_transport.rs", "utf8");
+const relay = fs.readFileSync("src/tv_relay.rs", "utf8");
 assert.match(source, /async function verifyAddonChoice\(choice, signal\)/);
 assert.match(source, /async function verifyAddonChoices\(choices, signal\)/);
 assert.match(source, /Math\.min\(8, candidates\.length\)/, "source checks must run concurrently with a bounded worker pool");
@@ -33,5 +35,13 @@ assert.equal(rank(media, "H.264 MP4", "mp4") > 0, true, "existing format-based T
 
 assert.match(converter, /-movflags", "\+faststart"/, "TV-ready MP4 output must place its index at the beginning");
 assert.match(converter, /fn mp4_output_is_faststart_for_network_playback\(\)/);
+assert.match(converter, /fn prepare_remote\(/, "remote conversion must use the native bounded downloader");
+assert.match(converter, /protocol_whitelist/, "FFmpeg must not be allowed to fetch arbitrary network resources");
+assert.match(transport, /Message::Convertremote/, "remote conversion must be exposed only through the native transport bridge");
+assert.match(transport, /convert::Job::prepared/, "the converted MP4 must be passed to the existing TV relay");
+assert.match(relay, /pub fn download_for_conversion\(/);
+assert.match(relay, /pub fn from_reader\(/, "converted output must be reusable by the LAN TV relay");
+assert.match(source, /brisaTransport: "convertremote"/);
+assert.match(source, /id="tv-convert"|get\("tv-convert"\)/);
 
 console.log("Verificação paralela, detecção de vídeo, classificação de qualidade e MP4 para TV: OK");
