@@ -3215,7 +3215,15 @@ async function verifyAddonChoice(choice, signal) {
       try {
         if (media.hls && globalThis.Hls?.isSupported()) {
           const Hls = globalThis.Hls;
-          const hls = new Hls({ enableWorker: true, lowLatencyMode: false, backBufferLength: 0 });
+          const hls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            backBufferLength: 0,
+            // Probe through the same authenticated native transport as real playback.
+            ...(globalThis.chrome?.webview
+              ? { loader: nativeHlsLoader(media.url, media.proxyHeaders) }
+              : {}),
+          });
           engine = hls;
           hls.on(Hls.Events.ERROR, (_event, data) => {
             if (data.fatal) finish({ status: data.type === Hls.ErrorTypes.MEDIA_ERROR ? "unsupported" : "unavailable",
@@ -3283,6 +3291,10 @@ async function verifyAddonChoice(choice, signal) {
   });
 }
 
+// The native HLS bridge keeps one active playlist origin per WebView. Serialize
+// desktop HLS probes so concurrent candidates cannot overwrite each other's origin.
+let nativeHlsProbeQueue = Promise.resolve();
+
 async function verifyAddonChoices(choices, signal) {
   const candidates = choices.filter(choice => choice.media && !choice.media.httpVideo && choice.rank !== null)
     .sort((a, b) => b.rank - a.rank).slice(0, 8);
@@ -3291,7 +3303,20 @@ async function verifyAddonChoices(choices, signal) {
   const workers = Array.from({ length: Math.min(8, candidates.length) }, async () => {
     while (cursor < candidates.length && !signal.aborted) {
       const choice = candidates[cursor++];
-      const result = await verifyAddonChoice(choice, signal);
+      let result;
+      if (globalThis.chrome?.webview && choice.media?.hls) {
+        const previous = nativeHlsProbeQueue;
+        let release;
+        nativeHlsProbeQueue = new Promise(resolve => { release = resolve; });
+        await previous;
+        try {
+          result = await verifyAddonChoice(choice, signal);
+        } finally {
+          release();
+        }
+      } else {
+        result = await verifyAddonChoice(choice, signal);
+      }
       choice.probeStatus = result.status;
       choice.audioOnly = result.status === "audio-only";
       choice.probeResult = result;
