@@ -3131,7 +3131,8 @@ async function verifyAddonChoice(choice, signal) {
     const inspect = () => {
       if (probe.videoWidth > 0 && probe.videoHeight > 0) {
         finish({ status: "verified", width: probe.videoWidth, height: probe.videoHeight });
-      } else if (probe.readyState >= 1 && Number.isFinite(probe.duration)) {
+      } else if (probe.readyState >= 2 && probe.videoWidth === 0
+          && (probe.audioTracks?.length || Number.isFinite(probe.duration))) {
         finish({ status: "audio-only" });
       }
     };
@@ -3154,6 +3155,15 @@ async function verifyAddonChoice(choice, signal) {
           hls.on(Hls.Events.ERROR, (_event, data) => {
             if (data.fatal) finish({ status: data.type === Hls.ErrorTypes.MEDIA_ERROR ? "unsupported" : "unavailable" });
           });
+          hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+            const levels = data.levels || hls.levels || [];
+            const best = levels.filter(level => Number(level.height) > 0)
+              .sort((a, b) => b.height - a.height)[0];
+            if (best) {
+              choice.detectedHeight = best.height;
+              choice.rank = addonStreamRank(media, choice.hint, { height: best.height });
+            }
+          });
           hls.on(Hls.Events.MEDIA_ATTACHED, () => hls.loadSource(media.url));
           hls.attachMedia(probe);
           return;
@@ -3164,6 +3174,15 @@ async function verifyAddonChoice(choice, signal) {
           const player = dashjs.MediaPlayer().create();
           engine = { reset: () => player.reset() };
           player.on(dashjs.MediaPlayer.events.ERROR, () => finish({ status: "unavailable" }));
+          player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
+            const levels = player.getRepresentationsByType("video") || [];
+            const best = levels.filter(level => Number(level.height) > 0)
+              .sort((a, b) => b.height - a.height)[0];
+            if (best) {
+              choice.detectedHeight = best.height;
+              choice.rank = addonStreamRank(media, choice.hint, { height: best.height });
+            }
+          });
           player.initialize(probe, media.url, false);
           player.setAutoPlay(false);
           return;
@@ -3213,7 +3232,10 @@ async function verifyAddonChoices(choices, signal) {
   });
   await Promise.all(workers);
   const counts = { verified: 0, audioOnly: 0, unsupported: 0, unavailable: 0, unknown: 0 };
-  for (const choice of candidates) counts[choice.probeStatus] = (counts[choice.probeStatus] || 0) + 1;
+  for (const choice of candidates) {
+    const key = choice.probeStatus === "audio-only" ? "audioOnly" : choice.probeStatus;
+    counts[key] = (counts[key] || 0) + 1;
+  }
   addonDiagnostic("verificação de fontes concluída", {
     tested: candidates.length, ...counts,
     bestVerifiedHeight: Math.max(0, ...candidates.filter(choice => choice.probeStatus === "verified")
