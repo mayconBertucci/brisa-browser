@@ -3145,6 +3145,15 @@ function addonChoiceIdentity(choice, entry) {
   return overlaps.every(overlap => overlap === 0) ? "mismatch" : "unknown";
 }
 
+function addonProbeDiagnostic(error, fallback = "Não foi possível confirmar") {
+  const code = Number(error?.response?.code || error?.response?.status || error?.code || 0);
+  const details = addonText(error?.details || error?.reason || error?.message, 180);
+  const status = code === 401 || code === 403 || code === 404 || code === 410 || code === 429
+    ? "blocked" : /manifest|playlist/iu.test(details) ? "playlist-error"
+      : /codec|demux|buffer|decode/iu.test(details) ? "decode-error" : "network-error";
+  return { status, httpStatus: code || 0, detail: details || fallback };
+}
+
 async function verifyAddonChoice(choice, signal) {
   if (!choice.media || choice.media.httpVideo || signal.aborted) return { status: "unknown" };
   const media = choice.media;
@@ -3180,9 +3189,11 @@ async function verifyAddonChoice(choice, signal) {
     probe.addEventListener("loadedmetadata", () => setTimeout(inspect, 300), { once: true });
     probe.addEventListener("error", () => {
       const code = probe.error?.code;
-      finish({ status: code === 3 || code === 4 ? "unsupported" : "unavailable" });
+      finish({ status: code === 3 || code === 4 ? "unsupported" : "unavailable",
+        diagnostic: { status: "native-media-error", code: code || 0,
+          message: probe.error?.message || "O navegador não forneceu detalhes adicionais." } });
     }, { once: true });
-    timer = setTimeout(() => finish({ status: "unknown" }), 2800);
+    timer = setTimeout(() => finish({ status: "unknown", diagnostic: { status: "timeout", message: "O teste excedeu 6,5 segundos; a fonte não foi descartada." } }), 6500);
     signal.addEventListener("abort", aborted, { once: true });
     if (signal.aborted) return aborted();
 
@@ -3193,7 +3204,8 @@ async function verifyAddonChoice(choice, signal) {
           const hls = new Hls({ enableWorker: true, lowLatencyMode: false, backBufferLength: 0 });
           engine = hls;
           hls.on(Hls.Events.ERROR, (_event, data) => {
-            if (data.fatal) finish({ status: data.type === Hls.ErrorTypes.MEDIA_ERROR ? "unsupported" : "unavailable" });
+            if (data.fatal) finish({ status: data.type === Hls.ErrorTypes.MEDIA_ERROR ? "unsupported" : "unavailable",
+              diagnostic: addonProbeDiagnostic(data, "Falha fatal ao carregar a playlist ou os segmentos HLS.") });
           });
           hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
             const levels = data.levels || hls.levels || [];
@@ -3213,7 +3225,8 @@ async function verifyAddonChoice(choice, signal) {
           if (settled || !dashjs?.MediaPlayer) return;
           const player = dashjs.MediaPlayer().create();
           engine = { reset: () => player.reset() };
-          player.on(dashjs.MediaPlayer.events.ERROR, () => finish({ status: "unavailable" }));
+          player.on(dashjs.MediaPlayer.events.ERROR, event => finish({ status: "unavailable",
+            diagnostic: addonProbeDiagnostic(event?.error || event, "Falha ao carregar o manifesto ou os segmentos DASH.") }));
           player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
             const levels = player.getRepresentationsByType("video") || [];
             const best = levels.filter(level => Number(level.height) > 0)
@@ -3236,7 +3249,8 @@ async function verifyAddonChoice(choice, signal) {
             isLive: media.mode === "live",
           }, { enableWorker: false });
           engine = player;
-          player.on(mpegts.Events.ERROR, () => finish({ status: "unavailable" }));
+          player.on(mpegts.Events.ERROR, (_type, detail, info) => finish({ status: "unavailable",
+            diagnostic: { status: "transport-error", message: addonText(detail || info, 180) || "Falha no transporte MPEG-TS." } }));
           player.attachMediaElement(probe);
           player.load();
           return;
@@ -3893,6 +3907,12 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
       addDetail("Teste do player", probeNames[choice.probeStatus] || "Não testado");
       addDetail("Resolução decodificada", choice.detectedHeight ? choice.detectedHeight + "p" : "");
       addDetail("Duração detectada", choice.probeResult?.duration > 0 ? Math.round(choice.probeResult.duration) + " segundos" : "");
+      const diagnostic = choice.probeResult?.diagnostic;
+      if (diagnostic) {
+        addDetail("Diagnóstico técnico", diagnostic.message || diagnostic.detail || diagnostic.status);
+        if (diagnostic.httpStatus) addDetail("HTTP informado pelo player", diagnostic.httpStatus);
+        if (diagnostic.code) addDetail("Código de mídia", diagnostic.code);
+      }
       addDetail("Identidade do conteúdo", choice.identityStatus === "match" ? "Metadados compatíveis com o episódio" : choice.identityStatus === "mismatch" ? "Metadados apontam para outro título" : "Não foi possível confirmar");
       details.append(summary, body);
       card.append(actions, details);
