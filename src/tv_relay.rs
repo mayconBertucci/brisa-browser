@@ -924,15 +924,17 @@ pub fn download_for_conversion(
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64),
 ) -> io::Result<u64> {
-    const BLOCK: u64 = 1024 * 1024;
+    const BLOCK: u64 = 4 * 1024 * 1024;
     if url.scheme() != "https" || limit == 0 {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let original_origin = url.origin();
+    let deadline = Instant::now() + Duration::from_secs(30 * 60);
     let mut offset = 0u64;
     let mut total = None;
     let mut kind = None;
     while total.is_none_or(|size| offset < size) {
+        if Instant::now() >= deadline { return Err(io::ErrorKind::TimedOut.into()); }
         if cancel.load(Ordering::Acquire) {
             return Err(io::ErrorKind::Interrupted.into());
         }
@@ -966,6 +968,7 @@ pub fn download_for_conversion(
         let mut left = expected_end - offset + 1;
         let mut buffer = vec![0u8; 64 * 1024];
         while left > 0 {
+            if Instant::now() >= deadline { return Err(io::ErrorKind::TimedOut.into()); }
             if cancel.load(Ordering::Acquire) {
                 return Err(io::ErrorKind::Interrupted.into());
             }
