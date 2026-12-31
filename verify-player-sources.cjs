@@ -12,6 +12,9 @@ assert.match(source, /async function verifyAddonChoice\(choice, signal\)/);
 assert.match(source, /async function verifyAddonChoices\(choices, signal\)/);
 assert.match(source, /Math\.min\(8, candidates\.length\)/, "source checks must run concurrently with a bounded worker pool");
 assert.match(source, /await Promise\.all\(workers\)/);
+assert.match(source, /nativeHlsProbeQueue/, "desktop HLS probes must serialize the single native bridge origin");
+assert.match(source, /loader: nativeHlsLoader\(media\.url, media\.proxyHeaders\)/,
+  "desktop HLS verification must use the same native transport as real playback");
 assert.match(source, /probe\.videoWidth > 0 && probe\.videoHeight > 0/, "a verified source must expose decoded video dimensions");
 assert.match(source, /choice\.audioOnly = result\.status === "audio-only"/);
 assert.match(source, /choice\.sourceMeta\?\.audioOnlyHint && probe\.readyState >= 2/, "duration alone must not classify a video as audio-only");
