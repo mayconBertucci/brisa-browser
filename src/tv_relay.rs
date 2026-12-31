@@ -22,15 +22,28 @@ pub struct Relay(
 );
 
 #[derive(Clone)]
-pub struct Prepared(Url, Arc<Cache>);
+pub struct Prepared(Option<Url>, Arc<Cache>);
 impl Prepared {
+    pub fn from_reader(total: u64, read: BrowserRead) -> io::Result<Self> {
+        if total == 0 || total > MAX_VIDEO {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(Self(None, Arc::new(Cache {
+            original: None,
+            kind: "video/mp4",
+            total,
+            bytes: Vec::new(),
+            browser: Some(read),
+        })))
+    }
+
     pub fn to_tv(&self, ip: Ipv4Addr, token: &str) -> io::Result<(Relay, String)> {
         if !ip.is_private() || token.len() != 48 || !token.bytes().all(|c| c.is_ascii_hexdigit()) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let Self(url, cache) = self.clone();
         listen(ip, token, "mp4", move |socket, path, stop, stage| {
-            serve(socket, path, Some(url.clone()), stop, stage, &cache)
+            serve(socket, path, url.clone(), stop, stage, &cache)
         })
     }
 }
@@ -88,7 +101,7 @@ pub fn desktop(token: &str, mut url: Url) -> io::Result<((Relay, String), Option
         bytes,
         browser: None,
     });
-    let prepared = (kind == "video/mp4").then(|| Prepared(url.clone(), cache.clone()));
+    let prepared = (kind == "video/mp4").then(|| Prepared(Some(url.clone()), cache.clone()));
     let (mut relay, address) = listen(
         Ipv4Addr::LOCALHOST,
         token,
