@@ -3107,11 +3107,29 @@ function addonSources(streams, entry) {
     }
     if (entry.episodeContext) media.markers = episodeMarkers(stream);
     if (media.officialPage) return [{ name: "Abrir na Pluto TV", external: media.officialPage, official: true }];
+    const identityText = [stream.title, stream.name, stream.behaviorHints?.filename, stream.description].filter(value => typeof value === "string").join(" ");
     const hint = [stream.name, stream.title, stream.description, stream.behaviorHints?.filename,
       stream.videoCodec, stream.audioCodec, stream.codec, mime, url.pathname].map(value => addonText(value, 200)).join(" ");
     const http = media.httpVideo || media.transport === "native" || media.nativeHls;
-    return [{ name: http ? `${label} · HTTP` : label, media, hint, rank: addonStreamRank(media, hint) }];
+    return [{ name: http ? `${label} · HTTP` : label, media, hint, identityText, rank: addonStreamRank(media, hint) }];
   });
+}
+
+async function addonIdentityTokens(value) {
+  const ignored = new Set(["the","and","for","with","from","1080p","720p","576p","480p","2160p",
+    "web","webdl","webrip","bluray","bdrip","h264","h265","hevc","x264","x265","aac","dublado","legendado","dual"]);
+  return searchKey(addonText(value, 240)).split(/\s+/u)
+    .filter(token => token.length >= 3 && !ignored.has(token) && !/^s?\d{1,3}e?\d{0,3}$/u.test(token));
+}
+
+function addonChoiceIdentity(choice, entry) {
+  if (!entry?.episodeContext) return "unknown";
+  const expected = addonIdentityTokens(entry.title.split(" · ")[0]);
+  const supplied = addonIdentityTokens(choice.identityText);
+  if (expected.length < 2 || supplied.length < 2) return "unknown";
+  const overlap = expected.filter(token => supplied.includes(token)).length;
+  if (overlap / expected.length >= 0.5) return "match";
+  return overlap === 0 ? "mismatch" : "unknown";
 }
 
 async function verifyAddonChoice(choice, signal) {
@@ -3152,7 +3170,7 @@ async function verifyAddonChoice(choice, signal) {
       const code = probe.error?.code;
       finish({ status: code === 3 || code === 4 ? "unsupported" : "unavailable" });
     }, { once: true });
-    timer = setTimeout(() => finish({ status: "unknown" }), 6500);
+    timer = setTimeout(() => finish({ status: "unknown" }), 2800);
     signal.addEventListener("abort", aborted, { once: true });
     if (signal.aborted) return aborted();
 
@@ -3226,7 +3244,9 @@ async function verifyAddonChoice(choice, signal) {
 }
 
 async function verifyAddonChoices(choices, signal) {
-  const candidates = choices.filter(choice => choice.media && !choice.media.httpVideo);
+  const candidates = choices.filter(choice => choice.media && !choice.media.httpVideo)
+    .sort((a, b) => b.rank - a.rank).slice(0, 8);
+  for (const choice of choices) if (choice.media) choice.probeStatus = "unknown";
   let cursor = 0;
   const workers = Array.from({ length: Math.min(8, candidates.length) }, async () => {
     while (cursor < candidates.length && !signal.aborted) {
@@ -3671,7 +3691,7 @@ async function resolveEpisodeSources(entry,id,inline,signal) {
     const url = makeSource(list.url);
     if (url && isAddonManifest(url)) providerUrls.set(url.href, { url, specs: list.streamSpecs });
   }
-  const limit = entry.mode === "vod" ? 28000 : ADDON_PROVIDER_TIMEOUT;
+  const limit = entry.mode === "vod" ? 9000 : ADDON_PROVIDER_TIMEOUT;
   const providers = [...providerUrls.values()];
   // Do not cancel slower providers as soon as the first playable result arrives:
   // doing so made later sources appear untested and hid working alternatives.
@@ -3789,8 +3809,9 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
     await verifyAddonChoices(choices, signal);
     if (signal.aborted) return;
     const playable = choices.filter(choice => choice.media);
+    for (const choice of playable) choice.identityStatus = addonChoiceIdentity(choice, entry);
     const automatic = playable.filter(choice => choice.rank !== null && !choice.audioOnly
-      && !["unsupported", "unavailable"].includes(choice.probeStatus))
+      && choice.identityStatus !== "mismatch" && !["unsupported", "unavailable"].includes(choice.probeStatus))
       .sort((a, b) => Number(b.probeStatus === "verified") - Number(a.probeStatus === "verified")
         || b.rank - a.rank);
     const buttons = choices.map(choice => {
@@ -3798,8 +3819,9 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
       if (external) return makeExternalSource(official ? name
         : new URL(external).hostname === "livepix.gg" ? "Abrir página de apoio" : `${name} (abrir site)`, external);
       const label = choice.audioOnly ? `${name} · Somente áudio`
-        : choice.probeStatus === "unsupported" ? `${name} · Formato incompatível`
-          : name === entry.title ? "Reproduzir" : name;
+        : choice.identityStatus === "mismatch" ? `${name} · Outro título?`
+          : choice.probeStatus === "unsupported" ? `${name} · Formato incompatível`
+            : name === entry.title ? "Reproduzir" : name;
       const button = makeButton(label);
       media.reloadAddonSource = reload;
       media.rejectSource = () => {
@@ -3845,7 +3867,9 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
       addonStatus.textContent = automatic.length ? "" : playable.length
         ? playable.every(choice => choice.audioOnly)
           ? "As fontes verificadas contêm somente áudio, sem imagem de vídeo."
-          : "Não foi possível confirmar uma fonte de vídeo compatível. Você ainda pode tentar uma fonte manualmente."
+          : playable.some(choice => choice.identityStatus === "mismatch")
+            ? "Algumas fontes parecem apontar para outro título e foram retiradas da seleção automática. Você pode conferi-las manualmente."
+            : "Não foi possível confirmar uma fonte de vídeo compatível. Você ainda pode tentar uma fonte manualmente."
         : choices.some(choice => choice.official) ? "Este canal é exibido no player oficial do provedor."
           : "O complemento enviou apenas links externos para este item.";
     }
