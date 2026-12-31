@@ -1836,6 +1836,7 @@ function fail(state, message, transient) {
   if (tvRequest?.playing && tvRequest.state === state) return;
   clearStall(state);
   clearTimeout(state.startup);
+  clearTimeout(state.videoFrameCheck);
   cancelNextEpisode(state);
   skipIntro.hidden = true;
   state.failed = true;
@@ -2147,8 +2148,8 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     refreshCastButton();
     refreshEpisodeButtons();
     showResolution();
-    // DIAGNÓSTICO: manter a capa oculta para verificar se o vídeo renderiza sem ela.
-    // audioCover.hidden = Boolean(video.videoWidth);
+    // Hide artwork as soon as the media element has actual video dimensions.
+    if (video.videoWidth > 0 && video.videoHeight > 0) audioCover.hidden = true;
     displaySubtitles(state);
     if (!state.hls && video.audioTracks?.length > 1) {
       trackSelect.replaceChildren(...Array.from(video.audioTracks, (track, index) =>
@@ -2176,6 +2177,19 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     if (!state.started) recordVideoResult(entry.providerList, state.seekable === false
       ? "Reprodução iniciada com busca limitada ao trecho disponível." : "Reprodução iniciada.");
     state.started = true;
+    // "playing" may be audio-only. Require actual decoded video dimensions for
+    // automatic VOD sources, then reject this candidate so the queue can advance.
+    if (automaticSources && entry.mode === "vod" && !entry.audio) {
+      clearTimeout(state.videoFrameCheck);
+      state.videoFrameCheck = setTimeout(() => {
+        if (session === state && !state.failed
+            && (!video.videoWidth || !video.videoHeight)) {
+          fail(state, "A fonte iniciou somente áudio, sem quadro de vídeo decodificado.", false);
+        } else if (session === state && video.videoWidth > 0 && video.videoHeight > 0) {
+          audioCover.hidden = true;
+        }
+      }, 6000);
+    }
     const episode = state.entry.mediaInfo?.episodeContext;
     if (episode?.tvKey && !tvDialog.open && !tvRequest) {
       const key = episode.tvKey;
@@ -3838,7 +3852,10 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
     if (signal.aborted) return;
     const playable = choices.filter(choice => choice.media);
     for (const choice of playable) choice.identityStatus = addonChoiceIdentity(choice, entry);
-    const automatic = playable.filter(choice => choice.rank !== null && !choice.audioOnly
+    // MIME metadata is only a hint: some providers label video HLS as audio/*.
+    // Keep these candidates in the automatic queue and validate decoded frames
+    // in the actual player instead of discarding them before playback.
+    const automatic = playable.filter(choice => choice.rank !== null
       && choice.identityStatus !== "mismatch" && !["unsupported", "unavailable"].includes(choice.probeStatus))
       .sort((a, b) => Number(b.probeStatus === "verified") - Number(a.probeStatus === "verified")
         || b.rank - a.rank);
