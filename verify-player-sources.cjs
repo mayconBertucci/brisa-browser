@@ -18,7 +18,9 @@ assert.match(source, /choice\.sourceMeta\?\.audioOnlyHint && probe\.readyState >
 assert.match(source, /providerList, sourceMeta/, "every source must retain its originating addon metadata");
 assert.match(source, /addon-source-group/, "sources must be grouped by originating addon");
 assert.match(source, /parâmetros ocultados/, "diagnostics must redact signed URL query parameters");
-assert.match(source, /!choice\.audioOnly/, "audio-only sources must not be auto-selected");
+assert.doesNotMatch(source, /rank !== null && !choice\.audioOnly/, "MIME hints must not discard candidates before actual playback");
+assert.match(source, /state\.videoFrameCheck = setTimeout/, "automatic VOD candidates must be checked for decoded video frames");
+assert.match(source, /A fonte iniciou somente áudio/, "confirmed audio-only playback must fail over to the next candidate");
 assert.match(source, /Number\(b\.probeStatus === "verified"\) - Number\(a\.probeStatus === "verified"\)/,
   "confirmed sources must be preferred over unverified fallbacks");
 
