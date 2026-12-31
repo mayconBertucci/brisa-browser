@@ -2147,7 +2147,8 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     refreshCastButton();
     refreshEpisodeButtons();
     showResolution();
-    audioCover.hidden = Boolean(video.videoWidth);
+    // DIAGNÓSTICO: manter a capa oculta para verificar se o vídeo renderiza sem ela.
+    // audioCover.hidden = Boolean(video.videoWidth);
     displaySubtitles(state);
     if (!state.hls && video.audioTracks?.length > 1) {
       trackSelect.replaceChildren(...Array.from(video.audioTracks, (track, index) =>
