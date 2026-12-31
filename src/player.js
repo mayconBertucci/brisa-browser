@@ -1847,6 +1847,7 @@ function fail(state, message, transient) {
   recordVideoResult(state.entry.providerList, cause);
   state.stopMp4?.();
   state.stopConversion?.();
+  state.stopRemoteTranscode?.();
   if (state.entry.file && !get("local-conversion").hidden) {
     get("local-conversion").open = true;
     get("local-remux").disabled = get("local-transcode").disabled = false;
@@ -2040,6 +2041,96 @@ function deferIsolatedVideo(state, format) {
   return true;
 }
 
+async function startRemoteCompatibilityConversion(state, autoplay) {
+  const bridge = globalThis.chrome?.webview;
+  const source = makeSource(state.entry.url);
+  if (!bridge || state.remoteTranscodeAttempted) return Boolean(state.remoteTranscodeAttempted);
+  if (state.fromRoom || state.entry.mode !== "vod" || state.entry.local || state.entry.hls || state.entry.dash
+      || !source || source.protocol !== "https:") return false;
+
+  state.remoteTranscodeAttempted = true;
+  state.remoteTranscodePosition = Math.max(0, Number(video.currentTime) || state.position || 0);
+  const id = crypto.getRandomValues(new Uint32Array(1))[0];
+  const token = tvSecret();
+  const stop = () => bridge.postMessage({ brisaTransport: "convertstop", id });
+  state.stopRemoteTranscode = stop;
+  state.events.signal.addEventListener("abort", stop, { once: true });
+  const signal = AbortSignal.any([state.events.signal, AbortSignal.timeout(2 * 60 * 60 * 1000)]);
+  const errors = {
+    busy: "Outra conversão já está em andamento.",
+    missing: "A conversão automática precisa do FFmpeg instalado e disponível no PATH do Brisa.",
+    unsupported: "Esta fonte exige autenticação especial ou não é um arquivo HTTPS progressivo compatível.",
+    invalid: "A fonte não entregou um vídeo válido ou não aceita leitura por intervalos.",
+    network: "Não foi possível baixar a fonte para conversão. Verifique a conexão.",
+    timeout: "O download ou a conversão excedeu o tempo permitido.",
+    transcode: "O FFmpeg não conseguiu converter este vídeo para H.264/AAC.",
+    limit: "O arquivo excede o limite permitido para conversão.",
+    disk: "Não foi possível preparar o vídeo convertido no disco.",
+    relay: "Não foi possível disponibilizar o vídeo convertido."
+  };
+
+  try {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    loading(state, "Preparando vídeo compatível…");
+    status("O codec original não é compatível. Preparando uma versão H.264/AAC; mantenha o Brisa aberto.");
+    bridge.postMessage({ brisaTransport: "convertremote", id, token, url: source.href, transcode: true });
+
+    while (session === state && !state.failed && !signal.aborted) {
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const response = await fetch("/player-convert?id=" + id, {
+        signal, cache: "no-store", credentials: "omit", redirect: "error"
+      });
+      if (!response.ok) throw Error("worker");
+      const result = await response.json();
+      if (session !== state || state.failed) return true;
+      if (result === null) continue;
+      if (Number.isFinite(result.download) && Number.isFinite(result.total) && result.total > 0) {
+        const percent = Math.min(100, Math.floor(result.download / result.total * 100));
+        loading(state, "Baixando vídeo para conversão… " + percent + "%");
+        status("Preparando compatibilidade de vídeo… " + percent + "%");
+        continue;
+      }
+      if (result.running) {
+        loading(state, "Convertendo para H.264/AAC…");
+        status("Convertendo o vídeo para um formato compatível…");
+        continue;
+      }
+      if (typeof result.address === "string") {
+        const route = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/([0-9a-f]{48})\.mp4$/u.exec(result.address);
+        if (!route || Number(route[1]) > 65535 || route[2] !== token) throw Error("route");
+        state.stopMp4?.();
+        state.stopMp4 = undefined;
+        state.remoteTranscoded = true;
+        state.seekable = true;
+        state.mp4Ready = true;
+        video.src = result.address;
+        refreshCastButton();
+        if (autoplay) beginPlayback(state);
+        return true;
+      }
+      throw Error(errors[result.error] || "Não foi possível converter esta fonte.");
+    }
+    if (signal.aborted && !state.events.signal.aborted && session === state && !state.failed)
+      throw Error("A conversão excedeu o tempo permitido.");
+    return true;
+  } catch (error) {
+    if (session === state && !state.failed && !state.events.signal.aborted) {
+      state.remoteTranscodeError = error.message === "worker" ? "O serviço local de conversão não respondeu."
+        : error.message || "Não foi possível preparar uma versão compatível deste vídeo.";
+      fail(state, state.remoteTranscodeError, false);
+    }
+    return true;
+  } finally {
+    if (!state.remoteTranscoded) {
+      stop();
+      state.events.signal.removeEventListener("abort", stop);
+      if (state.stopRemoteTranscode === stop) state.stopRemoteTranscode = undefined;
+    }
+  }
+}
+
 async function startIsolatedVideo(state, autoplay) {
   const bridge = transportBridge();
   const id = ++mp4Serial;
@@ -2141,9 +2232,12 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
   on("loadedmetadata", () => {
     if (rejectIncompleteVideo(state)) return;
     state.metadataLoaded = true;
-    if (entry.mode === "vod" && position > 0 && state.seekable !== false) {
-      video.currentTime = Math.min(position, Number.isFinite(video.duration) ? video.duration : position);
+    const resumePosition = Number.isFinite(state.remoteTranscodePosition)
+      ? state.remoteTranscodePosition : position;
+    if (entry.mode === "vod" && resumePosition > 0 && state.seekable !== false) {
+      video.currentTime = Math.min(resumePosition, Number.isFinite(video.duration) ? video.duration : resumePosition);
     }
+    state.remoteTranscodePosition = undefined;
     state.restoring = false;
     refreshCastButton();
     refreshEpisodeButtons();
@@ -2179,12 +2273,19 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     state.started = true;
     // "playing" may be audio-only. Require actual decoded video dimensions for
     // automatic VOD sources, then reject this candidate so the queue can advance.
-    if (automaticSources && entry.mode === "vod" && !entry.audio) {
+    if ((automaticSources || state.isolated) && entry.mode === "vod" && !entry.audio) {
       clearTimeout(state.videoFrameCheck);
       state.videoFrameCheck = setTimeout(() => {
         if (session === state && !state.failed
             && (!video.videoWidth || !video.videoHeight)) {
-          fail(state, "A fonte iniciou somente áudio, sem quadro de vídeo decodificado.", false);
+          if (state.isolated) {
+            void startRemoteCompatibilityConversion(state, autoplay).then(started => {
+              if (!started && session === state && !state.failed)
+                fail(state, "A fonte iniciou sem vídeo decodificável e a conversão não está disponível neste dispositivo.", false);
+            });
+          } else {
+            fail(state, "A fonte iniciou somente áudio, sem quadro de vídeo decodificado.", false);
+          }
         } else if (session === state && video.videoWidth > 0 && video.videoHeight > 0) {
           audioCover.hidden = true;
         }
@@ -2255,6 +2356,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     }
     if (tvRequest?.playing && tvRequest.state === state) return;
     if (state.isolated) {
+      if (!state.remoteTranscoded && await startRemoteCompatibilityConversion(state, autoplay)) return;
       fail(state, code === MediaError.MEDIA_ERR_NETWORK ? "A conexão com o vídeo HTTP foi interrompida."
         : "O aparelho não conseguiu decodificar o formato ou os codecs do vídeo HTTP.", false);
       return;
