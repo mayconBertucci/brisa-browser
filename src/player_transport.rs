@@ -23,7 +23,7 @@ impl Source {
             return None;
         }
         let url = Url::parse(raw).ok()?;
-        if url.scheme() != "http"
+        if !matches!(url.scheme(), "http" | "https")
             || url.port() == Some(0)
             || !url.username().is_empty()
             || url.password().is_some()
@@ -31,25 +31,15 @@ impl Source {
         {
             return None;
         }
-        // Literal IPv4 addresses let us enforce the destination before connecting.
-        let Some(Host::Ipv4(ip)) = url.host() else {
-            return None;
-        };
-        let [a, b, c, _] = ip.octets();
-        let special = matches!(a, 0 | 10 | 127 | 224..=255)
-            || matches!(
-                (a, b, c),
-                (100, 64..=127, _)
-                    | (169, 254, _)
-                    | (172, 16..=31, _)
-                    | (192, 0, 0 | 2)
-                    | (192, 88, 99)
-                    | (192, 168, _)
-                    | (198, 18 | 19, _)
-                    | (198, 51, 100)
-                    | (203, 0, 113)
-            );
-        (!special).then_some(Self(url))
+        match url.host()? {
+            Host::Ipv4(ip) if !crate::http::is_public_ip(std::net::IpAddr::V4(ip)) => return None,
+            Host::Ipv6(ip) if !crate::http::is_public_ip(std::net::IpAddr::V6(ip)) => return None,
+            Host::Domain(host) if !host.contains('.') || host.ends_with('.')
+                || [".localhost", ".local", ".internal", ".invalid", ".home.arpa", ".test", ".example"]
+                    .iter().any(|suffix| host.ends_with(suffix)) => return None,
+            _ => {}
+        }
+        Some(Self(url))
     }
 
     pub fn url(&self) -> &Url {
@@ -67,7 +57,10 @@ impl Source {
         }
         let destination = current.url().join(location).ok()?;
         let source = Self::parse(destination.as_str())?;
-        (source.url().origin() == self.url().origin()).then_some(source)
+        if current.url().scheme() == "https" && source.url().scheme() != "https" {
+            return None;
+        }
+        Some(source)
     }
 }
 
@@ -138,6 +131,7 @@ enum Message {
         id: u32,
         url: String,
         range: Option<(u64, u64)>,
+        headers: Option<HashMap<String, String>>,
     },
     HlsClose {
         id: u32,
@@ -845,7 +839,7 @@ impl Playback {
             return false;
         };
         if data.len() > 16_384
-            && !matches!(&message, Message::Tvqueue { .. } | Message::Tvremote { .. })
+            && !matches!(&message, Message::Tvqueue { .. } | Message::Tvremote { .. } | Message::HlsLoad { .. })
         {
             return false;
         }
@@ -1026,7 +1020,7 @@ impl Playback {
                 self.hls.clear();
                 self.hls_origin = Source::parse(&url).map(|source| source.url().origin());
             }
-            Message::HlsLoad { id, url, range } => self.open_hls(id, Source::parse(&url), range),
+            Message::HlsLoad { id, url, range, headers } => self.open_hls(id, Source::parse(&url), range, headers),
             Message::HlsClose { id } => {
                 self.hls.remove(&id);
             }
@@ -1066,14 +1060,13 @@ impl Playback {
             });
     }
 
-    fn open_hls(&mut self, id: u32, source: Option<Source>, range: Option<(u64, u64)>) {
+    fn open_hls(&mut self, id: u32, source: Option<Source>, range: Option<(u64, u64)>, headers: Option<HashMap<String, String>>) {
         if self.hls.len() >= 8 || self.hls.contains_key(&id) {
             return;
         }
         let (sender, receiver) = sync_channel(3);
         self.hls.insert(id, receiver);
-        let source =
-            source.filter(|source| self.hls_origin.as_ref() == Some(&source.url().origin()));
+        let source = source.filter(|_| self.hls_origin.is_some());
         let Some(source) = source else {
             let _ = sender.send(Packet::Finished(422));
             return;
@@ -1090,7 +1083,7 @@ impl Playback {
             .name("brisa-hls".to_owned())
             .spawn(move || {
                 let _slot = slot;
-                let result = crate::http::read_hls_resource(&source, range, |chunk| {
+                let result = crate::http::read_hls_resource(&source, range, headers.as_ref(), |chunk| {
                     sender.send(Packet::Chunk(chunk.to_vec())).is_ok()
                 });
                 let _ = sender.send(match result {
@@ -1300,36 +1293,27 @@ mod tests {
     }
 
     #[test]
-    fn hls_resources_require_the_open_playlist_origin_and_a_bounded_range() {
+    fn hls_resources_allow_public_cross_origin_hosts_and_bound_ranges() {
         let mut playback = Playback::default();
-        assert!(
-            playback
-                .handle(r#"{"brisaTransport":"hlsstart","url":"http://1.1.1.1:8080/live.m3u8"}"#)
-        );
-        assert!(
-            playback.handle(
-                r#"{"brisaTransport":"hlsload","id":1,"url":"http://127.0.0.1/segment.ts"}"#
-            )
-        );
-        assert!(
-            playback
-                .handle(r#"{"brisaTransport":"hlsload","id":2,"url":"http://1.1.1.1/segment.ts"}"#)
-        );
-        assert!(playback.handle(r#"{"brisaTransport":"hlsload","id":3,"url":"http://1.1.1.1:8080/segment.ts","range":[0,99999999]}"#));
-        for (id, status) in [(1, 422), (2, 422), (3, 416)] {
-            let packet = playback
-                .hls
-                .get(&id)
-                .and_then(|queue| queue.try_recv().ok());
-            assert!(matches!(packet, Some(Packet::Finished(code)) if code == status));
-        }
+        assert!(playback.handle(r#"{"brisaTransport":"hlsstart","url":"https://origin.example.com/live.m3u8"}"#));
+        assert!(playback.handle(r#"{"brisaTransport":"hlsload","id":1,"url":"https://127.0.0.1/segment.ts"}"#));
+        assert!(playback.handle(r#"{"brisaTransport":"hlsload","id":2,"url":"https://cdn.example.net/segment.ts"}"#));
+        assert!(playback.hls.contains_key(&2));
+        assert!(playback.handle(r#"{"brisaTransport":"hlsload","id":3,"url":"https://origin.example.com/segment.ts","range":[0,99999999]}"#));
+        let invalid = playback.hls.get(&1).and_then(|queue| queue.try_recv().ok());
+        assert!(matches!(invalid, Some(Packet::Finished(422))));
+        let oversized = playback.hls.get(&3).and_then(|queue| queue.try_recv().ok());
+        assert!(matches!(oversized, Some(Packet::Finished(416))));
         assert!(playback.handle(r#"{"brisaTransport":"hlsstop"}"#));
         assert!(playback.hls.is_empty() && playback.hls_origin.is_none());
     }
 
     #[test]
-    fn transport_requires_public_http_ipv4() {
+    fn transport_accepts_public_http_and_https_hosts_but_rejects_private_targets() {
         assert!(Source::parse("http://79.127.238.228:8080/live").is_some());
+        assert!(Source::parse("https://media.example.org/live.m3u8").is_some());
+        assert!(Source::parse("http://media.example.org/live.m3u8").is_some());
+        assert!(Source::parse("https://1.1.1.1/live").is_some());
         for address in [
             "http://localhost/live",
             "http://127.0.0.1/live",
@@ -1342,50 +1326,36 @@ mod tests {
             "http://1.1.1.1:0/live",
             "http://user:pass@1.1.1.1/live",
             "http://1.1.1.1/live#token",
-            "https://1.1.1.1/live",
-            "http://example.org/live",
+            "http://media.local/live",
+            "http://media.internal/live",
         ] {
-            assert!(Source::parse(address).is_none());
+            assert!(Source::parse(address).is_none(), "{address}");
         }
     }
 
     #[test]
-    fn hls_redirects_stay_on_the_original_public_ip_and_port() {
-        let Some(original) = Source::parse("http://1.1.1.1:8080/live/list.m3u8") else {
-            panic!("the test URL must be a public HTTP endpoint");
+    fn hls_redirects_allow_public_cdns_but_reject_private_hosts_and_tls_downgrades() {
+        let Some(original) = Source::parse("https://origin.example.com/live/list.m3u8") else {
+            panic!("the test URL must be a valid HTTPS endpoint");
         };
         let first = original.hls_redirect(&original, "../hls/index.m3u8?token=1");
         assert_eq!(
             first.as_ref().map(|source| source.url().as_str()),
-            Some("http://1.1.1.1:8080/hls/index.m3u8?token=1")
+            Some("https://origin.example.com/hls/index.m3u8?token=1")
         );
         let Some(first) = first else { return };
-        let second = original.hls_redirect(&first, "next.m3u8");
-        assert_eq!(
-            second.as_ref().map(|source| source.url().as_str()),
-            Some("http://1.1.1.1:8080/hls/next.m3u8")
-        );
-        assert!(
-            original
-                .hls_redirect(&first, "//1.1.1.1:8080/list.m3u8")
-                .is_some()
-        );
+        let cdn = original.hls_redirect(&first, "https://video-cdn.example.net/segments/1.ts");
+        assert_eq!(cdn.as_ref().map(|source| source.url().host_str()), Some(Some("video-cdn.example.net")));
+        assert!(original.hls_redirect(&first, "https://127.0.0.1/private.ts").is_none());
         for invalid in [
             "",
-            "http://1.1.1.1/list.m3u8",
-            "http://8.8.8.8:8080/list.m3u8",
-            "http://127.0.0.1:8080/list.m3u8",
-            "http://example.org:8080/list.m3u8",
-            "http://user:pass@1.1.1.1:8080/list.m3u8",
-            "https://1.1.1.1:8080/list.m3u8",
+            "http://origin.example.com/insecure.m3u8",
+            "https://user:pass@cdn.example.net/list.m3u8",
             "/list.m3u8#fragment",
             "/bad\nlocation",
-            "\\\\1.1.1.1:8080/list.m3u8",
+            "\\\\cdn.example.net/list.m3u8",
         ] {
-            assert!(
-                original.hls_redirect(&first, invalid).is_none(),
-                "{invalid:?}"
-            );
+            assert!(original.hls_redirect(&first, invalid).is_none(), "{invalid:?}");
         }
     }
 }
