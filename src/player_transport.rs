@@ -57,7 +57,9 @@ impl Source {
         }
         let destination = current.url().join(location).ok()?;
         let source = Self::parse(destination.as_str())?;
-        if current.url().scheme() == "https" && source.url().scheme() != "https" {
+        if (self.url().scheme() == "https" || current.url().scheme() == "https")
+            && source.url().scheme() != "https"
+        {
             return None;
         }
         Some(source)
