@@ -3107,7 +3107,7 @@ function addonSources(streams, entry) {
     }
     if (entry.episodeContext) media.markers = episodeMarkers(stream);
     if (media.officialPage) return [{ name: "Abrir na Pluto TV", external: media.officialPage, official: true }];
-    const identityText = [stream.title, stream.name, stream.behaviorHints?.filename, stream.description].filter(value => typeof value === "string").join(" ");
+    const identityText = [stream.title, stream.name, stream.behaviorHints?.filename].filter(value => typeof value === "string" && value.trim());
     const hint = [stream.name, stream.title, stream.description, stream.behaviorHints?.filename,
       stream.videoCodec, stream.audioCodec, stream.codec, mime, url.pathname].map(value => addonText(value, 200)).join(" ");
     const http = media.httpVideo || media.transport === "native" || media.nativeHls;
@@ -3115,7 +3115,8 @@ function addonSources(streams, entry) {
   });
 }
 
-async function addonIdentityTokens(value) {
+async // Metadata contradiction screening only; decoded pixels still need human/visual confirmation.
+function addonIdentityTokens(value) {
   const ignored = new Set(["the","and","for","with","from","1080p","720p","576p","480p","2160p",
     "web","webdl","webrip","bluray","bdrip","h264","h265","hevc","x264","x265","aac","dublado","legendado","dual"]);
   return searchKey(addonText(value, 240)).split(/\s+/u)
@@ -3125,11 +3126,13 @@ async function addonIdentityTokens(value) {
 function addonChoiceIdentity(choice, entry) {
   if (!entry?.episodeContext) return "unknown";
   const expected = addonIdentityTokens(entry.title.split(" · ")[0]);
-  const supplied = addonIdentityTokens(choice.identityText);
-  if (expected.length < 2 || supplied.length < 2) return "unknown";
-  const overlap = expected.filter(token => supplied.includes(token)).length;
-  if (overlap / expected.length >= 0.5) return "match";
-  return overlap === 0 ? "mismatch" : "unknown";
+  if (expected.length < 2) return "unknown";
+  const labels = (Array.isArray(choice.identityText) ? choice.identityText : [choice.identityText])
+    .map(addonIdentityTokens).filter(tokens => tokens.length >= 2);
+  if (!labels.length) return "unknown";
+  const overlaps = labels.map(tokens => expected.filter(token => tokens.includes(token)).length);
+  if (overlaps.some(overlap => overlap / expected.length >= 0.5)) return "match";
+  return overlaps.every(overlap => overlap === 0) ? "mismatch" : "unknown";
 }
 
 async function verifyAddonChoice(choice, signal) {
