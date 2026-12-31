@@ -939,7 +939,7 @@ pub fn download_for_conversion(
             return Err(io::ErrorKind::Interrupted.into());
         }
         let requested_end = offset.saturating_add(BLOCK - 1);
-        let (source, detected, size) = open_video_with_origin(&mut url, &original_origin, Some((offset, requested_end)))?;
+        let (source, detected, size) = open_video_with_origin(&mut url, &original_origin, Some((offset, requested_end)), false)?;
         if size == 0 || size > limit || total.is_some_and(|known| known != size)
             || kind.is_some_and(|known| known != detected) {
             return Err(io::ErrorKind::InvalidData.into());
@@ -989,13 +989,14 @@ fn open_video(
     requested: Option<(u64, u64)>,
 ) -> io::Result<(super::Connection, &'static str, u64)> {
     let original = url.origin();
-    open_video_with_origin(url, &original, requested)
+    open_video_with_origin(url, &original, requested, true)
 }
 
 fn open_video_with_origin(
     url: &mut Url,
     original: &url::Origin,
     requested: Option<(u64, u64)>,
+    allow_cdn_redirect: bool,
 ) -> io::Result<(super::Connection, &'static str, u64)> {
     if url.scheme() == "http" {
         let video = open_clear(url, Some(requested.unwrap_or_default().0), false)?;
@@ -1007,7 +1008,10 @@ fn open_video_with_origin(
     }
     let mut open_ended = false;
     for _ in 0..7 {
-        let (host, port) = media_destination(url, &original)?;
+        if !allow_cdn_redirect && url.origin() != *original {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        let (host, port) = media_destination(url, original)?;
         let addresses = (host, port).to_socket_addrs()?.collect::<Vec<_>>();
         if addresses.is_empty() || addresses.iter().any(|a| !public_address(a.ip())) {
             return Err(io::ErrorKind::NetworkUnreachable.into());
@@ -1024,7 +1028,11 @@ fn open_video_with_origin(
         let code = source.status()?;
 
         if matches!(code, 301 | 302 | 303 | 307 | 308) {
-            *url = secure_location(url, &source.location()?)?;
+            let next = secure_location(url, &source.location()?)?;
+            if !allow_cdn_redirect && next.origin() != *original {
+                return Err(io::ErrorKind::ConnectionAborted.into());
+            }
+            *url = next;
             continue;
         }
         // Some video origins only support the open-ended range used by HTML video.
