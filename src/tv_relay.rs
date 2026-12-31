@@ -968,7 +968,8 @@ pub fn download_for_conversion(
             if cancel.load(Ordering::Acquire) {
                 return Err(io::ErrorKind::Interrupted.into());
             }
-            let count = source.read(&mut buffer[..left.min(buffer.len() as u64) as usize])?;
+            let chunk_size = left.min(buffer.len() as u64) as usize;
+            let count = source.read(&mut buffer[..chunk_size])?;
             if count == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
             output.write_all(&buffer[..count])?;
             offset += count as u64;
