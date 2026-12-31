@@ -50,7 +50,10 @@ assert.match(source, /id="tv-convert"|get\("tv-convert"\)/);
 
 
 assert.match(source, /const limit = entry\.mode === "vod" \? 9000 : ADDON_PROVIDER_TIMEOUT/);
-assert.match(source, /status: "unknown" \}\), 2800\)/);
+assert.match(source, /status: "timeout", message: "O teste excedeu 6,5 segundos/);
+assert.match(source, /function addonProbeDiagnostic\(error/);
+assert.match(source, /playlist-error/);
+assert.match(source, /HTTP informado pelo player/);
 assert.match(source, /\.sort\(\(a, b\) => b\.rank - a\.rank\)\.slice\(0, 8\)/);
 assert.match(source, /identityStatus !== "mismatch"/);
 assert.match(source, /identityText/);
