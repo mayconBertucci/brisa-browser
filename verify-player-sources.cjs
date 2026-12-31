@@ -55,7 +55,7 @@ const identityEnd = source.indexOf("\n\nasync function verifyAddonChoice", ident
 assert.ok(identityStart >= 0 && identityEnd > identityStart, "episode identity checks must be standalone");
 const identityCode = source.slice(identityStart, identityEnd);
 const identity = vm.runInNewContext("(() => { " + identityCode + "; return addonChoiceIdentity; })()", {
-  searchKey: value => String(value).normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+  searchKey: value => String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(),
   addonText: value => String(value ?? ""),
 });
