@@ -420,7 +420,7 @@ pub(crate) fn is_public_ip(ip: IpAddr) -> bool {
             address.to_ipv4().is_none() && first & 0xe000 == 0x2000
                 && !address.is_loopback() && !address.is_unspecified()
                 && !address.is_multicast() && !address.is_unique_local()
-                && !address.is_unicast_link_local() && !address.is_documentation()
+                && !address.is_unicast_link_local() && !(address.segments()[0] == 0x2001 && address.segments()[1] == 0x0db8)
         }
     }
 }
