@@ -3115,7 +3115,7 @@ function addonSources(streams, entry) {
   });
 }
 
-async // Metadata contradiction screening only; decoded pixels still need human/visual confirmation.
+// Metadata contradiction screening only; decoded pixels still need human/visual confirmation.
 function addonIdentityTokens(value) {
   const ignored = new Set(["the","and","for","with","from","1080p","720p","576p","480p","2160p",
     "web","webdl","webrip","bluray","bdrip","h264","h265","hevc","x264","x265","aac","dublado","legendado","dual"]);
