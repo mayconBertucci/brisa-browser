@@ -6151,7 +6151,7 @@ function startTvSearch(target) {
   const preferredDevice=target?.key ?? target;
   cancelTvSearch();
   tvDevices.replaceChildren();
-  tvDialog.showModal();
+  if (!tvDialog.open) tvDialog.showModal();
   const url = makeSource(session.entry.url);
   const canConvert = session.entry.mode === "vod" && !session.entry.local &&
     !session.entry.hls && !session.entry.dash && url?.protocol === "https:";
