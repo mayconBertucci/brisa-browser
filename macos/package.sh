@@ -10,12 +10,36 @@ app="$work/image/Brisa.app"
 resources="$app/Contents/Resources"
 mkdir -p "$resources/translation" "$app/Contents/MacOS" "$work/Brisa.iconset" target/distribution
 
+download_filter() {
+    local list="$1"
+    local destination="$2"
+    local temporary="$destination.part"
+
+    # Prefer the canonical EasyList endpoint, then its official GitHub Pages
+    # mirror. A failed/partial response is never accepted as a filter list.
+    for url in \
+        "https://easylist.to/easylist/$list.txt" \
+        "https://raw.githubusercontent.com/easylist/easylist/gh-pages/$list.txt"; do
+        rm -f "$temporary"
+        if curl --fail --silent --show-error --location --proto '=https' \
+            --retry 3 --retry-all-errors --retry-delay 2 --max-time 90 \
+            "$url" -o "$temporary" && [[ -s "$temporary" ]] && grep -q '^!' "$temporary"; then
+            mv "$temporary" "$destination"
+            return 0
+        fi
+        printf 'Aviso: falha ao obter %s por %s; tentando a próxima origem.\\n' "$list" "$url" >&2
+    done
+
+    rm -f "$temporary"
+    printf 'Erro: não foi possível obter uma lista válida: %s\\n' "$list" >&2
+    return 1
+}
+
 for list in easylist easyprivacy; do
     if [[ -s "assets/$list.txt" ]]; then
         cp "assets/$list.txt" "$work/$list.txt"
     else
-        curl --fail --silent --show-error --location --proto '=https' --max-time 40 \
-          "https://easylist.to/easylist/$list.txt" -o "$work/$list.txt"
+        download_filter "$list" "$work/$list.txt"
     fi
 done
 cargo run --release --locked --features macos-rules --bin brisa-mac-rules -- \

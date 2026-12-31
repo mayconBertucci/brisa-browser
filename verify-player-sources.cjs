@@ -1,0 +1,37 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+const source = fs.readFileSync("src/player.js", "utf8");
+const converter = fs.readFileSync("src/player_convert.rs", "utf8");
+assert.match(source, /async function verifyAddonChoice\(choice, signal\)/);
+assert.match(source, /async function verifyAddonChoices\(choices, signal\)/);
+assert.match(source, /Math\.min\(8, candidates\.length\)/, "source checks must run concurrently with a bounded worker pool");
+assert.match(source, /await Promise\.all\(workers\)/);
+assert.match(source, /probe\.videoWidth > 0 && probe\.videoHeight > 0/, "a verified source must expose decoded video dimensions");
+assert.match(source, /choice\.audioOnly = result\.status === "audio-only"/);
+assert.match(source, /!choice\.audioOnly/, "audio-only sources must not be auto-selected");
+assert.match(source, /Number\(b\.probeStatus === "verified"\) - Number\(a\.probeStatus === "verified"\)/,
+  "confirmed sources must be preferred over unverified fallbacks");
+
+const start = source.indexOf("function addonStreamRank(media, hint, detected) {");
+const end = source.indexOf("\n\nconst addonEpisodes", start);
+assert.ok(start >= 0 && end > start, "addonStreamRank must remain a standalone function");
+const rankSource = source.slice(start, end);
+const context = { URL, video: { canPlayType: () => "probably" }, globalThis: {
+  Hls: { isSupported: () => true }, MediaSource: function MediaSource() {},
+  ManagedMediaSource: function ManagedMediaSource() {},
+} };
+const rank = vm.runInNewContext("(" + rankSource + ")", context);
+const media = { url: "https://cdn.example/video.mp4" };
+const verified1080 = rank(media, "H.264 MP4", { height: 1080 });
+const verified720 = rank(media, "H.264 MP4", { height: 720 });
+assert.ok(verified1080 > verified720, "actual decoded resolution must affect source ranking");
+assert.equal(rank(media, "H.264 MP4", "mp4") > 0, true, "existing format-based TV ranking must remain supported");
+
+assert.match(converter, /-movflags", "\+faststart"/, "TV-ready MP4 output must place its index at the beginning");
+assert.match(converter, /fn mp4_output_is_faststart_for_network_playback\(\)/);
+
+console.log("Verificação paralela, detecção de vídeo, classificação de qualidade e MP4 para TV: OK");

@@ -191,7 +191,9 @@ fn command(exe: PathBuf, transcode: bool) -> Command {
     }
     cmd.arg("-fs")
         .arg(LIMIT.to_string())
-        .args(["-f", "mp4", "result.mp4"]);
+        // Put the MP4 index at the beginning so a TV can start playback
+        // without downloading the complete converted file first.
+        .args(["-movflags", "+faststart", "-f", "mp4", "result.mp4"]);
     cmd
 }
 
@@ -283,6 +285,16 @@ fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mp4_output_is_faststart_for_network_playback() {
+        let args: Vec<_> = command(PathBuf::from("ffmpeg.exe"), true)
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.windows(2).any(|pair| pair.len() == 2 && pair[0] == "-movflags" && pair[1] == "+faststart"));
+        assert!(args.windows(2).any(|pair| pair.len() == 2 && pair[0] == "-f" && pair[1] == "mp4"));
+    }
 
     #[test]
     #[ignore = "requires FFmpeg with libx264 on PATH"]
