@@ -1902,9 +1902,13 @@ impl Browser {
                     self.closed.pop_front();
                 }
             }
-            INSPECT if self.current()?.center.is_none() => self.open_inspector(true)?,
+            INSPECT if matches!(self.current()?.center, None | Some(CenterPage::Player)) => {
+                self.open_inspector(true)?;
+            }
             INSPECT_MOBILE => self.mobile_preview()?,
-            INSPECT_UNDOCK | crate::inspector::DETACHED if self.current()?.center.is_none() => {
+            INSPECT_UNDOCK | crate::inspector::DETACHED
+                if matches!(self.current()?.center, None | Some(CenterPage::Player)) =>
+            {
                 self.open_inspector(false)?;
             }
             INSPECT_LEFT | INSPECT_BOTTOM | INSPECT_RIGHT => {
@@ -4569,7 +4573,7 @@ fn prepare_center(
     settings.set_web_message_enabled(true)?;
     settings.set_password_autosave_enabled(false)?;
     settings.set_general_autofill_enabled(false)?;
-    settings.set_dev_tools_enabled(false)?;
+    settings.set_dev_tools_enabled(media)?;
     settings.set_default_context_menus_enabled(false)?;
     let state = Rc::new(RefCell::new(Page {
         address: center.address().into(),
