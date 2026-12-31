@@ -3244,7 +3244,7 @@ async function verifyAddonChoice(choice, signal) {
 }
 
 async function verifyAddonChoices(choices, signal) {
-  const candidates = choices.filter(choice => choice.media && !choice.media.httpVideo)
+  const candidates = choices.filter(choice => choice.media && !choice.media.httpVideo && choice.rank !== null)
     .sort((a, b) => b.rank - a.rank).slice(0, 8);
   for (const choice of choices) if (choice.media) choice.probeStatus = "unknown";
   let cursor = 0;
