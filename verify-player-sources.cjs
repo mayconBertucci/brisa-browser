@@ -44,4 +44,23 @@ assert.match(relay, /pub fn from_reader\(/, "converted output must be reusable b
 assert.match(source, /brisaTransport: "convertremote"/);
 assert.match(source, /id="tv-convert"|get\("tv-convert"\)/);
 
-console.log("Verificação paralela, detecção de vídeo, classificação de qualidade e MP4 para TV: OK");
+
+assert.match(source, /const limit = entry\.mode === "vod" \? 9000 : ADDON_PROVIDER_TIMEOUT/);
+assert.match(source, /status: "unknown" \}\), 2800\)/);
+assert.match(source, /\.sort\(\(a, b\) => b\.rank - a\.rank\)\.slice\(0, 8\)/);
+assert.match(source, /identityStatus !== "mismatch"/);
+assert.match(source, /identityText/);
+const identityStart = source.indexOf("function addonIdentityTokens(value) {");
+const identityEnd = source.indexOf("\n\nasync function verifyAddonChoice", identityStart);
+assert.ok(identityStart >= 0 && identityEnd > identityStart, "episode identity checks must be standalone");
+const identityCode = source.slice(identityStart, identityEnd);
+const identity = vm.runInNewContext("(() => { " + identityCode + "; return addonChoiceIdentity; })()", {
+  searchKey: value => String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(),
+  addonText: value => String(value ?? ""),
+});
+assert.equal(identity({identityText:"Chocolate com Pimenta S01E01 1080p"}, {title:"Chocolate com Pimenta · T1 · Episódio 1",episodeContext:{}}), "match");
+assert.equal(identity({identityText:"Dorama: The Glory 1080p"}, {title:"Chocolate com Pimenta · T1 · Episódio 1",episodeContext:{}}), "mismatch");
+assert.equal(identity({identityText:"1080p WEB-DL H264"}, {title:"Chocolate com Pimenta · T1 · Episódio 1",episodeContext:{}}), "unknown");
+
+console.log("Verificação paralela, identidade do episódio, latência, qualidade e MP4 para TV: OK");
