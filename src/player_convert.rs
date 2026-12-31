@@ -439,6 +439,19 @@ mod tests {
     }
 
     #[test]
+    fn invalid_remote_urls_fail_before_accessing_the_network() {
+        let (tx, _) = sync_channel(2);
+        let result = prepare_remote(
+            &"a".repeat(48),
+            "http://cdn.example/video.mp4",
+            true,
+            &AtomicBool::new(false),
+            &tx,
+        );
+        assert!(matches!(result, Err("unsupported")));
+    }
+
+    #[test]
     fn invalid_jobs_fail_before_accessing_the_disk() {
         for (token, size) in [
             ("../file".to_owned(), 1),
