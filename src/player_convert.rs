@@ -292,8 +292,8 @@ mod tests {
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
-        assert!(args.windows(2).any(|pair| pair == ["-movflags", "+faststart"]));
-        assert!(args.windows(2).any(|pair| pair == ["-f", "mp4"]));
+        assert!(args.windows(2).any(|pair| pair.len() == 2 && pair[0] == "-movflags" && pair[1] == "+faststart"));
+        assert!(args.windows(2).any(|pair| pair.len() == 2 && pair[0] == "-f" && pair[1] == "mp4"));
     }
 
     #[test]
