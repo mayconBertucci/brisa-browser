@@ -3245,7 +3245,7 @@ function addonStreamRank(media, hint, detected) {
   // Release labels are hints. Keep an unconfirmed codec as a last resort for native playback.
   const unsupportedCodec = [codec, audio].some(value => value && !video.canPlayType(
     `${direct && mediaType || "video/mp4"}; codecs="${value}"`));
-  const height = Number(typeof detected === "object" ? detected.height : 0)
+  const height = Number(detected && typeof detected === "object" ? detected.height : 0)
     || Number(/\b(2160|1440|1080|720|576|480|360)p\b/iu.exec(hint)?.[1]) || (/\b4k\b/iu.test(hint) ? 2160 : 0);
   const tier = direct && (mp4 || media.httpVideo && !format) ? 4 : media.hls ? 3 : media.dash || mediaType ? 2 : 1;
   const needsUpgrade = media.upgraded && !media.httpVideo;
