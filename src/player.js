@@ -3104,9 +3104,128 @@ function addonSources(streams, entry) {
   });
 }
 
+async function verifyAddonChoice(choice, signal) {
+  if (!choice.media || choice.media.httpVideo || signal.aborted) return { status: "unknown" };
+  const media = choice.media;
+  const probe = document.createElement("video");
+  probe.preload = "auto";
+  probe.muted = true;
+  probe.playsInline = true;
+  let engine = null;
+  let timer;
+  let settled = false;
+  return new Promise(resolve => {
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", aborted);
+      try { engine?.destroy?.(); } catch {}
+      try { engine?.reset?.(); } catch {}
+      probe.pause();
+      probe.removeAttribute("src");
+      probe.load();
+      resolve(result);
+    };
+    const aborted = () => finish({ status: "unknown" });
+    const inspect = () => {
+      if (probe.videoWidth > 0 && probe.videoHeight > 0) {
+        finish({ status: "verified", width: probe.videoWidth, height: probe.videoHeight });
+      } else if (probe.readyState >= 1 && Number.isFinite(probe.duration)) {
+        finish({ status: "audio-only" });
+      }
+    };
+    probe.addEventListener("loadeddata", inspect);
+    probe.addEventListener("loadedmetadata", () => setTimeout(inspect, 300), { once: true });
+    probe.addEventListener("error", () => {
+      const code = probe.error?.code;
+      finish({ status: code === 3 || code === 4 ? "unsupported" : "unavailable" });
+    }, { once: true });
+    timer = setTimeout(() => finish({ status: "unknown" }), 6500);
+    signal.addEventListener("abort", aborted, { once: true });
+    if (signal.aborted) return aborted();
+
+    const load = async () => {
+      try {
+        if (media.hls && globalThis.Hls?.isSupported()) {
+          const Hls = globalThis.Hls;
+          const hls = new Hls({ enableWorker: true, lowLatencyMode: false, backBufferLength: 0 });
+          engine = hls;
+          hls.on(Hls.Events.ERROR, (_event, data) => {
+            if (data.fatal) finish({ status: data.type === Hls.ErrorTypes.MEDIA_ERROR ? "unsupported" : "unavailable" });
+          });
+          hls.on(Hls.Events.MEDIA_ATTACHED, () => hls.loadSource(media.url));
+          hls.attachMedia(probe);
+          return;
+        }
+        if (media.dash) {
+          const dashjs = await loadMediaLibrary("/dash.js", "dashjs");
+          if (settled || !dashjs?.MediaPlayer) return;
+          const player = dashjs.MediaPlayer().create();
+          engine = { reset: () => player.reset() };
+          player.on(dashjs.MediaPlayer.events.ERROR, () => finish({ status: "unavailable" }));
+          player.initialize(probe, media.url, false);
+          player.setAutoPlay(false);
+          return;
+        }
+        if (media.transport) {
+          const mpegts = await loadMediaLibrary("/mpegts.js", "mpegts");
+          if (settled || !mpegts?.isSupported?.()) return;
+          const player = mpegts.createPlayer({
+            type: media.streamType || "mpegts",
+            url: media.url,
+            isLive: media.mode === "live",
+          }, { enableWorker: false });
+          engine = player;
+          player.on(mpegts.Events.ERROR, () => finish({ status: "unavailable" }));
+          player.attachMediaElement(probe);
+          player.load();
+          return;
+        }
+        if (media.hls && !probe.canPlayType("application/vnd.apple.mpegurl")) {
+          finish({ status: "unknown" });
+          return;
+        }
+        probe.src = media.url;
+        probe.load();
+      } catch {
+        finish({ status: "unknown" });
+      }
+    };
+    void load();
+  });
+}
+
+async function verifyAddonChoices(choices, signal) {
+  const candidates = choices.filter(choice => choice.media && !choice.media.httpVideo);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(8, candidates.length) }, async () => {
+    while (cursor < candidates.length && !signal.aborted) {
+      const choice = candidates[cursor++];
+      const result = await verifyAddonChoice(choice, signal);
+      choice.probeStatus = result.status;
+      choice.audioOnly = result.status === "audio-only";
+      choice.detectedHeight = result.height || 0;
+      if (result.status === "verified") {
+        choice.rank = addonStreamRank(choice.media, choice.hint, { height: result.height });
+      }
+    }
+  });
+  await Promise.all(workers);
+  const counts = { verified: 0, audioOnly: 0, unsupported: 0, unavailable: 0, unknown: 0 };
+  for (const choice of candidates) counts[choice.probeStatus] = (counts[choice.probeStatus] || 0) + 1;
+  addonDiagnostic("verificação de fontes concluída", {
+    tested: candidates.length, ...counts,
+    bestVerifiedHeight: Math.max(0, ...candidates.filter(choice => choice.probeStatus === "verified")
+      .map(choice => choice.detectedHeight)),
+  });
+  return choices;
+}
+
 function addonStreamRank(media, hint, detected) {
   const path = new URL(media.url).pathname;
-  const format = detected || /\.(mp4|m4v|mov|webm|mkv|ogv)\/?$/iu.exec(path)?.[1]?.toLowerCase()
+  const format = (typeof detected === "string" ? detected : detected?.format)
+    || /\.(mp4|m4v|mov|webm|mkv|ogv)\/?$/iu.exec(path)?.[1]?.toLowerCase()
     || /\b(mp4|m4v|webm|mkv)\b/iu.exec(hint)?.[1]?.toLowerCase();
   const mp4 = format === "mp4" || format === "m4v";
   const mediaType = mp4 || format === "mov" ? "video/mp4" : format === "webm" ? "video/webm"
@@ -3126,7 +3245,8 @@ function addonStreamRank(media, hint, detected) {
   // Release labels are hints. Keep an unconfirmed codec as a last resort for native playback.
   const unsupportedCodec = [codec, audio].some(value => value && !video.canPlayType(
     `${direct && mediaType || "video/mp4"}; codecs="${value}"`));
-  const height = Number(/\b(2160|1440|1080|720|576|480|360)p\b/iu.exec(hint)?.[1]) || (/\b4k\b/iu.test(hint) ? 2160 : 0);
+  const height = Number(typeof detected === "object" ? detected.height : 0)
+    || Number(/\b(2160|1440|1080|720|576|480|360)p\b/iu.exec(hint)?.[1]) || (/\b4k\b/iu.test(hint) ? 2160 : 0);
   const tier = direct && (mp4 || media.httpVideo && !format) ? 4 : media.hls ? 3 : media.dash || mediaType ? 2 : 1;
   const needsUpgrade = media.upgraded && !media.httpVideo;
   return tier * 10_000 + height - (needsUpgrade ? 5000 : media.httpVideo || media.nativeHls ? 2500 : 0)
@@ -3633,13 +3753,22 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
       return;
     }
     const reload = () => loadAddonStreams(entry, id, selection, inline, session?.position, autoplay);
+    addonStatus.textContent = "Verificando vídeo e compatibilidade das fontes em paralelo…";
+    await verifyAddonChoices(choices, signal);
+    if (signal.aborted) return;
     const playable = choices.filter(choice => choice.media);
-    const automatic = playable.filter(choice => choice.rank !== null).sort((a, b) => b.rank - a.rank);
+    const automatic = playable.filter(choice => choice.rank !== null && !choice.audioOnly
+      && !["unsupported", "unavailable"].includes(choice.probeStatus))
+      .sort((a, b) => Number(b.probeStatus === "verified") - Number(a.probeStatus === "verified")
+        || b.rank - a.rank);
     const buttons = choices.map(choice => {
       const { name, media, external, official } = choice;
       if (external) return makeExternalSource(official ? name
         : new URL(external).hostname === "livepix.gg" ? "Abrir página de apoio" : `${name} (abrir site)`, external);
-      const button = makeButton(name === entry.title ? "Reproduzir" : name);
+      const label = choice.audioOnly ? `${name} · Somente áudio`
+        : choice.probeStatus === "unsupported" ? `${name} · Formato incompatível`
+          : name === entry.title ? "Reproduzir" : name;
+      const button = makeButton(label);
       media.reloadAddonSource = reload;
       media.rejectSource = () => {
         choice.rejected = true;
@@ -3681,7 +3810,10 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
       const queue = { request, choices: automatic, index: 0 };
       playAddonSource(automatic[0], queue, position);
     } else {
-      addonStatus.textContent = automatic.length ? "" : playable.length ? "Selecione uma fonte para reproduzir."
+      addonStatus.textContent = automatic.length ? "" : playable.length
+        ? playable.every(choice => choice.audioOnly)
+          ? "As fontes verificadas contêm somente áudio, sem imagem de vídeo."
+          : "Não foi possível confirmar uma fonte de vídeo compatível. Você ainda pode tentar uma fonte manualmente."
         : choices.some(choice => choice.official) ? "Este canal é exibido no player oficial do provedor."
           : "O complemento enviou apenas links externos para este item.";
     }
