@@ -1062,6 +1062,20 @@ fn open_video(
 }
 
 #[test]
+fn remote_conversion_rejects_cleartext_before_network_access() {
+    let mut output = Vec::new();
+    let result = download_for_conversion(
+        Url::parse("http://cdn.example/video.mp4").unwrap(),
+        &mut output,
+        1024,
+        &AtomicBool::new(false),
+        |_, _| {},
+    );
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+    assert!(output.is_empty());
+}
+
+#[test]
 fn single_media_ranges_only() {
     assert_eq!(range("bytes=34-"), Some((34, i64::MAX as u64)));
     assert_eq!(range("bytes=20-30"), Some((20, 30)));
