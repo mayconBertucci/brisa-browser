@@ -18,16 +18,31 @@ mod convert;
 pub struct Source(Url);
 
 impl Source {
+    // Preserve the original HTTP-only IPv4 contract for non-HLS live transport.
     fn parse(raw: &str) -> Option<Self> {
         if raw.len() > 8192 || raw.bytes().any(|byte| byte <= b' ' || byte == 127) {
             return None;
         }
         let url = Url::parse(raw).ok()?;
-        if !matches!(url.scheme(), "http" | "https")
-            || url.port() == Some(0)
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.fragment().is_some()
+        if url.scheme() != "http" || url.port() == Some(0)
+            || !url.username().is_empty() || url.password().is_some() || url.fragment().is_some()
+        {
+            return None;
+        }
+        match url.host()? {
+            Host::Ipv4(ip) if crate::http::is_public_ip(std::net::IpAddr::V4(ip)) => Some(Self(url)),
+            _ => None,
+        }
+    }
+
+    // HLS may legitimately use HTTPS domains and public CDN hosts for each resource.
+    fn parse_hls(raw: &str) -> Option<Self> {
+        if raw.len() > 8192 || raw.bytes().any(|byte| byte <= b' ' || byte == 127) {
+            return None;
+        }
+        let url = Url::parse(raw).ok()?;
+        if !matches!(url.scheme(), "http" | "https") || url.port() == Some(0)
+            || !url.username().is_empty() || url.password().is_some() || url.fragment().is_some()
         {
             return None;
         }
@@ -56,7 +71,7 @@ impl Source {
             return None;
         }
         let destination = current.url().join(location).ok()?;
-        let source = Self::parse(destination.as_str())?;
+        let source = Self::parse_hls(destination.as_str())?;
         if (self.url().scheme() == "https" || current.url().scheme() == "https")
             && source.url().scheme() != "https"
         {
@@ -1020,9 +1035,9 @@ impl Playback {
             }
             Message::HlsStart { url } => {
                 self.hls.clear();
-                self.hls_origin = Source::parse(&url).map(|source| source.url().origin());
+                self.hls_origin = Source::parse_hls(&url).map(|source| source.url().origin());
             }
-            Message::HlsLoad { id, url, range, headers } => self.open_hls(id, Source::parse(&url), range, headers),
+            Message::HlsLoad { id, url, range, headers } => self.open_hls(id, Source::parse_hls(&url), range, headers),
             Message::HlsClose { id } => {
                 self.hls.remove(&id);
             }
@@ -1314,9 +1329,11 @@ mod tests {
     #[test]
     fn transport_accepts_public_http_and_https_hosts_but_rejects_private_targets() {
         assert!(Source::parse("http://79.127.238.228:8080/live").is_some());
-        assert!(Source::parse("https://media.example.org/live.m3u8").is_some());
-        assert!(Source::parse("http://media.example.org/live.m3u8").is_some());
-        assert!(Source::parse("https://1.1.1.1/live").is_some());
+        assert!(Source::parse_hls("https://media.example.org/live.m3u8").is_some());
+        assert!(Source::parse_hls("http://media.example.org/live.m3u8").is_some());
+        assert!(Source::parse_hls("https://1.1.1.1/live").is_some());
+        assert!(Source::parse("https://media.example.org/live.m3u8").is_none());
+        assert!(Source::parse("http://media.example.org/live.m3u8").is_none());
         for address in [
             "http://localhost/live",
             "http://127.0.0.1/live",
@@ -1332,13 +1349,13 @@ mod tests {
             "http://media.local/live",
             "http://media.internal/live",
         ] {
-            assert!(Source::parse(address).is_none(), "{address}");
+            assert!(Source::parse_hls(address).is_none(), "{address}");
         }
     }
 
     #[test]
     fn hls_redirects_allow_public_cdns_but_reject_private_hosts_and_tls_downgrades() {
-        let Some(original) = Source::parse("https://origin.example.com/live/list.m3u8") else {
+        let Some(original) = Source::parse_hls("https://origin.example.com/live/list.m3u8") else {
             panic!("the test URL must be a valid HTTPS endpoint");
         };
         let first = original.hls_redirect(&original, "../hls/index.m3u8?token=1");
