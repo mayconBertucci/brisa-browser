@@ -2266,7 +2266,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     clearStall(state);
     clearTimeout(state.startup);
     if (!state.started && automaticSources && entry.mode === "vod" && !entry.audio && !video.videoWidth
-        && (state.isolated || /\.(mp4|m4v|webm|mkv)$/iu.test(new URL(entry.url).pathname))) {
+        && !state.isolated && /\.(mp4|m4v|webm|mkv)$/iu.test(new URL(entry.url).pathname)) {
       fail(state, "O aparelho não conseguiu decodificar a faixa de vídeo.", false);
       return;
     }
