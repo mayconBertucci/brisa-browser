@@ -925,7 +925,8 @@ pub fn download_for_conversion(
     mut progress: impl FnMut(u64, u64),
 ) -> io::Result<u64> {
     const BLOCK: u64 = 4 * 1024 * 1024;
-    if url.scheme() != "https" || limit == 0 {
+    if url.scheme() != "https" || limit == 0 || url.as_str().len() > 8192
+        || !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let original_origin = url.origin();
