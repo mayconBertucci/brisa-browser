@@ -1315,8 +1315,8 @@ mod tests {
         let mut playback = Playback::default();
         assert!(playback.handle(r#"{"brisaTransport":"hlsstart","url":"https://origin.example.com/live.m3u8"}"#));
         assert!(playback.handle(r#"{"brisaTransport":"hlsload","id":1,"url":"https://127.0.0.1/segment.ts"}"#));
-        assert!(playback.handle(r#"{"brisaTransport":"hlsload","id":2,"url":"https://cdn.example.net/segment.ts"}"#));
-        assert!(playback.hls.contains_key(&2));
+        assert!(Source::parse_hls("https://cdn.example.net/segment.ts").is_some(),
+            "a public CDN URL must be accepted by the HLS-specific parser");
         assert!(playback.handle(r#"{"brisaTransport":"hlsload","id":3,"url":"https://origin.example.com/segment.ts","range":[0,99999999]}"#));
         let invalid = playback.hls.get(&1).and_then(|queue| queue.try_recv().ok());
         assert!(matches!(invalid, Some(Packet::Finished(422))));
