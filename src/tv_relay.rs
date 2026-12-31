@@ -901,6 +901,71 @@ fn isolated_mp4_restricts_each_destination() {
     assert!(clear_destination(&Url::parse("http://cdn.example:8880/a").unwrap()).is_ok());
 }
 
+/// Download a progressive HTTPS media resource through the same validated
+/// WinHTTP path used by the TV relay. Redirects stay within the original origin,
+/// every range is bounded, and no FFmpeg network protocol is enabled.
+pub fn download_for_conversion(
+    mut url: Url,
+    output: &mut impl Write,
+    limit: u64,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(u64, u64),
+) -> io::Result<u64> {
+    const BLOCK: u64 = 1024 * 1024;
+    if url.scheme() != "https" || limit == 0 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut offset = 0u64;
+    let mut total = None;
+    let mut kind = None;
+    while total.is_none_or(|size| offset < size) {
+        if cancel.load(Ordering::Acquire) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let requested_end = offset.saturating_add(BLOCK - 1);
+        let (source, detected, size) = open_video(&mut url, Some((offset, requested_end)))?;
+        if size == 0 || size > limit || total.is_some_and(|known| known != size)
+            || kind.is_some_and(|known| known != detected) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        total = Some(size);
+        kind = Some(detected);
+        let status = source.status()?;
+        let expected_end = if status == 200 {
+            if offset != 0 { return Err(io::ErrorKind::InvalidData.into()); }
+            size - 1
+        } else if status == 206 {
+            let header = source.header(WINHTTP_QUERY_CONTENT_RANGE)?;
+            let (span, whole) = header.trim().split_once('/').ok_or(io::ErrorKind::InvalidData)?;
+            if whole.trim().parse::<u64>().ok() != Some(size) { return Err(io::ErrorKind::InvalidData.into()); }
+            let (unit, bounds) = span.trim().split_once(' ').ok_or(io::ErrorKind::InvalidData)?;
+            let (start, end) = bounds.trim().split_once('-').ok_or(io::ErrorKind::InvalidData)?;
+            let start = start.parse::<u64>().map_err(|_| io::ErrorKind::InvalidData)?;
+            let end = end.parse::<u64>().map_err(|_| io::ErrorKind::InvalidData)?;
+            if !unit.eq_ignore_ascii_case("bytes") || start != offset || end < start || end >= size {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            end.min(requested_end)
+        } else {
+            return Err(io::ErrorKind::InvalidData.into());
+        };
+        let mut left = expected_end - offset + 1;
+        let mut buffer = vec![0u8; 64 * 1024];
+        while left > 0 {
+            if cancel.load(Ordering::Acquire) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let count = source.read(&mut buffer[..left.min(buffer.len() as u64) as usize])?;
+            if count == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
+            output.write_all(&buffer[..count])?;
+            offset += count as u64;
+            left -= count as u64;
+        }
+        progress(offset, size);
+    }
+    Ok(total.unwrap_or_default())
+}
+
 fn open_video(
     url: &mut Url,
     requested: Option<(u64, u64)>,
