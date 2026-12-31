@@ -317,6 +317,7 @@ pub fn read_hls_resource(
     source: &crate::player_transport::Source,
     range: Option<(u64, u64)>,
     headers: Option<&HashMap<String, String>>,
+    credential_origin: Option<&url::Origin>,
     mut send: impl FnMut(&[u8]) -> bool,
 ) -> Result<Option<crate::player_transport::Source>, u16> {
     const MAX_SIZE: usize = 12 * 1024 * 1024;
@@ -324,7 +325,6 @@ pub fn read_hls_resource(
     let deadline = Instant::now() + Duration::from_secs(28);
     let remaining = || deadline.checked_duration_since(Instant::now()).ok_or(504u16);
     let safe_headers = validated_hls_headers(headers)?;
-    let original_origin = source.url().origin();
     let mut redirect = None;
     let mut redirects = 0;
     let response = loop {
@@ -334,8 +334,9 @@ pub fn read_hls_resource(
         let host = url.host_str().ok_or(520u16)?;
         let port = url.port_or_known_default().ok_or(422u16)?;
         let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
+        let same_credential_origin = credential_origin.is_some_and(|origin| url.origin() == *origin);
         let request_headers: Vec<_> = safe_headers.iter().filter(|(name, _)|
-            url.origin() == original_origin || !matches!(name.to_ascii_lowercase().as_str(), "authorization" | "cookie")
+            same_credential_origin || !matches!(name.to_ascii_lowercase().as_str(), "authorization" | "cookie")
         ).cloned().collect();
         let response = open_target(
             host, path, "*/*", port, url.scheme() == "https", range,
