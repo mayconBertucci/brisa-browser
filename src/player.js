@@ -1791,7 +1791,7 @@ function detach() {
     clearTimeout(old.startup);
     clearTimeout(old.retry);
     old.hls?.destroy();
-    if (old.entry.nativeHls) transportBridge()?.postMessage({ brisaTransport: "hlsstop" });
+    if (old.entry.hls && globalThis.chrome?.webview) transportBridge()?.postMessage({ brisaTransport: "hlsstop" });
     old.dash?.destroy();
     old.transport?.destroy();
     if (old.captionUrl) URL.revokeObjectURL(old.captionUrl);
@@ -2322,7 +2322,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     fail(state, "Esta fonte HLS exige cabeçalhos de autenticação que o leitor nativo deste aparelho não permite enviar.", false);
     return;
   }
-  if (entry.nativeHls && !globalThis.Hls?.isSupported()) {
+  if (globalThis.chrome?.webview && entry.hls && !globalThis.Hls?.isSupported()) {
     fail(state, "O leitor HLS deste aparelho não conseguiu abrir a fonte HTTP.", false);
     return;
   }
@@ -2354,7 +2354,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
       fragLoadPolicy: { default: {
         maxTimeToFirstByteMs: 10_000, maxLoadTimeMs: 18_000, ...retryPolicy,
       } },
-      ...(entry.nativeHls ? { loader: nativeHlsLoader(entry.url) } : {}),
+      ...(globalThis.chrome?.webview ? { loader: nativeHlsLoader(entry.url, entry.proxyHeaders) } : {}),
       xhrSetup(xhr, url) {
         const resource = makeSource(url, entry.url);
         if (!resource) throw new Error("Endereço de mídia não permitido.");
@@ -2400,12 +2400,12 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
         code = result?.code ?? 0;
       }
       const accessError = MEDIA_ACCESS_ERRORS.get(code);
-      const bridgeError = entry.nativeHls && new Map([
-        [413, "Um recurso HLS excedeu o tamanho aceito pela ponte HTTP."],
-        [422, "A playlist pediu um recurso HTTP em outro endereço ou porta."],
-        [424, "A origem redirecionou a playlist para um endereço incompatível com a ponte HTTP."],
+      const bridgeError = globalThis.chrome?.webview && new Map([
+        [413, "Um recurso HLS excedeu o limite de tamanho aceito pelo transporte nativo."],
+        [422, "O endereço HLS foi bloqueado pela validação de segurança ou pelos cabeçalhos."],
+        [424, "O servidor enviou um redirecionamento HLS inválido ou inseguro."],
         [504, "A playlist ou um segmento demorou demais para responder."],
-        [520, "A conexão HTTP caiu antes de a origem entregar o recurso HLS."],
+        [520, "O transporte nativo não conseguiu conectar ao servidor HLS."],
       ]).get(code);
       const detail = String(error.details || "");
       const stage = manifestError || detail.includes("LEVEL_") ? "a playlist HLS"
@@ -2422,11 +2422,10 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
           ? "A Pluto TV restringe este sinal na reprodução incorporada. Abra o canal no site oficial."
           : timedOut ? `A origem demorou demais para enviar ${stage} (timeout).`
             : invalidPlaylist ? "A origem não enviou uma playlist HLS válida."
-              : entry.nativeHls ? `Não foi possível obter ${stage} pelo endereço HTTP da fonte.`
+              : globalThis.chrome?.webview ? `O transporte nativo não conseguiu obter ${stage} da fonte.`
                 : `O navegador não conseguiu acessar ${stage}. A origem pode ter bloqueado a requisição, falhado na rede ou recusado o acesso entre domínios.`
         : `Não foi possível reproduzir ${stage} (HTTP ${code}).`;
-      if (!code && manifestError && !entry.nativeHls && !entry.upgraded
-          && globalThis.chrome?.webview && entry.url.startsWith("https:")
+      if (!code && manifestError && !globalThis.chrome?.webview && !entry.nativeHls && !entry.upgraded
           && video.canPlayType("application/vnd.apple.mpegurl")) {
         start(entry, state.position, state.attempt, autoplay, fromRoom, message, automaticSources);
         return;
@@ -2446,10 +2445,10 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
   if (autoplay) beginPlayback(state);
 }
 
-function nativeHlsLoader(root) {
+function nativeHlsLoader(root, proxyHeaders = {}) {
   const bridge = transportBridge();
   const DefaultLoader = Hls.DefaultConfig.loader;
-  let origin = new URL(root).origin;
+  const rootOrigin = new URL(root).origin;
   bridge.postMessage({ brisaTransport: "hlsstart", url: root });
   return class {
     constructor(config) {
@@ -2460,14 +2459,16 @@ function nativeHlsLoader(root) {
     load(context, config, callbacks) {
       this.context = context;
       const url = makeSource(context.url, root, true);
-      if (url?.protocol === "https:") {
-        this.regular.load(context, config, callbacks);
-        this.stats = this.regular.stats;
+      if (!url) {
+        queueMicrotask(() => callbacks.onError({ code: 422, text: "Endereço de recurso HLS inválido ou não permitido." }, context, null, this.stats));
         return;
       }
-      if (!url || url.origin !== origin) {
-        queueMicrotask(() => callbacks.onError({ code: 422, text: "A playlist pediu um recurso HTTP em outro endereço ou porta." }, context, null, this.stats));
-        return;
+      const headers = {};
+      for (const [name, value] of Object.entries(proxyHeaders ?? {})) {
+        if (typeof name !== "string" || typeof value !== "string" || name.length > 64 || value.length > 4096) continue;
+        const lower = name.toLowerCase();
+        if (["authorization", "cookie", "proxy-authorization"].includes(lower) && url.origin !== rootOrigin) continue;
+        headers[name] = value;
       }
       const request = new AbortController();
       this.request = request;
@@ -2476,14 +2477,15 @@ function nativeHlsLoader(root) {
         && context.rangeEnd > context.rangeStart ? [context.rangeStart, context.rangeEnd - 1] : undefined;
       this.stats.loading.start = performance.now();
       this.id = id;
-      bridge.postMessage({ brisaTransport: "hlsload", id, url: url.href, ...(range && { range }) });
+      bridge.postMessage({ brisaTransport: "hlsload", id, url: url.href,
+        ...(range && { range }), ...(Object.keys(headers).length && { headers }) });
       void this.receive(id, url, context, config, callbacks, request);
     }
 
     async receive(id, url, context, config, callbacks, request) {
       const chunks = [];
       const stat = this.stats;
-      const deadline = AbortSignal.timeout(Math.min(config.timeout || 25_000, 30_000));
+      const deadline = AbortSignal.timeout(Math.min(config.timeout || 28_000, 30_000));
       const signal = eitherSignal(request.signal, deadline);
       let code = 0;
       try {
@@ -2505,8 +2507,6 @@ function nativeHlsLoader(root) {
             const data = context.responseType === "arraybuffer" ? bytes.buffer : new TextDecoder().decode(bytes);
             const resolved = makeSource(reply.headers.get("X-Brisa-Hls-Url"), url, true);
             this.close(id);
-            // Update origin for subsequent segment loads
-            if (resolved) origin = resolved.origin;
             callbacks.onSuccess({ data, url: resolved?.href ?? url.href, code: 200 }, stat, context, null);
             return;
           }
@@ -2518,11 +2518,11 @@ function nativeHlsLoader(root) {
           chunks.push(data);
         }
         if (deadline.aborted) callbacks.onTimeout(stat, context, null);
-        else if (!request.signal.aborted) callbacks.onError({ code, text: "Origem HTTP recusou o recurso HLS" }, context, null, stat);
+        else if (!request.signal.aborted) callbacks.onError({ code, text: "O transporte nativo recusou o recurso HLS." }, context, null, stat);
       } catch {
         if (request.signal.aborted) return;
         if (deadline.aborted) callbacks.onTimeout(stat, context, null);
-        else callbacks.onError({ code, text: "Conexão HTTP interrompida" }, context, null, stat);
+        else callbacks.onError({ code, text: "A conexão nativa com o recurso HLS foi interrompida." }, context, null, stat);
       } finally {
         this.close(id);
       }
@@ -2550,7 +2550,6 @@ function nativeHlsLoader(root) {
     destroy() { this.abort(); this.regular.destroy(); }
   };
 }
-
 function eitherSignal(first, second) {
   const signals = [first, second];
   if (typeof AbortSignal.any === "function") return AbortSignal.any(signals);
