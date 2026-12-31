@@ -2316,18 +2316,16 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
       && (entry.nativeHls || globalThis.chrome?.webview || !video.canPlayType("application/vnd.apple.mpegurl"))) {
     const { Events, ErrorTypes } = Hls;
     const live = entry.mode === "live";
-    // Live playlists and segments are frequently served through rotating CDN
-    // nodes. Retry transient network failures, but keep the budget bounded.
-    const liveRetry = {
-      maxNumRetry: 3,
+    // VOD providers also use rotating CDNs and transiently unavailable
+    // segment hosts. A bounded retry budget prevents one dropped request from
+    // aborting the entire episode, without leaving playback stuck indefinitely.
+    const retry = {
+      maxNumRetry: live ? 3 : 2,
       retryDelayMs: 1_000,
-      maxRetryDelayMs: 5_000,
+      maxRetryDelayMs: live ? 5_000 : 3_000,
       backoff: "exponential",
     };
-    const noRetries = { timeoutRetry: null, errorRetry: null };
-    const retryPolicy = live
-      ? { timeoutRetry: liveRetry, errorRetry: liveRetry }
-      : noRetries;
+    const retryPolicy = { timeoutRetry: retry, errorRetry: retry };
     const hls = new Hls({
       lowLatencyMode: false,
       maxBufferLength: live ? 45 : 30,
@@ -2336,10 +2334,12 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
       manifestLoadPolicy: { default: {
         maxTimeToFirstByteMs: 12_000, maxLoadTimeMs: 15_000, ...retryPolicy,
       } },
-      ...(live ? {
-        playlistLoadPolicy: { default: { maxTimeToFirstByteMs: 10_000, maxLoadTimeMs: 14_000, ...retryPolicy } },
-        fragLoadPolicy: { default: { maxTimeToFirstByteMs: 10_000, maxLoadTimeMs: 18_000, ...retryPolicy } },
-      } : {}),
+      playlistLoadPolicy: { default: {
+        maxTimeToFirstByteMs: 10_000, maxLoadTimeMs: 14_000, ...retryPolicy,
+      } },
+      fragLoadPolicy: { default: {
+        maxTimeToFirstByteMs: 10_000, maxLoadTimeMs: 18_000, ...retryPolicy,
+      } },
       ...(entry.nativeHls ? { loader: nativeHlsLoader(entry.url) } : {}),
       xhrSetup(xhr, url) {
         const resource = makeSource(url, entry.url);
