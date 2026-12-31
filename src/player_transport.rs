@@ -107,6 +107,12 @@ enum Message {
         size: u64,
         transcode: bool,
     },
+    Convertremote {
+        id: u32,
+        token: String,
+        url: String,
+        transcode: bool,
+    },
     Convertstop {
         id: u32,
     },
@@ -852,6 +858,9 @@ impl Playback {
             } => {
                 self.conversion = Some(convert::Job::start(id, token, size, transcode));
             }
+            Message::Convertremote { id, token, url, transcode } => {
+                self.conversion = Some(convert::Job::start_remote(id, token, url, transcode));
+            }
             Message::Convertstop { id } => {
                 if self.conversion.as_ref().is_some_and(|job| job.id == id) {
                     self.conversion = None;
@@ -920,10 +929,12 @@ impl Playback {
             }
             Message::Discover { id } => {
                 let ready = self
-                    .mp4
+                    .conversion
                     .as_ref()
-                    .and_then(|m| m.active.get())
-                    .and_then(|((relay, _), _)| relay.2.clone());
+                    .and_then(convert::Job::prepared)
+                    .or_else(|| self.mp4.as_ref()
+                        .and_then(|m| m.active.get())
+                        .and_then(|((relay, _), _)| relay.2.clone()));
                 self.cast = CastSession::discover(id, ready);
             }
             Message::Mp4stop { id } => {
