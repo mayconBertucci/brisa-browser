@@ -2043,3 +2043,23 @@ body[data-chat-mode="overlay"] #party-dock #chat-unread { display:none !importan
   .party-hero-icon { margin-top:.1rem; }
 }
 @media (prefers-reduced-motion:reduce) { #party-dialog button.primary { transition:none; } }
+
+
+/* Source provenance and diagnostics */
+#addon-stream-choices { display: grid; align-items: stretch; gap: .8rem; max-height: min(34rem, 55vh); }
+.addon-source-group { display: grid; gap: .4rem; min-width: 0; padding: .65rem; border: 1px solid var(--border); border-radius: .7rem; background: color-mix(in srgb, var(--surface) 92%, var(--mint)); }
+.addon-source-group h4 { margin: 0; font-size: .9rem; color: var(--text); }
+.addon-source-group > small { color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+.addon-source-card { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: .35rem .6rem; padding: .4rem; border-radius: .5rem; background: var(--field); min-width: 0; }
+.addon-source-actions { min-width: 0; }
+.addon-source-actions > button,.addon-source-actions > a { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+.addon-source-details { min-width: 0; }
+.addon-source-details > summary { cursor: pointer; list-style: none; color: var(--mint); font-size: .8rem; padding: .4rem .2rem; white-space: nowrap; }
+.addon-source-details > summary::-webkit-details-marker { display: none; }
+.addon-source-detail-body { grid-column: 1 / -1; min-width: 0; padding: .55rem .65rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface); }
+.addon-source-detail-body p { margin: .2rem 0; color: var(--muted); font-size: .78rem; line-height: 1.45; overflow-wrap: anywhere; }
+.addon-source-detail-body strong { color: var(--text); font-weight: 650; }
+@media (max-width: 480px) {
+  .addon-source-card { grid-template-columns: minmax(0,1fr); }
+  .addon-source-details > summary { padding-inline: .35rem; }
+}
