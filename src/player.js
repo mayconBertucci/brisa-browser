@@ -2050,6 +2050,8 @@ async function startRemoteCompatibilityConversion(state, autoplay) {
 
   state.remoteTranscodeAttempted = true;
   state.remoteTranscodePosition = Math.max(0, Number(video.currentTime) || state.position || 0);
+  state.stopMp4?.();
+  state.stopMp4 = undefined;
   const id = crypto.getRandomValues(new Uint32Array(1))[0];
   const token = tvSecret();
   const stop = () => bridge.postMessage({ brisaTransport: "convertstop", id });
@@ -2356,7 +2358,8 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     }
     if (tvRequest?.playing && tvRequest.state === state) return;
     if (state.isolated) {
-      if (!state.remoteTranscoded && await startRemoteCompatibilityConversion(state, autoplay)) return;
+      if ([MediaError.MEDIA_ERR_DECODE, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED].includes(code)
+          && !state.remoteTranscoded && await startRemoteCompatibilityConversion(state, autoplay)) return;
       fail(state, code === MediaError.MEDIA_ERR_NETWORK ? "A conexão com o vídeo HTTP foi interrompida."
         : "O aparelho não conseguiu decodificar o formato ou os codecs do vídeo HTTP.", false);
       return;
