@@ -237,7 +237,7 @@ fn prepare(
     {
         return Err("limit");
     }
-    let exe = executable()?;
+    let _exe = executable()?;
     let path = env::temp_dir().join(format!("brisa-media-{token}"));
     fs::create_dir(&path).map_err(|_| "disk")?;
     let scratch = Scratch(path);
