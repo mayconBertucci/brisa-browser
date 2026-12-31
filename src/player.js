@@ -3094,12 +3094,21 @@ function addonSources(streams, entry) {
     if (seen.has(key)) return [];
     seen.add(key);
     const label = addonText(stream.description, 100) || addonText(stream.title, 100) || addonText(stream.name, 100) || url.hostname;
-    if (!direct) return [{ name: label, external: url.href }];
+    const providerList = base instanceof URL ? playlists.get("all " + base.href) : null;
+    const sourceMeta = {
+      mime: addonText(stream.mimeType || stream.contentType, 100).split(";")[0].trim().toLowerCase(),
+      videoCodec: addonText(stream.videoCodec || stream.codec, 80),
+      audioCodec: addonText(stream.audioCodec, 80),
+      filename: addonText(stream.behaviorHints?.filename, 180),
+      declaredHeight: Number(stream.height || stream.videoHeight || stream.behaviorHints?.videoSize?.height) || 0,
+      audioOnlyHint: stream.audioOnly === true || /^audio\//iu.test(addonText(stream.mimeType || stream.contentType, 100)),
+    };
+    if (!direct) return [{ name: label, external: url.href, providerList, sourceMeta }];
     const mime = addonText(stream.mimeType || stream.contentType, 100).split(";")[0].trim().toLowerCase();
     const hls = hlsPath.test(url.pathname) || /^(?:application|audio)\/(?:vnd\.apple\.|x-)?mpegurl$/u.test(mime);
     const media = { ...remoteEntry(url, entry.mode, entry.title, hls), note: entry.note, art: entry.art, mediaInfo: entry,
       ...(proxyHeaders && { proxyHeaders }),
-      providerList: base instanceof URL ? playlists.get("all " + base.href) : null };
+      providerList, sourceMeta };
     if (!hls && mime === "application/dash+xml") media.dash = true;
     if (globalThis.chrome?.webview && entry.mode === "vod" && media.upgraded && !media.hls && !media.dash
         && !media.transport && !media.audio && (!url.port || url.port === "8880") && base instanceof URL && base.protocol === "https:") {
@@ -3111,7 +3120,8 @@ function addonSources(streams, entry) {
     const hint = [stream.name, stream.title, stream.description, stream.behaviorHints?.filename,
       stream.videoCodec, stream.audioCodec, stream.codec, mime, url.pathname].map(value => addonText(value, 200)).join(" ");
     const http = media.httpVideo || media.transport === "native" || media.nativeHls;
-    return [{ name: http ? `${label} · HTTP` : label, media, hint, identityText, rank: addonStreamRank(media, hint) }];
+    return [{ name: http ? `${label} · HTTP` : label, media, hint, identityText, rank: addonStreamRank(media, hint),
+      providerList, sourceMeta }];
   });
 }
 
@@ -3161,9 +3171,8 @@ async function verifyAddonChoice(choice, signal) {
     const aborted = () => finish({ status: "unknown" });
     const inspect = () => {
       if (probe.videoWidth > 0 && probe.videoHeight > 0) {
-        finish({ status: "verified", width: probe.videoWidth, height: probe.videoHeight });
-      } else if (probe.readyState >= 2 && probe.videoWidth === 0
-          && (probe.audioTracks?.length || Number.isFinite(probe.duration))) {
+        finish({ status: "verified", width: probe.videoWidth, height: probe.videoHeight, duration: Number.isFinite(probe.duration) ? probe.duration : 0 });
+      } else if (choice.sourceMeta?.audioOnlyHint && probe.readyState >= 2 && probe.videoWidth === 0) {
         finish({ status: "audio-only" });
       }
     };
@@ -3257,6 +3266,7 @@ async function verifyAddonChoices(choices, signal) {
       const result = await verifyAddonChoice(choice, signal);
       choice.probeStatus = result.status;
       choice.audioOnly = result.status === "audio-only";
+      choice.probeResult = result;
       choice.detectedHeight = result.height || 0;
       if (result.status === "verified") {
         choice.rank = addonStreamRank(choice.media, choice.hint, { height: result.height });
@@ -3817,32 +3827,96 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
       && choice.identityStatus !== "mismatch" && !["unsupported", "unavailable"].includes(choice.probeStatus))
       .sort((a, b) => Number(b.probeStatus === "verified") - Number(a.probeStatus === "verified")
         || b.rank - a.rank);
-    const buttons = choices.map(choice => {
+    const cards = choices.map(choice => {
       const { name, media, external, official } = choice;
-      if (external) return makeExternalSource(official ? name
-        : new URL(external).hostname === "livepix.gg" ? "Abrir página de apoio" : `${name} (abrir site)`, external);
-      const label = choice.audioOnly ? `${name} · Somente áudio`
-        : choice.identityStatus === "mismatch" ? `${name} · Outro título?`
-          : choice.probeStatus === "unsupported" ? `${name} · Formato incompatível`
-            : name === entry.title ? "Reproduzir" : name;
-      const button = makeButton(label);
-      media.reloadAddonSource = reload;
-      media.rejectSource = () => {
-        choice.rejected = true;
-        button.hidden = true;
+      const card = document.createElement("article");
+      card.className = "addon-source-card";
+      const actions = document.createElement("div");
+      actions.className = "addon-source-actions";
+      if (external) {
+        actions.append(makeExternalSource(official ? name
+          : new URL(external).hostname === "livepix.gg" ? "Abrir página de apoio" : `${name} (abrir site)`, external));
+      } else {
+        const label = choice.audioOnly ? `${name} · Somente áudio`
+          : choice.identityStatus === "mismatch" ? `${name} · Outro título?`
+            : choice.probeStatus === "unsupported" ? `${name} · Formato incompatível`
+              : name === entry.title ? "Reproduzir" : name;
+        const button = makeButton(label);
+        media.reloadAddonSource = reload;
+        media.rejectSource = () => {
+          choice.rejected = true;
+          card.hidden = true;
+          button.setAttribute("aria-pressed", "false");
+          return { request, choices: [choice, ...automatic.filter(other => other !== choice && !other.rejected)], index: 0 };
+        };
+        choice.button = button;
         button.setAttribute("aria-pressed", "false");
-        // Manual selection can still fall back to eligible sources of this same title.
-        return { request, choices: [choice, ...automatic.filter(other => other !== choice && !other.rejected)], index: 0 };
+        button.addEventListener("click", () => playAddonSource(choice, null,
+          session?.entry.mediaInfo !== entry ? position : session.incomplete ? session.position
+            : !video.ended ? video.currentTime || session.position : undefined));
+        actions.append(button);
+      }
+      const details = document.createElement("details");
+      details.className = "addon-source-details";
+      const summary = document.createElement("summary");
+      summary.textContent = "ⓘ Detalhes";
+      const body = document.createElement("div");
+      body.className = "addon-source-detail-body";
+      const addDetail = (label, value) => {
+        if (value === undefined || value === null || value === "") return;
+        const line = document.createElement("p");
+        const strong = document.createElement("strong");
+        strong.textContent = label + ": ";
+        line.append(strong, document.createTextNode(String(value)));
+        body.append(line);
       };
-      choice.button = button;
-      button.setAttribute("aria-pressed", "false");
-      button.addEventListener("click", () => playAddonSource(choice, null,
-        session?.entry.mediaInfo !== entry ? position : session.incomplete ? session.position
-          : !video.ended ? video.currentTime || session.position : undefined));
-      return button;
+      const list = choice.providerList || media?.providerList;
+      let manifestHost = "";
+      try { manifestHost = list?.url ? new URL(list.url).hostname : ""; } catch {}
+      addDetail("Lista de origem", addonText(list?.title, 100) || "Não identificada");
+      addDetail("Complemento", manifestHost || "Origem não informada");
+      addDetail("Versão", addonText(list?.info?.version, 40));
+      let safeAddress = "";
+      try {
+        const parsed = new URL(media?.url || external);
+        safeAddress = parsed.origin + parsed.pathname + (parsed.search ? " · parâmetros ocultados" : "");
+      } catch {}
+      addDetail("Endereço da mídia", safeAddress);
+      const meta = choice.sourceMeta || {};
+      addDetail("MIME declarado pelo complemento", meta.mime);
+      addDetail("Codec de vídeo", meta.videoCodec);
+      addDetail("Codec de áudio", meta.audioCodec);
+      addDetail("Nome do arquivo", meta.filename);
+      addDetail("Resolução declarada", meta.declaredHeight ? meta.declaredHeight + "p" : "");
+      addDetail("Formato", media?.hls ? "HLS" : media?.dash ? "DASH" : media?.transport || (meta.mime.includes("mp4") ? "HTTP MP4" : "Não identificado"));
+      const probeNames = { verified: "Vídeo decodificado", "audio-only": "Somente áudio declarado/confirmado", unsupported: "Formato não suportado", unavailable: "Falha ao carregar", unknown: "Não foi possível confirmar" };
+      addDetail("Teste do player", probeNames[choice.probeStatus] || "Não testado");
+      addDetail("Resolução decodificada", choice.detectedHeight ? choice.detectedHeight + "p" : "");
+      addDetail("Duração detectada", choice.probeResult?.duration > 0 ? Math.round(choice.probeResult.duration) + " segundos" : "");
+      addDetail("Identidade do conteúdo", choice.identityStatus === "match" ? "Metadados compatíveis com o episódio" : choice.identityStatus === "mismatch" ? "Metadados apontam para outro título" : "Não foi possível confirmar");
+      details.append(summary, body);
+      card.append(actions, details);
+      return { card, list, key: list?.url || "unknown:" + (choice.name || "source") };
     });
+    const grouped = new Map();
+    for (const item of cards) {
+      if (!grouped.has(item.key)) grouped.set(item.key, { list: item.list, cards: [] });
+      grouped.get(item.key).cards.push(item.card);
+    }
+    const sections = [];
+    for (const group of grouped.values()) {
+      const section = document.createElement("section");
+      section.className = "addon-source-group";
+      const heading = document.createElement("h4");
+      heading.textContent = addonText(group.list?.title, 100) || "Lista de origem não identificada";
+      const listHost = document.createElement("small");
+      try { listHost.textContent = group.list?.url ? new URL(group.list.url).hostname : "Complemento não identificado"; }
+      catch { listHost.textContent = "Complemento não identificado"; }
+      section.append(heading, listHost, ...group.cards);
+      sections.push(section);
+    }
     httpVideoOptions.hidden = true;
-    addonChoices.replaceChildren(...buttons);
+    addonChoices.replaceChildren(...sections);
     if (official) addonChoices.append(official);
     if (!autoplay && automatic.length && !artworkStage.hidden) {
       const play = makeButton("▶  Assistir");
