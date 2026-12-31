@@ -3883,7 +3883,7 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
       } catch {}
       addDetail("Endereço da mídia", safeAddress);
       const meta = choice.sourceMeta || {};
-      addDetail("MIME type", meta.mime);
+      addDetail("MIME declarado pelo complemento", meta.mime);
       addDetail("Codec de vídeo", meta.videoCodec);
       addDetail("Codec de áudio", meta.audioCodec);
       addDetail("Nome do arquivo", meta.filename);
