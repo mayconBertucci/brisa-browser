@@ -850,6 +850,7 @@ fn progressive_loopback_preserves_prefix_and_never_promises_seeks() {
         Some((0, u64::MAX)),
         None,
         None,
+        None,
     )
     .unwrap();
     let status = source.status().unwrap();
