@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 
 const source = fs.readFileSync("src/player.js", "utf8");
+const converter = fs.readFileSync("src/player_convert.rs", "utf8");
 assert.match(source, /async function verifyAddonChoice\(choice, signal\)/);
 assert.match(source, /async function verifyAddonChoices\(choices, signal\)/);
 assert.match(source, /Math\.min\(8, candidates\.length\)/, "source checks must run concurrently with a bounded worker pool");
@@ -30,4 +31,7 @@ const verified720 = rank(media, "H.264 MP4", { height: 720 });
 assert.ok(verified1080 > verified720, "actual decoded resolution must affect source ranking");
 assert.equal(rank(media, "H.264 MP4", "mp4") > 0, true, "existing format-based TV ranking must remain supported");
 
-console.log("Verificação paralela, detecção de vídeo e classificação de qualidade: OK");
+assert.match(converter, /-movflags", "\+faststart"/, "TV-ready MP4 output must place its index at the beginning");
+assert.match(converter, /fn mp4_output_is_faststart_for_network_playback\(\)/);
+
+console.log("Verificação paralela, detecção de vídeo, classificação de qualidade e MP4 para TV: OK");
