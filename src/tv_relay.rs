@@ -928,6 +928,7 @@ pub fn download_for_conversion(
     if url.scheme() != "https" || limit == 0 {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+    let original_origin = url.origin();
     let mut offset = 0u64;
     let mut total = None;
     let mut kind = None;
@@ -936,7 +937,7 @@ pub fn download_for_conversion(
             return Err(io::ErrorKind::Interrupted.into());
         }
         let requested_end = offset.saturating_add(BLOCK - 1);
-        let (source, detected, size) = open_video(&mut url, Some((offset, requested_end)))?;
+        let (source, detected, size) = open_video_with_origin(&mut url, &original_origin, Some((offset, requested_end)))?;
         if size == 0 || size > limit || total.is_some_and(|known| known != size)
             || kind.is_some_and(|known| known != detected) {
             return Err(io::ErrorKind::InvalidData.into());
@@ -984,6 +985,15 @@ fn open_video(
     url: &mut Url,
     requested: Option<(u64, u64)>,
 ) -> io::Result<(super::Connection, &'static str, u64)> {
+    let original = url.origin();
+    open_video_with_origin(url, &original, requested)
+}
+
+fn open_video_with_origin(
+    url: &mut Url,
+    original: &url::Origin,
+    requested: Option<(u64, u64)>,
+) -> io::Result<(super::Connection, &'static str, u64)> {
     if url.scheme() == "http" {
         let video = open_clear(url, Some(requested.unwrap_or_default().0), false)?;
         return Ok((
@@ -992,7 +1002,6 @@ fn open_video(
             video.total.ok_or(io::ErrorKind::InvalidData)?,
         ));
     }
-    let original = url.origin();
     let mut open_ended = false;
     for _ in 0..7 {
         let (host, port) = media_destination(url, &original)?;
