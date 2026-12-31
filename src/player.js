@@ -3101,7 +3101,7 @@ function addonSources(streams, entry) {
       audioCodec: addonText(stream.audioCodec, 80),
       filename: addonText(stream.behaviorHints?.filename, 180),
       declaredHeight: Number(stream.height || stream.videoHeight || stream.behaviorHints?.videoSize?.height) || 0,
-      audioOnlyHint: stream.audioOnly === true || /^audio\\//iu.test(addonText(stream.mimeType || stream.contentType, 100)),
+      audioOnlyHint: stream.audioOnly === true || /^audio\//iu.test(addonText(stream.mimeType || stream.contentType, 100)),
     };
     if (!direct) return [{ name: label, external: url.href, providerList, sourceMeta }];
     const mime = addonText(stream.mimeType || stream.contentType, 100).split(";")[0].trim().toLowerCase();
@@ -3171,7 +3171,7 @@ async function verifyAddonChoice(choice, signal) {
     const aborted = () => finish({ status: "unknown" });
     const inspect = () => {
       if (probe.videoWidth > 0 && probe.videoHeight > 0) {
-        finish({ status: "verified", width: probe.videoWidth, height: probe.videoHeight });
+        finish({ status: "verified", width: probe.videoWidth, height: probe.videoHeight, duration: Number.isFinite(probe.duration) ? probe.duration : 0 });
       } else if (choice.sourceMeta?.audioOnlyHint && probe.readyState >= 2 && probe.videoWidth === 0) {
         finish({ status: "audio-only" });
       }
@@ -3892,6 +3892,7 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
       const probeNames = { verified: "Vídeo decodificado", "audio-only": "Somente áudio declarado/confirmado", unsupported: "Formato não suportado", unavailable: "Falha ao carregar", unknown: "Não foi possível confirmar" };
       addDetail("Teste do player", probeNames[choice.probeStatus] || "Não testado");
       addDetail("Resolução decodificada", choice.detectedHeight ? choice.detectedHeight + "p" : "");
+      addDetail("Duração detectada", choice.probeResult?.duration > 0 ? Math.round(choice.probeResult.duration) + " segundos" : "");
       addDetail("Identidade do conteúdo", choice.identityStatus === "match" ? "Metadados compatíveis com o episódio" : choice.identityStatus === "mismatch" ? "Metadados apontam para outro título" : "Não foi possível confirmar");
       details.append(summary, body);
       card.append(actions, details);
