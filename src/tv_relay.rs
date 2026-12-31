@@ -636,6 +636,7 @@ fn open_clear(url: &mut Url, mut offset: Option<u64>, allow_full: bool) -> io::R
             offset.map(|start| (start, u64::MAX)),
             Some(budget),
             Some(&url[url::Position::BeforeHost..url::Position::AfterPort]),
+            None,
         )?;
         let code = source.status()?;
         match code {
@@ -847,6 +848,7 @@ fn progressive_loopback_preserves_prefix_and_never_promises_seeks() {
         port,
         false,
         Some((0, u64::MAX)),
+        None,
         None,
         None,
     )
