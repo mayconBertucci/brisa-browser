@@ -964,7 +964,8 @@ function rewriteHlsManifest(source, base, ticket) {
     } catch { return value; }
   };
   return source.split(/(\r?\n)/u).map(line => {
-    if (!line || /^\s*#/u.test(line)) {
+    if (!line.trim()) return line;
+    if (/^\s*#/u.test(line)) {
       return line.replace(/URI=(["'])(.*?)\1/giu, (_match, quote, value) =>
         "URI=" + quote + rewrite(value) + quote);
     }
@@ -1033,7 +1034,7 @@ async function relayMedia(req, res, account, target, ticketId = "") {
       return;
     }
     const contentType = String(upstream.headers["content-type"] || "").toLowerCase();
-    const isHlsManifest = req.method === "GET" && !range
+    const isHlsManifest = req.method === "GET" && !range && upstream.statusCode === 200
       && (/mpegurl|m3u8/iu.test(contentType) || /\.m3u8?$/iu.test(new URL(upstream.brisaMediaUrl || target).pathname));
     if (isHlsManifest) {
       const length = Number(upstream.headers["content-length"]);
