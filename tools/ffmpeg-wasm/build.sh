@@ -18,8 +18,8 @@ else
   git -C "$WORK" pull --ff-only
 fi
 
-cd "$WORK/config"
-./mkconfig.js brisa-mpeg4part2 '[ "swscale", "demuxer-mov", "parser-mpeg4video", "decoder-mpeg4", "parser-aac", "decoder-aac" ]'
+cd "$WORK/configs"
+./mkconfig.js brisa-mpeg4part2 '["swscale", "demuxer-mp4", "decoder-mpeg4", "decoder-aac"]'
 
 cd "$WORK"
 make build-brisa-mpeg4part2
