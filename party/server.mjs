@@ -1,7 +1,8 @@
 import { createServer } from "node:http";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { isIP } from "node:net";
 import { promisify } from "node:util";
 import { emailAccount, firebaseEnabled, googleId, IdentityError, restoreFirebaseAccount, signInGoogle, updateFirebaseProfile } from "./firebase.mjs";
@@ -68,6 +69,31 @@ const assets = new Map([
   }
   return [path, { data, mime }];
 }));
+// avbridge's LGPL LibAV variants are downloaded at build time and served from
+// this origin. Classic Workers cannot be constructed from a cross-origin CDN.
+const avbridgeRoot = new URL("../vendor/avbridge/", import.meta.url);
+const avbridgeMime = name => name.endsWith(".wasm") ? "application/wasm"
+  : name.endsWith(".mjs") || name.endsWith(".js") ? "text/javascript" : "application/octet-stream";
+function avbridgeAsset(path) {
+  const match = /^\\/libav\\/(avbridge|webcodecs)\\/([A-Za-z0-9._-]+)$/u.exec(path);
+  if (match) {
+    const directory = new URL("libav/" + match[1] + "/", avbridgeRoot);
+    const file = new URL(encodeURIComponent(match[2]), directory);
+    if (!file.pathname.startsWith(directory.pathname) || !existsSync(file)) return null;
+    return { data: readFileSync(file), mime: avbridgeMime(match[2]) };
+  }
+  const licenseFiles = new Map([
+    ["/avbridge-licenses/NOTICE.md", "NOTICE.md"],
+    ["/avbridge-licenses/THIRD_PARTY_LICENSES.md", "THIRD_PARTY_LICENSES.md"],
+    ["/avbridge-licenses/README.md", "libav/README.md"],
+    ["/avbridge-licenses/build-libav.sh", "scripts/build-libav.sh"],
+  ]);
+  const relative = licenseFiles.get(path);
+  if (!relative) return null;
+  const file = new URL(relative, avbridgeRoot);
+  return existsSync(file) ? { data: readFileSync(file), mime: relative.endsWith(".sh") ? "text/plain" : "text/markdown" } : null;
+}
+
 const iceUrls = (process.env.BRISA_PARTY_ICE ?? "").split(",").map(url => url.trim()).filter(Boolean);
 if (iceUrls.some(url => !/^(?:stuns?|turns?):[a-z0-9.:[\]-]+(?:\?transport=(?:udp|tcp))?$/iu.test(url))) {
   throw new Error("BRISA_PARTY_ICE precisa conter endereços STUN ou TURN válidos.");
@@ -873,7 +899,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
         reply(res, 200, { clientId: googleId, nonce: digest }, { "Set-Cookie": googleCookie(nonce) + "; Max-Age=600" });
         return;
       }
-      const file = assets.get(path);
+      const file = assets.get(path) ?? avbridgeAsset(path);
       if (file) {
         const contentType = file.mime.startsWith("image/") ? file.mime : file.mime + "; charset=utf-8";
         const assetHeaders = { ...headers, "Content-Type": contentType,
