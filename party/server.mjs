@@ -1017,11 +1017,16 @@ async function relayMedia(req, res, account, target) {
     }
     await new Promise(resolve => {
       let finished = false;
+      let transferred = 0;
       const done = () => {
         if (finished) return;
         finished = true;
         resolve();
       };
+      upstream.on("data", chunk => {
+        transferred += chunk.length;
+        if (transferred > 8 * 1024 * 1024) upstream.destroy(new Error("A origem excedeu o limite de Range."));
+      });
       req.once("aborted", () => upstream.destroy());
       res.once("close", () => {
         if (!res.writableEnded) upstream.destroy();
