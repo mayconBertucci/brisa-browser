@@ -3286,9 +3286,39 @@ function addonProbeDiagnostic(error, fallback = "Não foi possível confirmar") 
   return { status, httpStatus: code || 0, detail: details || fallback };
 }
 
+async function prepareAddonMedia(choice, signal) {
+  const original = choice.media;
+  if (!original || globalThis.chrome?.webview || !(original.proxyHeaders || original.notWebReady)) return original;
+  if (original.dash || original.transport) throw new Error("O relay autenticado ainda não oferece suporte a este transporte DASH/MPEG-TS.");
+  if (choice.relayMedia && choice.relayExpires > Date.now()) return choice.relayMedia;
+  const response = await fetch("/api/media-session", {
+    method: "POST", credentials: "same-origin", cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url: original.url, headers: original.proxyHeaders || {} }),
+    signal,
+  });
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const result = await response.json();
+  if (typeof result.ticket !== "string" || !/^[a-f0-9]{48}$/u.test(result.ticket)) throw new Error("Resposta inválida.");
+  const relay = new URL("/media-relay", location.origin);
+  relay.searchParams.set("url", original.url);
+  relay.searchParams.set("ticket", result.ticket);
+  choice.relayTicket = result.ticket;
+  choice.relayExpires = Date.now() + Math.max(60, Number(result.expiresIn) || 14400) * 1000 - 30_000;
+  choice.relayMedia = { ...original, originalUrl: original.url, url: relay.href,
+    proxyHeaders: undefined, notWebReady: false };
+  return choice.relayMedia;
+}
+
 async function verifyAddonChoice(choice, signal) {
   if (!choice.media || choice.media.httpVideo || signal.aborted) return { status: "unknown" };
-  const media = choice.media;
+  let media;
+  try { media = await prepareAddonMedia(choice, signal); }
+  catch (error) {
+    return { status: "unavailable", diagnostic: { status: "relay-error",
+      message: "Não foi possível preparar a conexão autenticada: " + addonText(error.message, 120) } };
+  }
+  if (signal.aborted) return { status: "unknown" };
   const probe = document.createElement("video");
   probe.preload = "auto";
   probe.muted = true;
@@ -3576,30 +3606,13 @@ async function playAddonSource(choice, queue = null, position) {
   const serial = ++addonPlaybackSerial;
   let media = choice.media;
   if (media && (media.proxyHeaders || media.notWebReady) && !globalThis.chrome?.webview) {
-    try {
-      let ticket = choice.relayTicket;
-      if (!ticket || choice.relayExpires <= Date.now()) {
-        const response = await fetch("/api/media-session", {
-          method: "POST", credentials: "same-origin", cache: "no-store",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: media.url, headers: media.proxyHeaders || {} }),
-          signal: addonStreamRequest?.signal,
-        });
-        if (!response.ok) throw new Error("HTTP " + response.status);
-        const result = await response.json();
-        if (typeof result.ticket !== "string" || !/^[a-f0-9]{48}$/u.test(result.ticket)) throw new Error("Resposta inválida.");
-        ticket = result.ticket;
-        choice.relayTicket = ticket;
-        choice.relayExpires = Date.now() + Math.max(60, Number(result.expiresIn) || 14400) * 1000 - 30_000;
-      }
-      if (serial !== addonPlaybackSerial) return;
-      const relay = new URL("/media-relay", location.origin);
-      relay.searchParams.set("url", media.url);
-      relay.searchParams.set("ticket", ticket);
-      media = { ...media, originalUrl: media.url, url: relay.href, proxyHeaders: undefined, notWebReady: false };
-    } catch (error) {
+    addonStatus.textContent = "Preparando acesso à fonte…";
+    try { media = await prepareAddonMedia(choice, addonStreamRequest?.signal); }
+    catch (error) {
       if (serial !== addonPlaybackSerial || error.name === "AbortError") return;
-      const message = "Não foi possível preparar a conexão autenticada com esta fonte.";
+      const message = error.message?.includes("DASH/MPEG-TS")
+        ? "Esta fonte exige cabeçalhos, mas usa um transporte que ainda não pode ser encaminhado com segurança."
+        : "Não foi possível preparar a conexão autenticada com esta fonte.";
       if (queue) {
         choice.rejected = true;
         const next = queue.choices[queue.index + 1];
