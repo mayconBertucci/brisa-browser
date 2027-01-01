@@ -976,11 +976,11 @@ async function relayMedia(req, res, account, target) {
       fail(502, "A origem não respeitou o pedido HTTP Range; a transferência integral foi bloqueada.");
     }
     if (range && upstream.statusCode === 206) {
-      const match = /^bytes (\\d+)-(\\d+)\\/(?:\\d+|\\*)$/u.exec(upstream.headers["content-range"] || "");
+      const match = /^bytes (\d+)-(\d+)\/(?:\d+|\*)$/u.exec(upstream.headers["content-range"] || "");
       const returnedStart = match ? Number(match[1]) : NaN;
       const returnedEnd = match ? Number(match[2]) : NaN;
       const returnedLength = returnedEnd - returnedStart + 1;
-      const requestedStart = /^bytes=(\\d+)-/u.exec(range)?.[1];
+      const requestedStart = /^bytes=(\d+)-/u.exec(range)?.[1];
       if (!match || !Number.isSafeInteger(returnedStart) || !Number.isSafeInteger(returnedEnd)
           || returnedEnd < returnedStart || returnedLength > 8 * 1024 * 1024
           || requestedStart != null && returnedStart !== Number(requestedStart)
