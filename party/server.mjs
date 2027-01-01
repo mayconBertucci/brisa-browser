@@ -956,6 +956,7 @@ function relayMediaUrl(target, ticket) {
 }
 
 function rewriteHlsManifest(source, base, ticket) {
+  source = source.replace(/^\uFEFF/u, "");
   const rewrite = value => {
     try {
       const url = new URL(value.trim(), base);
@@ -976,10 +977,13 @@ function rewriteHlsManifest(source, base, ticket) {
 function mediaRequestHeaders(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const result = {};
+  let total = 0;
   const forbidden = /^(?:accept-encoding|access-control-request-headers|access-control-request-method|connection|content-length|expect|host|keep-alive|proxy-.*|sec-.*|te|trailer|transfer-encoding|upgrade)$/iu;
   for (const [name, header] of Object.entries(value).slice(0, 32)) {
     if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/u.test(name) || forbidden.test(name)
         || typeof header !== "string" || header.length > 4096 || /[\r\n\u0000]/u.test(header)) continue;
+    total += name.length + header.length;
+    if (total > 16_384) fail(413, "Os cabeçalhos da fonte excedem o limite permitido.");
     result[name] = header;
   }
   return result;
@@ -1206,7 +1210,8 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       }
     }
     if (req.method !== "POST" || !path.startsWith("/api/")) fail(404, "Página não encontrada.");
-    const data = await body(req, desktop, path === "/api/library" ? 420_000 : undefined);
+    const data = await body(req, desktop, path === "/api/library" ? 420_000
+      : path === "/api/media-session" ? 24_576 : undefined);
     if ((desktop && ["/api/pair", "/api/claim"].includes(path)) || (!desktop && path === "/api/approve")) {
       reply(res, 200, desktopPair(req, path, data));
       return;
