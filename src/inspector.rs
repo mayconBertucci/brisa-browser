@@ -10,7 +10,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{GetLastError, HWND, LPARAM, LRESULT, RECT, SetLastError, WPARAM},
     Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute},
-    System::LibraryLoader::GetModuleHandleW,
+    System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
     UI::{
         HiDpi::{AreDpiAwarenessContextsEqual, GetDpiForWindow, GetWindowDpiAwarenessContext},
         Input::KeyboardAndMouse::SetFocus,
@@ -722,9 +722,11 @@ impl DevToolsWindow {
     }
 
     fn focus(&self) {
-        // SetParent joins the parent and child input queues when they belong to
-        // different threads. Preserve Chromium's focused descendant across docking.
+        // DevTools is hosted by Chromium on a different UI thread. SetParent does
+        // not guarantee that its input queue is joined to Brisa's queue, and
+        // SetFocus cannot reliably target a foreign thread without that join.
         let thread = unsafe { GetWindowThreadProcessId(self.hwnd, null_mut()) };
+        let current = unsafe { GetCurrentThreadId() };
         let mut info = GUITHREADINFO {
             cbSize: size_of::<GUITHREADINFO>() as u32,
             ..GUITHREADINFO::default()
@@ -740,8 +742,17 @@ impl DevToolsWindow {
                 self.hwnd
             }
         };
-        // SAFETY: The DevTools input queue is attached to the Brisa host after SetParent.
-        unsafe { SetFocus(target) };
+        if thread == 0 || current == 0 {
+            return;
+        }
+        // SAFETY: Both thread IDs belong to the live Brisa and DevTools windows.
+        // The queues are joined only while transferring focus, then detached.
+        unsafe {
+            if AttachThreadInput(current, thread, 1) != 0 {
+                SetFocus(target);
+                AttachThreadInput(current, thread, 0);
+            }
+        }
     }
 
     fn restore(&mut self) -> io::Result<()> {
