@@ -26,7 +26,7 @@ make build-brisa-mpeg4part2
 
 mkdir -p "$OUT"
 shopt -s nullglob
-artifacts=( "$WORK"/dist/*brisa-mpeg4part2* "$WORK"/dist/sources )
+artifacts=( "$WORK"/dist/*brisa-mpeg4part2* )
 if [ "\${#artifacts[@]}" -eq 0 ]; then
   echo "Build finished but no brisa-mpeg4part2 artifacts were found in dist/." >&2
   echo "Inspect the libav.js build output before copying anything." >&2
