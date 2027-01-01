@@ -3849,7 +3849,7 @@ function showAddonDetails(entry) {
   addonDetailsPanel.hidden = !addonDetailsPanel.childElementCount;
 }
 
-async function resolveEpisodeSources(entry,id,inline,signal) {
+async function resolveEpisodeSources(entry,id,inline,signal,onProviderProgress) {
   const { manifestUrl, type, streams: ownSpecs } = entry.addon;
   const ownList = playlists.get("all " + manifestUrl.href);
   const inlineStreams = activeAddon(ownList) && Array.isArray(inline)
@@ -3866,22 +3866,32 @@ async function resolveEpisodeSources(entry,id,inline,signal) {
     const url = makeSource(list.url);
     if (url && isAddonManifest(url)) providerUrls.set(url.href, { url, specs: list.streamSpecs });
   }
-  const limit = entry.mode === "vod" ? 9000 : ADDON_PROVIDER_TIMEOUT;
+  // Keep the historical VOD budget: a short per-provider timeout silently hid
+  // healthy but slower addons. Each provider remains isolated so one timeout
+  // never cancels the other searches.
+  const limit = entry.mode === "vod" ? 28_000 : ADDON_PROVIDER_TIMEOUT;
   const providers = [...providerUrls.values()];
-  // Do not cancel slower providers as soon as the first playable result arrives:
-  // doing so made later sources appear untested and hid working alternatives.
+  let completedProviders = 0;
+  // Publish progress as each independent addon finishes, while retaining every
+  // result until the full search settles. This mirrors Nuvio's per-addon search
+  // sessions without changing Brisa's automatic quality ranking.
   const results = await Promise.allSettled(providers.map(async ({ url, specs }) => {
     const providerSignal = eitherSignal(signal, AbortSignal.timeout(limit));
-    if (!specs) {
-      const manifest = await loadAddonJson(url, providerSignal);
-      specs = addonResourceSpecs(manifest, "stream");
-      const list = playlists.get(`all ${url.href}`);
-      if (list) list.streamSpecs = specs;
+    try {
+      if (!specs) {
+        const manifest = await loadAddonJson(url, providerSignal);
+        specs = addonResourceSpecs(manifest, "stream");
+        const list = playlists.get(`all ${url.href}`);
+        if (list) list.streamSpecs = specs;
+      }
+      const requestType = addonResourceType(specs, type, id);
+      if (!requestType) return [];
+      const result = await loadAddonJson(addonResource(url, "stream", requestType, id), providerSignal, "stream");
+      return Array.isArray(result?.streams) ? result.streams.slice(0, 100).map(stream => ({ ...stream, manifestUrl: url })) : [];
+    } finally {
+      completedProviders++;
+      try { onProviderProgress?.({ completed: completedProviders, total: providers.length }); } catch {}
     }
-    const requestType = addonResourceType(specs, type, id);
-    if (!requestType) return [];
-    const result = await loadAddonJson(addonResource(url, "stream", requestType, id), providerSignal, "stream");
-    return Array.isArray(result?.streams) ? result.streams.slice(0, 100).map(stream => ({ ...stream, manifestUrl: url })) : [];
   }));
   signal.throwIfAborted();
   const groups = [activeAddon(playlists.get("all " + manifestUrl.href)) ? inlineStreams : []];
@@ -3931,7 +3941,9 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
   if (official) addonChoices.append(official);
   addonStatus.textContent = "Buscando fontes de vídeo…";
   try {
-    const {streams,results,providerUrls} = await resolveEpisodeSources(entry,id,inline,signal);
+    const {streams,results,providerUrls} = await resolveEpisodeSources(entry,id,inline,signal, progress => {
+      addonStatus.textContent = `Consultando fontes… ${progress.completed}/${progress.total} provedores responderam.`;
+    });
     if (signal.aborted) return;
     const supplied = addonSources(streams, entry);
     addonDiagnostic("fontes consultadas", { providers: providerUrls.size,
