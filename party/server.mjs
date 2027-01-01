@@ -31,6 +31,7 @@ const saltFallback = randomBytes(16).toString("hex");
 const derive = promisify(scrypt);
 const sessions = new Map();
 const mediaRelayActive = new Map();
+const mediaRelayTickets = new Map();
 const profileWrites = new Map();
 const rooms = new Map();
 const throttles = new Map();
@@ -910,7 +911,7 @@ async function resolvePublicMediaHost(hostname) {
   return records.find(record => record.family === 4) || records[0];
 }
 
-async function requestPublicMedia(value, method, range, redirects = 0) {
+async function requestPublicMedia(value, method, range, requestHeaders = {}, rootOrigin = "", redirects = 0) {
   if (redirects > 5) fail(502, "A origem excedeu o limite de redirecionamentos.");
   let target;
   try { target = new URL(value); } catch { fail(400, "URL de mídia inválida."); }
@@ -923,7 +924,15 @@ async function requestPublicMedia(value, method, range, redirects = 0) {
   const response = await new Promise((resolve, reject) => {
     const outgoing = request(target, {
       method,
-      headers: { "Accept-Encoding": "identity", ...(range ? { Range: range } : {}) },
+      headers: {
+        "Accept-Encoding": "identity",
+        ...Object.fromEntries(Object.entries(requestHeaders).filter(([name]) => {
+          const lower = name.toLowerCase();
+          return target.origin === rootOrigin
+            || ["user-agent", "referer", "origin", "accept"].includes(lower);
+        })),
+        ...(range ? { Range: range } : {}),
+      },
       lookup: (_hostname, _options, callback) =>
         callback(null, resolved.address, resolved.family),
       ...(target.protocol === "https:" && !isIP(target.hostname)
@@ -936,12 +945,56 @@ async function requestPublicMedia(value, method, range, redirects = 0) {
   if ([301, 302, 303, 307, 308].includes(response.statusCode) && response.headers.location) {
     const next = new URL(response.headers.location, target).href;
     response.resume();
-    return requestPublicMedia(next, method, range, redirects + 1);
+    return requestPublicMedia(next, method, range, requestHeaders, rootOrigin, redirects + 1);
   }
+  response.brisaMediaUrl = target.href;
   return response;
 }
 
-async function relayMedia(req, res, account, target) {
+function relayMediaUrl(target, ticket) {
+  return "/media-relay?url=" + encodeURIComponent(target) + (ticket ? "&ticket=" + encodeURIComponent(ticket) : "");
+}
+
+function rewriteHlsManifest(source, base, ticket) {
+  const rewrite = value => {
+    try {
+      const url = new URL(value.trim(), base);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return value;
+      return relayMediaUrl(url.href, ticket);
+    } catch { return value; }
+  };
+  return source.split(/(\r?\n)/u).map(line => {
+    if (!line || /^\s*#/u.test(line)) {
+      return line.replace(/URI=(["'])(.*?)\1/giu, (_match, quote, value) =>
+        "URI=" + quote + rewrite(value) + quote);
+    }
+    return rewrite(line);
+  }).join("");
+}
+
+function mediaRequestHeaders(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result = {};
+  const forbidden = /^(?:accept-encoding|access-control-request-headers|access-control-request-method|connection|content-length|expect|host|keep-alive|proxy-.*|sec-.*|te|trailer|transfer-encoding|upgrade)$/iu;
+  for (const [name, header] of Object.entries(value).slice(0, 32)) {
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/u.test(name) || forbidden.test(name)
+        || typeof header !== "string" || header.length > 4096 || /[\r\n\u0000]/u.test(header)) continue;
+    result[name] = header;
+  }
+  return result;
+}
+
+function activeMediaRelayTicket(id, account) {
+  if (typeof id !== "string" || !/^[a-f0-9]{48}$/u.test(id)) return null;
+  const ticket = mediaRelayTickets.get(id);
+  if (!ticket || ticket.expires <= Date.now() || ticket.account !== account.digest) {
+    if (ticket?.expires <= Date.now()) mediaRelayTickets.delete(id);
+    return null;
+  }
+  return ticket;
+}
+
+async function relayMedia(req, res, account, target, ticketId = "") {
   throttle("media-relay:" + account.digest, 240, 60_000);
   if (target.length > 8192) fail(413, "URL de mídia muito longa.");
   let range = req.headers.range;
@@ -970,9 +1023,42 @@ async function relayMedia(req, res, account, target) {
   if (active >= 8 || totalActive >= 24) fail(429, "Muitas conexões de mídia simultâneas.");
   mediaRelayActive.set(account.digest, active + 1);
   try {
-    const upstream = await requestPublicMedia(target, req.method, range);
+    const ticket = ticketId ? activeMediaRelayTicket(ticketId, account) : null;
+    if (ticketId && !ticket) fail(401, "A autorização temporária da fonte expirou. Consulte as fontes novamente.");
+    const requestHeaders = ticket?.headers ?? {};
+    const rootOrigin = ticket?.origin ?? "";
+    const upstream = await requestPublicMedia(target, req.method, range, requestHeaders, rootOrigin);
     if (req.aborted) {
       upstream.destroy();
+      return;
+    }
+    const contentType = String(upstream.headers["content-type"] || "").toLowerCase();
+    const isHlsManifest = req.method === "GET" && !range
+      && (/mpegurl|m3u8/iu.test(contentType) || /\.m3u8?$/iu.test(new URL(upstream.brisaMediaUrl || target).pathname));
+    if (isHlsManifest) {
+      const length = Number(upstream.headers["content-length"]);
+      if (Number.isFinite(length) && length > 4 * 1024 * 1024) {
+        upstream.destroy();
+        fail(502, "A playlist HLS excede o limite permitido.");
+      }
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of upstream) {
+        size += chunk.length;
+        if (size > 4 * 1024 * 1024) {
+          upstream.destroy();
+          fail(502, "A playlist HLS excede o limite permitido.");
+        }
+        chunks.push(chunk);
+      }
+      const base = upstream.brisaMediaUrl || target;
+      const rewritten = Buffer.from(rewriteHlsManifest(Buffer.concat(chunks).toString("utf8"), base, ticketId));
+      res.writeHead(upstream.statusCode || 200, { ...headers,
+        "Content-Type": upstream.headers["content-type"] || "application/vnd.apple.mpegurl",
+        "Content-Length": rewritten.length,
+        "Cache-Control": "no-store",
+      });
+      res.end(rewritten);
       return;
     }
     if (req.method === "GET" && !range) {
@@ -1074,8 +1160,9 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
         }
         const account = readSession(req);
         if (!account) fail(401, "Entre na sua conta para reproduzir esta fonte.");
-        const target = new URL(req.url, origin).searchParams.get("url") || "";
-        await relayMedia(req, res, account, target);
+        const params = new URL(req.url, origin).searchParams;
+        const target = params.get("url") || "";
+        await relayMedia(req, res, account, target, params.get("ticket") || "");
         return;
       }
       if (path === "/health") { reply(res, 200, { ok: true }); return; }
@@ -1142,6 +1229,23 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
     }
     const account = readSession(req, desktop);
     if (!account) fail(401, "Entre na sua conta para continuar.");
+    if (path === "/api/media-session") {
+      let target;
+      try { target = new URL(data.url); } catch { fail(400, "Endereço da fonte inválido."); }
+      if (!["http:", "https:"].includes(target.protocol) || target.username || target.password
+          || target.port && target.port !== (target.protocol === "https:" ? "443" : "80")) {
+        fail(400, "Endereço da fonte não permitido.");
+      }
+      const headers = mediaRequestHeaders(data.headers);
+      const now = Date.now();
+      for (const [id, ticket] of mediaRelayTickets) if (ticket.expires <= now) mediaRelayTickets.delete(id);
+      const owned = [...mediaRelayTickets.values()].filter(ticket => ticket.account === account.digest);
+      if (owned.length >= 32 || mediaRelayTickets.size >= 4096) fail(429, "Limite temporário de fontes atingido. Tente novamente.");
+      const id = token(24);
+      mediaRelayTickets.set(id, { account: account.digest, origin: target.origin, headers, expires: now + 4 * 60 * 60_000 });
+      reply(res, 200, { ticket: id, expiresIn: 4 * 60 * 60 });
+      return;
+    }
     if (path === "/api/friends") {
       reply(res, 200, await friendsRequest(account, data));
       return;
