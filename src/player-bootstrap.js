@@ -5,6 +5,7 @@
 // retain the original native element and continue with the existing player.
 (async () => {
   const video = document.getElementById("video");
+  const useMediaRelay = Boolean(document.querySelector('meta[name="brisa-party"]'));
   try {
     globalThis.AVBRIDGE_LIBAV_BASE =
       "/libav";
@@ -41,7 +42,7 @@
           let routed = source;
           try {
             const target = new URL(source, location.href);
-            if ((target.protocol === "http:" || target.protocol === "https:")
+            if (useMediaRelay && (target.protocol === "http:" || target.protocol === "https:")
                 && target.origin !== location.origin) {
               routed = "/media-relay?url=" + encodeURIComponent(target.href);
             }
