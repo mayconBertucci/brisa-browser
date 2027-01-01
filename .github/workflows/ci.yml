@@ -47,6 +47,7 @@ jobs:
           node --check party/firebase.mjs
           node --check src/party.js
           node --check src/player.js
+          node --check src/player-bootstrap.js
           node verify-account-scope.cjs
           node verify-resume-playback.cjs
           node verify-player-controls.cjs
