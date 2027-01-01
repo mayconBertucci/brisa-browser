@@ -553,15 +553,6 @@ fn resize_content(hwnd: HWND, width: i32, height: i32) -> io::Result<()> {
     if resized == 0 {
         return Err(io::Error::last_os_error());
     }
-    // Force the newly sized Chromium surface and its child controls to repaint.
-    unsafe {
-        RedrawWindow(
-            hwnd,
-            null_mut(),
-            null_mut(),
-            RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME,
-        );
-    }
     Ok(())
 }
 
