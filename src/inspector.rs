@@ -13,8 +13,8 @@ use windows_sys::Win32::{
     System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
     UI::{
         HiDpi::{AreDpiAwarenessContextsEqual, GetDpiForWindow, GetWindowDpiAwarenessContext},
-        Input::KeyboardAndMouse::SetFocus,
-        WindowsAndMessaging::{AttachThreadInput, *},
+        Input::KeyboardAndMouse::{AttachThreadInput, SetFocus},
+        WindowsAndMessaging::*,
     },
 };
 use windows_webview::WebView;
