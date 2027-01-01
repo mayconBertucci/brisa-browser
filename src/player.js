@@ -3556,6 +3556,7 @@ async function translateInBrowser(text) {
 }
 
 function clearAddonSelection() {
+  addonPlaybackSerial++;
   httpVideoOptions.hidden = true;
   loading(addonPlayback);
   loading(addonStreamRequest);
