@@ -4055,9 +4055,15 @@ async function loadAddonStreams(entry, id, selection, inline, position, autoplay
       return;
     }
     const reload = () => loadAddonStreams(entry, id, selection, inline, session?.position, autoplay);
-    addonStatus.textContent = "Verificando vídeo e compatibilidade das fontes em paralelo…";
-    await verifyAddonChoices(choices, signal);
-    if (signal.aborted) return;
+    if (autoplay) {
+      // Preserve the automatic-playback path: speculative probes can reject
+      // playable browser streams and delay every source behind remote timeouts.
+      for (const choice of choices) if (choice.media) choice.probeStatus = "unknown";
+    } else {
+      addonStatus.textContent = "Verificando vídeo e compatibilidade das fontes em paralelo…";
+      await verifyAddonChoices(choices, signal);
+      if (signal.aborted) return;
+    }
     const playable = choices.filter(choice => choice.media);
     for (const choice of playable) choice.identityStatus = addonChoiceIdentity(choice, entry);
     // MIME metadata is only a hint: some providers label video HLS as audio/*.
