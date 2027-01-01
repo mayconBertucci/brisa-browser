@@ -3236,12 +3236,14 @@ function addonSources(streams, entry) {
     if (!direct) return [{ name: label, external: url.href, providerList, sourceMeta }];
     const mime = addonText(stream.mimeType || stream.contentType, 100).split(";")[0].trim().toLowerCase();
     const hls = hlsPath.test(url.pathname) || /^(?:application|audio)\/(?:vnd\.apple\.|x-)?mpegurl$/u.test(mime);
+    const dash = !hls && mime === "application/dash+xml";
+    const relaySupported = !dash && !transportPath.test(url.pathname);
     const media = { ...remoteEntry(url, entry.mode, entry.title, hls,
-      Boolean((proxyHeaders || notWebReady) && !globalThis.chrome?.webview)),
+      Boolean((proxyHeaders || notWebReady) && relaySupported && !globalThis.chrome?.webview)),
       note: entry.note, art: entry.art, mediaInfo: entry,
       ...(proxyHeaders && { proxyHeaders }), ...(notWebReady && { notWebReady }),
       providerList, sourceMeta };
-    if (!hls && mime === "application/dash+xml") media.dash = true;
+    if (dash) media.dash = true;
     if (globalThis.chrome?.webview && entry.mode === "vod" && media.upgraded && !media.hls && !media.dash
         && !media.transport && !media.audio && (!url.port || url.port === "8880") && base instanceof URL && base.protocol === "https:") {
       media.httpVideo = {url:url.href, provider:base.origin};
