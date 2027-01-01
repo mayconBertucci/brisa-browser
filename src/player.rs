@@ -5,7 +5,7 @@ use windows_webview::WebResourceResponse;
 use crate::protection;
 
 pub const URL: &str = "https://brisa.invalid/player";
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https:; media-src https: blob: http://127.0.0.1:*; img-src 'self' https: data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https: http:; media-src https: http: blob: http://127.0.0.1:*; img-src 'self' https: data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 pub fn party_page(uri: &str) -> Option<url::Url> {
     let target = protection::web_url(uri)?;
@@ -80,13 +80,16 @@ pub fn response(uri: &str, method: &str) -> Option<WebResourceResponse> {
     };
     let host = url.host_str()?.trim_end_matches('.');
     if host != "brisa.invalid" {
-        return (url.scheme() != "https"
+        let allowed_http_media_request =
+            url.scheme() == "http" && matches!(method, "GET" | "HEAD");
+        return ((url.scheme() != "https" && !allowed_http_media_request)
             || protection::is_local_network(&url)
             || host.ends_with(".internal")
             || !url.username().is_empty()
             || url.password().is_some()
             || (!matches!(method, "GET" | "HEAD")
-                && !(matches!(method, "POST" | "OPTIONS")
+                && !(url.scheme() == "https"
+                    && matches!(method, "POST" | "OPTIONS")
                     && url.path().starts_with("/api/desktop/")
                     && url.query().is_none())))
         .then(denied);
@@ -178,7 +181,10 @@ mod tests {
         assert!(response(media, "HEAD").is_none());
         assert!(response(media, "POST").is_some());
         assert!(response(URL, "HEAD").is_some());
-        assert!(response("http://media.example.org/stream.m3u8", "HEAD").is_some());
+        assert!(response("http://media.example.org/stream.m3u8", "GET").is_none());
+        assert!(response("http://media.example.org/stream.m3u8", "HEAD").is_none());
+        assert!(response("http://media.example.org/stream.m3u8", "POST").is_some());
+        assert!(response("http://127.0.0.1/stream.m3u8", "GET").is_some());
         assert!(response("https://media.local/stream.m3u8", "HEAD").is_some());
     }
 
