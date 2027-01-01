@@ -229,7 +229,6 @@ get("feature-prev").onclick = () => moveSpotlight(-1);
 const LIST_BYTES = 16 * 1024 * 1024;
 const ADDON_BYTES = 4 * 1024 * 1024;
 const ADDON_STREAM_SPEC_VERSION = 2;
-const CINEMETA = new URL("https://v3-cinemeta.strem.io/manifest.json");
 const SOURCE_LIMIT = 20_000;
 const LIST_BATCH_SIZE = 84;
 let listLimit = LIST_BATCH_SIZE;
@@ -1004,11 +1003,12 @@ function pumpMetadataQueue() {
 function previewMetadata(entry, priority = false) {
   const { type, id, metadata, manifestUrl } = entry.addon ?? {};
   if (!manifestUrl) return Promise.resolve(null);
-  const usesImdb = ["movie", "series"].includes(type) && /^tt\d+$/u.test(id);
-  if (!usesImdb && !installedAddonEntry(entry)) return Promise.resolve(null);
-  const requestedType = usesImdb ? type : addonResourceType(metadata, type, id);
+  // Metadata must come only from the add-on that supplied this entry.
+  // IMDb IDs are identifiers, not permission to query an uninstalled provider.
+  if (!installedAddonEntry(entry)) return Promise.resolve(null);
+  const requestedType = addonResourceType(metadata, type, id);
   if (!requestedType) return Promise.resolve(null);
-  const url = addonResource(usesImdb ? CINEMETA : manifestUrl, "meta", requestedType, id);
+  const url = addonResource(manifestUrl, "meta", requestedType, id);
   const key = url.href;
   const previous = imdbCache.get(key);
   if (previous?.retryAt <= Date.now()) imdbCache.delete(key);
@@ -4142,7 +4142,7 @@ async function loadEntryMetadata(entry, signal) {
     ? loadAddonJson(addonResource(manifest, "meta", requestedType, id),
       eitherSignal(signal, AbortSignal.timeout(5000)), "meta").then(result => result?.meta, () => null)
     : Promise.resolve(null);
-  const provider = imdbTitle && ["movie", "series"].includes(type) && installedAddonEntry(entry) && manifestUrl.href !== CINEMETA.href
+  const provider = imdbTitle && ["movie", "series"].includes(type) && installedAddonEntry(entry)
     ? lookup(manifestUrl, addonResourceType(metadata, type, id)) : null;
   const [base, extra] = await Promise.all([preview, provider]);
   // Some providers answer any /meta/series request, even for a film. Only
@@ -4150,16 +4150,15 @@ async function loadEntryMetadata(entry, signal) {
   const episodeHint = addonEpisodesFor([{ videos: entry.addon.videos }, base, extra], true).length > 0
     || [base, extra].some(record => isSeriesType(record?.type))
     || /:\d+:\d+$/u.test(entry.addon.defaultVideoId ?? "");
-  const checkSeries = type === "movie" && (episodeHint || (imdbTitle && !base));
-  const [providerSeriesMeta, seriesMeta] = checkSeries ? await Promise.all([
-    installedAddonEntry(entry) && manifestUrl.href !== CINEMETA.href && episodeHint
+  const checkSeries = type === "movie" && episodeHint;
+  const [providerSeriesMeta] = checkSeries ? await Promise.all([
+    installedAddonEntry(entry) && episodeHint
       ? lookup(manifestUrl, addonResourceType(metadata, "series", id)) : null,
-    imdbTitle ? lookup(CINEMETA, "series") : null,
-  ]) : [null, null];
+  ]) : [null];
   const details = extra ? { ...base, ...extra, description: extra.description || base?.description,
     descriptionPtBr: addonDetails(extra).descriptionPt || addonDetails(base).descriptionPt,
-    poster: extra.poster || base?.poster, genres: extra.genres?.length ? extra.genres : base?.genres } : base ?? seriesMeta;
-  return { details: details ?? providerSeriesMeta, records: [extra, base, providerSeriesMeta, seriesMeta] };
+    poster: extra.poster || base?.poster, genres: extra.genres?.length ? extra.genres : base?.genres } : base;
+  return { details: details ?? providerSeriesMeta, records: [extra, base, providerSeriesMeta] };
 }
 
 function episodeNumber(value) {
