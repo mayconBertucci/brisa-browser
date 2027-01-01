@@ -9,7 +9,7 @@
     globalThis.AVBRIDGE_LIBAV_BASE =
       "https://cdn.jsdelivr.net/npm/avbridge@2.14.0/vendor/libav";
     const library = import(
-      "https://cdn.jsdelivr.net/npm/avbridge@2.14.0/dist/element-browser.js"
+      "https://cdn.jsdelivr.net/npm/avbridge@2.14.0/dist/element-browser.min.js"
     );
     await Promise.race([
       library,
