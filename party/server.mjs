@@ -945,7 +945,7 @@ async function relayMedia(req, res, account, target) {
   throttle("media-relay:" + account.digest, 240, 60_000);
   if (target.length > 8192) fail(413, "URL de mídia muito longa.");
   const range = req.headers.range;
-  if (range && !/^bytes=\\d*-\\d*$/u.test(range)) fail(416, "Intervalo de mídia inválido.");
+  if (range && !/^bytes=\d*-\d*$/u.test(range)) fail(416, "Intervalo de mídia inválido.");
   const active = mediaRelayActive.get(account.digest) || 0;
   const totalActive = [...mediaRelayActive.values()].reduce((sum, count) => sum + count, 0);
   if (active >= 8 || totalActive >= 24) fail(429, "Muitas conexões de mídia simultâneas.");
