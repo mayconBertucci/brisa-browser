@@ -1248,7 +1248,8 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
       const owned = [...mediaRelayTickets.values()].filter(ticket => ticket.account === account.digest);
       if (owned.length >= 32 || mediaRelayTickets.size >= 4096) fail(429, "Limite temporário de fontes atingido. Tente novamente.");
       const id = token(24);
-      mediaRelayTickets.set(id, { account: account.digest, origin: target.origin, headers, expires: now + 4 * 60 * 60_000 });
+      mediaRelayTickets.set(id, { account: account.digest, origin: target.origin, url: target.href,
+        hls: data.hls === true, headers, expires: now + 4 * 60 * 60_000 });
       reply(res, 200, { ticket: id, expiresIn: 4 * 60 * 60 });
       return;
     }
