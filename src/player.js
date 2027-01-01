@@ -229,7 +229,6 @@ get("feature-prev").onclick = () => moveSpotlight(-1);
 const LIST_BYTES = 16 * 1024 * 1024;
 const ADDON_BYTES = 4 * 1024 * 1024;
 const ADDON_STREAM_SPEC_VERSION = 2;
-const CINEMETA = new URL("https://v3-cinemeta.strem.io/manifest.json");
 const SOURCE_LIMIT = 20_000;
 const LIST_BATCH_SIZE = 84;
 let listLimit = LIST_BATCH_SIZE;
@@ -4143,7 +4142,7 @@ async function loadEntryMetadata(entry, signal) {
     ? loadAddonJson(addonResource(manifest, "meta", requestedType, id),
       eitherSignal(signal, AbortSignal.timeout(5000)), "meta").then(result => result?.meta, () => null)
     : Promise.resolve(null);
-  const provider = imdbTitle && ["movie", "series"].includes(type) && installedAddonEntry(entry) && manifestUrl.href !== CINEMETA.href
+  const provider = imdbTitle && ["movie", "series"].includes(type) && installedAddonEntry(entry)
     ? lookup(manifestUrl, addonResourceType(metadata, type, id)) : null;
   const [base, extra] = await Promise.all([preview, provider]);
   // Some providers answer any /meta/series request, even for a film. Only
