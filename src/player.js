@@ -2466,7 +2466,12 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
       } },
       ...(globalThis.chrome?.webview ? { loader: nativeHlsLoader(entry.url, entry.proxyHeaders) } : {}),
       xhrSetup(xhr, url) {
-        const resource = makeSource(url, entry.url);
+        let resource;
+        try {
+          const candidate = new URL(url, entry.url);
+          resource = candidate.origin === location.origin && candidate.pathname === "/media-relay"
+            ? candidate : makeSource(url, entry.url);
+        } catch {}
         if (!resource) throw new Error("Endereço de mídia não permitido.");
         const root = new URL(entry.url);
         if (entry.proxyHeaders && resource.origin === root.origin) {
@@ -3231,7 +3236,8 @@ function addonSources(streams, entry) {
     if (!direct) return [{ name: label, external: url.href, providerList, sourceMeta }];
     const mime = addonText(stream.mimeType || stream.contentType, 100).split(";")[0].trim().toLowerCase();
     const hls = hlsPath.test(url.pathname) || /^(?:application|audio)\/(?:vnd\.apple\.|x-)?mpegurl$/u.test(mime);
-    const media = { ...remoteEntry(url, entry.mode, entry.title, hls, Boolean(proxyHeaders || notWebReady)),
+    const media = { ...remoteEntry(url, entry.mode, entry.title, hls,
+      Boolean((proxyHeaders || notWebReady) && !globalThis.chrome?.webview)),
       note: entry.note, art: entry.art, mediaInfo: entry,
       ...(proxyHeaders && { proxyHeaders }), ...(notWebReady && { notWebReady }),
       providerList, sourceMeta };
