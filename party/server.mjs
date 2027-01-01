@@ -1039,7 +1039,9 @@ async function relayMedia(req, res, account, target, ticketId = "") {
     }
     const contentType = String(upstream.headers["content-type"] || "").toLowerCase();
     const isHlsManifest = req.method === "GET" && !range && upstream.statusCode === 200
-      && (/mpegurl|m3u8/iu.test(contentType) || /\.m3u8?$/iu.test(new URL(upstream.brisaMediaUrl || target).pathname));
+      && (ticket?.hls && target === ticket.url
+        || /mpegurl|m3u8/iu.test(contentType)
+        || /\.m3u8?$/iu.test(new URL(upstream.brisaMediaUrl || target).pathname));
     if (isHlsManifest) {
       const length = Number(upstream.headers["content-length"]);
       if (Number.isFinite(length) && length > 4 * 1024 * 1024) {
