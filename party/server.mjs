@@ -944,14 +944,39 @@ async function requestPublicMedia(value, method, range, redirects = 0) {
 async function relayMedia(req, res, account, target) {
   throttle("media-relay:" + account.digest, 240, 60_000);
   if (target.length > 8192) fail(413, "URL de mídia muito longa.");
-  const range = req.headers.range;
-  if (range && !/^bytes=\d*-\d*$/u.test(range)) fail(416, "Intervalo de mídia inválido.");
+  let range = req.headers.range;
+  if (range) {
+    const match = /^bytes=(\\d*)-(\\d*)$/u.exec(range);
+    if (!match || !match[1] && !match[2]) fail(416, "Intervalo de mídia inválido.");
+    const start = match[1] ? Number(match[1]) : null;
+    const end = match[2] ? Number(match[2]) : null;
+    if (start !== null && !Number.isSafeInteger(start)
+        || end !== null && !Number.isSafeInteger(end)
+        || start !== null && end !== null && end < start) {
+      fail(416, "Intervalo de mídia inválido.");
+    }
+    const maxRange = 8 * 1024 * 1024;
+    if (start === null) {
+      range = "bytes=-" + Math.min(end, maxRange);
+    } else {
+      range = "bytes=" + start + "-" + Math.min(end ?? start + maxRange - 1, start + maxRange - 1);
+    }
+  }
   const active = mediaRelayActive.get(account.digest) || 0;
   const totalActive = [...mediaRelayActive.values()].reduce((sum, count) => sum + count, 0);
   if (active >= 8 || totalActive >= 24) fail(429, "Muitas conexões de mídia simultâneas.");
   mediaRelayActive.set(account.digest, active + 1);
   try {
     const upstream = await requestPublicMedia(target, req.method, range);
+    if (range && upstream.statusCode !== 206 && upstream.statusCode !== 416) {
+      upstream.destroy();
+      fail(502, "A origem não respeitou o pedido HTTP Range; a transferência integral foi bloqueada.");
+    }
+    if (range && upstream.statusCode === 206
+        && !/^bytes \\d+-\\d+\\/(?:\\d+|\\*)$/u.test(upstream.headers["content-range"] || "")) {
+      upstream.destroy();
+      fail(502, "A origem enviou um Content-Range inválido.");
+    }
     const allowed = ["content-type", "content-length", "content-range", "accept-ranges",
       "last-modified", "etag", "expires"];
     const forwarded = {};
