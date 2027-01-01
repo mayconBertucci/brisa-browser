@@ -14,7 +14,7 @@ use windows_sys::Win32::{
     UI::{
         HiDpi::{AreDpiAwarenessContextsEqual, GetDpiForWindow, GetWindowDpiAwarenessContext},
         Input::KeyboardAndMouse::SetFocus,
-        WindowsAndMessaging::*,
+        WindowsAndMessaging::{AttachThreadInput, *},
     },
 };
 use windows_webview::WebView;
