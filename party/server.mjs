@@ -946,7 +946,7 @@ async function relayMedia(req, res, account, target) {
   if (target.length > 8192) fail(413, "URL de mídia muito longa.");
   let range = req.headers.range;
   if (range) {
-    const match = /^bytes=(\\d*)-(\\d*)$/u.exec(range);
+    const match = /^bytes=(\d*)-(\d*)$/u.exec(range);
     if (!match || !match[1] && !match[2]) fail(416, "Intervalo de mídia inválido.");
     const start = match[1] ? Number(match[1]) : null;
     const end = match[2] ? Number(match[2]) : null;
@@ -973,7 +973,7 @@ async function relayMedia(req, res, account, target) {
       fail(502, "A origem não respeitou o pedido HTTP Range; a transferência integral foi bloqueada.");
     }
     if (range && upstream.statusCode === 206
-        && !/^bytes \\d+-\\d+\\/(?:\\d+|\\*)$/u.test(upstream.headers["content-range"] || "")) {
+        && !/^bytes \d+-\d+\/(?:\d+|\*)$/u.test(upstream.headers["content-range"] || "")) {
       upstream.destroy();
       fail(502, "A origem enviou um Content-Range inválido.");
     }
