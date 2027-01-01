@@ -92,7 +92,7 @@ const headers = {
   "X-Frame-Options": "DENY",
   "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
   ...(googleId ? { "Cross-Origin-Opener-Policy": "same-origin-allow-popups" } : {}),
-  "Content-Security-Policy": `default-src 'none'; manifest-src 'self'; script-src 'self' https://cdn.jsdelivr.net${googleId ? " https://accounts.google.com/gsi/client" : ""}; style-src 'self'${googleId ? " https://accounts.google.com/gsi/style" : ""}; connect-src 'self' https:; media-src 'self' https: blob:; img-src 'self' https: data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'${googleId ? "; frame-src https://accounts.google.com/gsi/" : ""}`,
+  "Content-Security-Policy": `default-src 'none'; manifest-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net${googleId ? " https://accounts.google.com/gsi/client" : ""}; style-src 'self'${googleId ? " https://accounts.google.com/gsi/style" : ""}; connect-src 'self' https:; media-src 'self' https: blob:; img-src 'self' https: data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'${googleId ? "; frame-src https://accounts.google.com/gsi/" : ""}`,
 };
 function reply(res, status, value, extra = {}) {
   res.writeHead(status, { ...headers, "Content-Type": "application/json; charset=utf-8", ...extra });
