@@ -30,6 +30,7 @@ const saveProfile = database?.prepare("INSERT INTO profiles VALUES (?, ?, ?) ON 
 const saltFallback = randomBytes(16).toString("hex");
 const derive = promisify(scrypt);
 const sessions = new Map();
+const mediaRelayActive = new Map();
 const profileWrites = new Map();
 const rooms = new Map();
 const throttles = new Map();
@@ -941,28 +942,54 @@ async function requestPublicMedia(value, method, range, redirects = 0) {
 }
 
 async function relayMedia(req, res, account, target) {
-  throttle("media-relay:" + account.digest, 600, 60_000);
+  throttle("media-relay:" + account.digest, 240, 60_000);
   if (target.length > 8192) fail(413, "URL de mídia muito longa.");
   const range = req.headers.range;
-  if (range && !/^bytes=\d*-\d*$/u.test(range)) fail(416, "Intervalo de mídia inválido.");
-  const upstream = await requestPublicMedia(target, req.method, range);
-  const allowed = ["content-type", "content-length", "content-range", "accept-ranges",
-    "last-modified", "etag", "expires"];
-  const forwarded = {};
-  for (const name of allowed) {
-    const value = upstream.headers[name];
-    if (value != null) forwarded[name] = value;
+  if (range && !/^bytes=\\d*-\\d*$/u.test(range)) fail(416, "Intervalo de mídia inválido.");
+  const active = mediaRelayActive.get(account.digest) || 0;
+  const totalActive = [...mediaRelayActive.values()].reduce((sum, count) => sum + count, 0);
+  if (active >= 8 || totalActive >= 24) fail(429, "Muitas conexões de mídia simultâneas.");
+  mediaRelayActive.set(account.digest, active + 1);
+  try {
+    const upstream = await requestPublicMedia(target, req.method, range);
+    const allowed = ["content-type", "content-length", "content-range", "accept-ranges",
+      "last-modified", "etag", "expires"];
+    const forwarded = {};
+    for (const name of allowed) {
+      const value = upstream.headers[name];
+      if (value != null) forwarded[name] = value;
+    }
+    res.writeHead(upstream.statusCode || 502, { ...headers, ...forwarded });
+    if (req.method === "HEAD" || upstream.statusCode === 204 || upstream.statusCode === 304) {
+      upstream.resume();
+      res.end();
+      return;
+    }
+    await new Promise(resolve => {
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        resolve();
+      };
+      req.once("aborted", () => upstream.destroy());
+      res.once("close", () => {
+        if (!res.writableEnded) upstream.destroy();
+        done();
+      });
+      res.once("finish", done);
+      upstream.once("error", () => {
+        if (!res.headersSent) res.writeHead(502);
+        res.destroy();
+        done();
+      });
+      upstream.pipe(res);
+    });
+  } finally {
+    const remaining = (mediaRelayActive.get(account.digest) || 1) - 1;
+    if (remaining > 0) mediaRelayActive.set(account.digest, remaining);
+    else mediaRelayActive.delete(account.digest);
   }
-  res.writeHead(upstream.statusCode || 502, { ...headers, ...forwarded });
-  if (req.method === "HEAD" || upstream.statusCode === 204 || upstream.statusCode === 304) {
-    upstream.resume();
-    res.end();
-    return;
-  }
-  req.once("aborted", () => upstream.destroy());
-  res.once("close", () => { if (!res.writableEnded) upstream.destroy(); });
-  upstream.once("error", () => { if (!res.headersSent) res.writeHead(502); res.destroy(); });
-  upstream.pipe(res);
 }
 
 const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, async (req, res) => {
