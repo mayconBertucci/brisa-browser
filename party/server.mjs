@@ -75,7 +75,7 @@ const avbridgeRoot = new URL("../vendor/avbridge/", import.meta.url);
 const avbridgeMime = name => name.endsWith(".wasm") ? "application/wasm"
   : name.endsWith(".mjs") || name.endsWith(".js") ? "text/javascript" : "application/octet-stream";
 function avbridgeAsset(path) {
-  const match = /^\\/libav\\/(avbridge|webcodecs)\\/([A-Za-z0-9._-]+)$/u.exec(path);
+  const match = /^\/libav\/(avbridge|webcodecs)\/([A-Za-z0-9._-]+)$/u.exec(path);
   if (match) {
     const directory = new URL("libav/" + match[1] + "/", avbridgeRoot);
     const file = new URL(encodeURIComponent(match[2]), directory);
