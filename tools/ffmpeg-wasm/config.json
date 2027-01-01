@@ -1,0 +1,16 @@
+{
+  "variant": "brisa-mpeg4part2",
+  "fragments": [
+    "swscale",
+    "demuxer-mp4",
+    "decoder-mpeg4",
+    "decoder-aac"
+  ],
+  "expected": {
+    "demuxer": "mov",
+    "video_decoder": "mpeg4",
+    "video_parser": "mpeg4video",
+    "audio_decoder": "aac",
+    "audio_parser": "aac"
+  }
+}
