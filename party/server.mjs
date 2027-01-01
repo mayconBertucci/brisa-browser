@@ -1061,7 +1061,8 @@ async function relayMedia(req, res, account, target, ticketId = "") {
       const base = upstream.brisaMediaUrl || target;
       const rewritten = Buffer.from(rewriteHlsManifest(Buffer.concat(chunks).toString("utf8"), base, ticketId));
       res.writeHead(upstream.statusCode || 200, { ...headers,
-        "Content-Type": upstream.headers["content-type"] || "application/vnd.apple.mpegurl",
+        "Content-Type": ticket?.hls && target === ticket.url
+          ? "application/vnd.apple.mpegurl" : upstream.headers["content-type"] || "application/vnd.apple.mpegurl",
         "Content-Length": rewritten.length,
         "Cache-Control": "no-store",
       });
