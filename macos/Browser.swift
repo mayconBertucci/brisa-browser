@@ -81,6 +81,8 @@ final class InternalPages: NSObject, WKURLSchemeHandler {
 
     private let files: [String: (name: String, mime: String)] = [
         "/player": ("player.html", "text/html"),
+        "/player-bootstrap.js": ("player-bootstrap.js", "text/javascript"),
+        "/pwa.js": ("pwa.js", "text/javascript"),
         "/play-icon.png": ("play-icon.png", "image/png"),
         "/party.js": ("party.js", "text/javascript"),
         "/player-logos.js": ("player-logos.js", "text/javascript"),
