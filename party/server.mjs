@@ -83,6 +83,7 @@ function avbridgeAsset(path) {
     return { data: readFileSync(file), mime: avbridgeMime(match[2]) };
   }
   const licenseFiles = new Map([
+    ["/avbridge-licenses/LICENSE", "LICENSE"],
     ["/avbridge-licenses/NOTICE.md", "NOTICE.md"],
     ["/avbridge-licenses/THIRD_PARTY_LICENSES.md", "THIRD_PARTY_LICENSES.md"],
     ["/avbridge-licenses/README.md", "libav/README.md"],
