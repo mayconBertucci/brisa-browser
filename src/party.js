@@ -881,6 +881,10 @@
         if (saved !== credential || !sessionCredential(restored) || restored.accountId !== accountId)
           throw error;
         rememberSession({ ...restored, profileScope: saved.profileScope });
+        clearTimeout(autoSyncTimer);
+        autoSyncTimer = null;
+        lastAutoSyncAccount = accountId;
+        lastAutoSyncAt = Date.now();
         account(restored);
         result = await api("library", { action: "read", accountId });
       }
