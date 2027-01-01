@@ -1004,11 +1004,12 @@ function pumpMetadataQueue() {
 function previewMetadata(entry, priority = false) {
   const { type, id, metadata, manifestUrl } = entry.addon ?? {};
   if (!manifestUrl) return Promise.resolve(null);
-  const usesImdb = ["movie", "series"].includes(type) && /^tt\d+$/u.test(id);
-  if (!usesImdb && !installedAddonEntry(entry)) return Promise.resolve(null);
-  const requestedType = usesImdb ? type : addonResourceType(metadata, type, id);
+  // Metadata must come only from the add-on that supplied this entry.
+  // IMDb IDs are identifiers, not permission to query an uninstalled provider.
+  if (!installedAddonEntry(entry)) return Promise.resolve(null);
+  const requestedType = addonResourceType(metadata, type, id);
   if (!requestedType) return Promise.resolve(null);
-  const url = addonResource(usesImdb ? CINEMETA : manifestUrl, "meta", requestedType, id);
+  const url = addonResource(manifestUrl, "meta", requestedType, id);
   const key = url.href;
   const previous = imdbCache.get(key);
   if (previous?.retryAt <= Date.now()) imdbCache.delete(key);
@@ -4150,16 +4151,15 @@ async function loadEntryMetadata(entry, signal) {
   const episodeHint = addonEpisodesFor([{ videos: entry.addon.videos }, base, extra], true).length > 0
     || [base, extra].some(record => isSeriesType(record?.type))
     || /:\d+:\d+$/u.test(entry.addon.defaultVideoId ?? "");
-  const checkSeries = type === "movie" && (episodeHint || (imdbTitle && !base));
-  const [providerSeriesMeta, seriesMeta] = checkSeries ? await Promise.all([
-    installedAddonEntry(entry) && manifestUrl.href !== CINEMETA.href && episodeHint
+  const checkSeries = type === "movie" && episodeHint;
+  const [providerSeriesMeta] = checkSeries ? await Promise.all([
+    installedAddonEntry(entry) && episodeHint
       ? lookup(manifestUrl, addonResourceType(metadata, "series", id)) : null,
-    imdbTitle ? lookup(CINEMETA, "series") : null,
-  ]) : [null, null];
+  ]) : [null];
   const details = extra ? { ...base, ...extra, description: extra.description || base?.description,
     descriptionPtBr: addonDetails(extra).descriptionPt || addonDetails(base).descriptionPt,
-    poster: extra.poster || base?.poster, genres: extra.genres?.length ? extra.genres : base?.genres } : base ?? seriesMeta;
-  return { details: details ?? providerSeriesMeta, records: [extra, base, providerSeriesMeta, seriesMeta] };
+    poster: extra.poster || base?.poster, genres: extra.genres?.length ? extra.genres : base?.genres } : base;
+  return { details: details ?? providerSeriesMeta, records: [extra, base, providerSeriesMeta] };
 }
 
 function episodeNumber(value) {
