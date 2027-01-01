@@ -2377,6 +2377,10 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
         result.code >= 500 && result.code !== 501 && (!hlsFallbackError || state.started));
       return;
     }
+    if (automaticSources && code === MediaError.MEDIA_ERR_NETWORK) {
+      fail(state, "A conexão com esta fonte falhou. O servidor pode estar indisponível ou apresentar um certificado HTTPS inválido.", false);
+      return;
+    }
     if (hlsFallbackError && !state.started) {
       fail(state, hlsFallbackError, false);
       return;
