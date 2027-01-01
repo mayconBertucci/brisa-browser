@@ -1,4 +1,6 @@
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { lookup as dnsLookup } from "node:dns/promises";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -865,6 +867,104 @@ function issueDesktopSession(account, parent, remember) {
   return { access, ...profile, ...(remember && account.refresh && { refresh: account.refresh }) };
 }
 
+
+function publicMediaAddress(address) {
+  const family = isIP(address);
+  if (family === 4) {
+    const [a, b, c] = address.split(".").map(Number);
+    return !(a === 0 || a === 10 || a === 127 || a >= 224
+      || a === 100 && b >= 64 && b <= 127
+      || a === 169 && b === 254
+      || a === 172 && b >= 16 && b <= 31
+      || a === 192 && (b === 0 || b === 168)
+      || a === 192 && b === 0 && c === 0
+      || a === 192 && b === 0 && c === 2
+      || a === 192 && b === 88 && c === 99
+      || a === 198 && (b === 18 || b === 19 || b === 51 && c === 100)
+      || a === 203 && b === 0 && c === 113);
+  }
+  if (family === 6) {
+    const first = Number.parseInt(address.split(":")[0] || "0", 16);
+    const parts = address.toLowerCase().split(":");
+    return first >= 0x2000 && first <= 0x3fff
+      && !address.includes("%")
+      && !(parts[0] === "2001" && ["db8", "0", "10"].includes(parts[1]))
+      && parts[0] !== "2002";
+  }
+  return false;
+}
+
+async function resolvePublicMediaHost(hostname) {
+  const host = hostname.replace(/^\[|\]$/gu, "").replace(/\.$/u, "").toLowerCase();
+  if (!host || host.length > 253 || !host.includes(".")
+      || /\.(?:localhost|local|internal|invalid|test)$/u.test(host)) {
+    fail(403, "Endereço de mídia não permitido.");
+  }
+  const records = isIP(host)
+    ? [{ address: host, family: isIP(host) }]
+    : await dnsLookup(host, { all: true, verbatim: true });
+  if (!records.length || records.some(record => !publicMediaAddress(record.address))) {
+    fail(403, "O servidor de mídia resolve para um endereço de rede não público.");
+  }
+  return records[0];
+}
+
+async function requestPublicMedia(value, method, range, redirects = 0) {
+  if (redirects > 5) fail(502, "A origem excedeu o limite de redirecionamentos.");
+  let target;
+  try { target = new URL(value); } catch { fail(400, "URL de mídia inválida."); }
+  if (!["http:", "https:"].includes(target.protocol) || target.username || target.password
+      || target.port && target.port !== (target.protocol === "https:" ? "443" : "80")) {
+    fail(403, "Somente endereços HTTP/HTTPS públicos nas portas padrão são aceitos.");
+  }
+  const resolved = await resolvePublicMediaHost(target.hostname);
+  const request = target.protocol === "https:" ? httpsRequest : httpRequest;
+  const response = await new Promise((resolve, reject) => {
+    const outgoing = request(target, {
+      method,
+      headers: { "Accept-Encoding": "identity", ...(range ? { Range: range } : {}) },
+      lookup: (_hostname, _options, callback) =>
+        callback(null, resolved.address, resolved.family),
+      ...(target.protocol === "https:" && !isIP(target.hostname)
+        ? { servername: target.hostname.replace(/^\[|\]$/gu, "") } : {}),
+    }, resolve);
+    outgoing.setTimeout(25_000, () => outgoing.destroy(new Error("Tempo limite ao conectar à origem.")));
+    outgoing.once("error", reject);
+    outgoing.end();
+  });
+  if ([301, 302, 303, 307, 308].includes(response.statusCode) && response.headers.location) {
+    const next = new URL(response.headers.location, target).href;
+    response.resume();
+    return requestPublicMedia(next, method, range, redirects + 1);
+  }
+  return response;
+}
+
+async function relayMedia(req, res, account, target) {
+  throttle("media-relay:" + account.digest, 600, 60_000);
+  if (target.length > 8192) fail(413, "URL de mídia muito longa.");
+  const range = req.headers.range;
+  if (range && !/^bytes=\d*-\d*$/u.test(range)) fail(416, "Intervalo de mídia inválido.");
+  const upstream = await requestPublicMedia(target, req.method, range);
+  const allowed = ["content-type", "content-length", "content-range", "accept-ranges",
+    "last-modified", "etag", "expires"];
+  const forwarded = {};
+  for (const name of allowed) {
+    const value = upstream.headers[name];
+    if (value != null) forwarded[name] = value;
+  }
+  res.writeHead(upstream.statusCode || 502, { ...headers, ...forwarded });
+  if (req.method === "HEAD" || upstream.statusCode === 204 || upstream.statusCode === 304) {
+    upstream.resume();
+    res.end();
+    return;
+  }
+  req.once("aborted", () => upstream.destroy());
+  res.once("close", () => { if (!res.writableEnded) upstream.destroy(); });
+  upstream.once("error", () => { if (!res.headersSent) res.writeHead(502); res.destroy(); });
+  upstream.pipe(res);
+}
+
 const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, async (req, res) => {
   try {
     const desktop = req.url.startsWith("/api/desktop/");
@@ -885,6 +985,17 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
           && !path.startsWith("/api/r/")) fail(404, "Recurso indisponível.");
     }
     if (req.method === "GET" || req.method === "HEAD") {
+      if (path.startsWith("/media-relay?")) {
+        if (req.headers.origin && req.headers.origin !== origin.origin) fail(403, "Origem inválida.");
+        if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") {
+          fail(403, "O relay aceita somente requisições da própria aplicação.");
+        }
+        const account = readSession(req);
+        if (!account) fail(401, "Entre na sua conta para reproduzir esta fonte.");
+        const target = new URL(req.url, origin).searchParams.get("url") || "";
+        await relayMedia(req, res, account, target);
+        return;
+      }
       if (path === "/health") { reply(res, 200, { ok: true }); return; }
       if (path === "/" && req.method === "GET") {
         res.writeHead(302, { ...headers, Location: "/brisa-play/" });
