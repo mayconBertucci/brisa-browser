@@ -3296,7 +3296,7 @@ async function prepareAddonMedia(choice, signal) {
   const response = await fetch("/api/media-session", {
     method: "POST", credentials: "same-origin", cache: "no-store",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url: original.url, headers: original.proxyHeaders || {} }),
+    body: JSON.stringify({ url: original.url, headers: original.proxyHeaders || {}, hls: original.hls === true }),
     signal,
   });
   if (!response.ok) throw new Error("HTTP " + response.status);
