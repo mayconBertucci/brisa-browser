@@ -889,7 +889,7 @@ function publicMediaAddress(address) {
     const parts = address.toLowerCase().split(":");
     return first >= 0x2000 && first <= 0x3fff
       && !address.includes("%")
-      && !(parts[0] === "2001" && ["db8", "0", "10"].includes(parts[1]))
+      && !(parts[0] === "2001" && ["db8", "0", "2", "10", "20"].includes(parts[1]))
       && parts[0] !== "2002";
   }
   return false;
@@ -956,6 +956,9 @@ async function relayMedia(req, res, account, target) {
       fail(416, "Intervalo de mídia inválido.");
     }
     const maxRange = 8 * 1024 * 1024;
+    if (start !== null && start > Number.MAX_SAFE_INTEGER - maxRange) {
+      fail(416, "Intervalo de mídia fora do limite seguro.");
+    }
     if (start === null) {
       range = "bytes=-" + Math.min(end, maxRange);
     } else {
@@ -972,10 +975,20 @@ async function relayMedia(req, res, account, target) {
       upstream.destroy();
       fail(502, "A origem não respeitou o pedido HTTP Range; a transferência integral foi bloqueada.");
     }
-    if (range && upstream.statusCode === 206
-        && !/^bytes \d+-\d+\/(?:\d+|\*)$/u.test(upstream.headers["content-range"] || "")) {
-      upstream.destroy();
-      fail(502, "A origem enviou um Content-Range inválido.");
+    if (range && upstream.statusCode === 206) {
+      const match = /^bytes (\\d+)-(\\d+)\\/(?:\\d+|\\*)$/u.exec(upstream.headers["content-range"] || "");
+      const returnedStart = match ? Number(match[1]) : NaN;
+      const returnedEnd = match ? Number(match[2]) : NaN;
+      const returnedLength = returnedEnd - returnedStart + 1;
+      const requestedStart = /^bytes=(\\d+)-/u.exec(range)?.[1];
+      if (!match || !Number.isSafeInteger(returnedStart) || !Number.isSafeInteger(returnedEnd)
+          || returnedEnd < returnedStart || returnedLength > 8 * 1024 * 1024
+          || requestedStart != null && returnedStart !== Number(requestedStart)
+          || upstream.headers["content-length"] != null
+            && Number(upstream.headers["content-length"]) > 8 * 1024 * 1024) {
+        upstream.destroy();
+        fail(502, "A origem enviou um Content-Range inválido ou maior que o limite.");
+      }
     }
     const allowed = ["content-type", "content-length", "content-range", "accept-ranges",
       "last-modified", "etag", "expires"];
