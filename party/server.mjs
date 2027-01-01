@@ -907,7 +907,7 @@ async function resolvePublicMediaHost(hostname) {
   if (!records.length || records.some(record => !publicMediaAddress(record.address))) {
     fail(403, "O servidor de mídia resolve para um endereço de rede não público.");
   }
-  return records[0];
+  return records.find(record => record.family === 4) || records[0];
 }
 
 async function requestPublicMedia(value, method, range, redirects = 0) {
