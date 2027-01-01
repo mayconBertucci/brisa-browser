@@ -97,6 +97,30 @@ pub fn response(uri: &str, method: &str) -> Option<WebResourceResponse> {
     }
     let (body, mime): (&[u8], &str) = match uri {
         URL => (include_bytes!("player.html"), "text/html; charset=utf-8"),
+        "https://brisa.invalid/player-bootstrap.js" => (
+            include_bytes!("player-bootstrap.js"),
+            "text/javascript; charset=utf-8",
+        ),
+        "https://brisa.invalid/pwa.js" => (
+            include_bytes!("pwa.js"),
+            "text/javascript; charset=utf-8",
+        ),
+        "https://brisa.invalid/manifest.webmanifest" => (
+            include_bytes!("manifest.webmanifest"),
+            "application/manifest+json",
+        ),
+        "https://brisa.invalid/play-icon.svg" => (
+            include_bytes!("play-icon.svg"),
+            "image/svg+xml",
+        ),
+        "https://brisa.invalid/play-icon-192.png" => (
+            include_bytes!("play-icon-192.png"),
+            "image/png",
+        ),
+        "https://brisa.invalid/play-icon-512.png" => (
+            include_bytes!("play-icon-512.png"),
+            "image/png",
+        ),
         "https://brisa.invalid/player-logos.js" => (
             include_bytes!("player-logos.js"),
             "text/javascript; charset=utf-8",
