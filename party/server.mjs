@@ -971,6 +971,13 @@ async function relayMedia(req, res, account, target) {
   mediaRelayActive.set(account.digest, active + 1);
   try {
     const upstream = await requestPublicMedia(target, req.method, range);
+    if (req.method === "GET" && !range) {
+      const length = Number(upstream.headers["content-length"]);
+      if (!Number.isSafeInteger(length) || length > 8 * 1024 * 1024) {
+        upstream.destroy();
+        fail(502, "A origem exige HTTP Range para evitar uma transferência integral.");
+      }
+    }
     if (range && upstream.statusCode !== 206 && upstream.statusCode !== 416) {
       upstream.destroy();
       fail(502, "A origem não respeitou o pedido HTTP Range; a transferência integral foi bloqueada.");
