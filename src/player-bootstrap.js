@@ -21,6 +21,16 @@
         enhanced.setAttribute(attribute.name, attribute.value);
       }
       enhanced.style.cssText = video.style.cssText;
+      // Preserve the native media APIs used by Brisa's existing controls.
+      Object.defineProperties(enhanced, {
+        load: { value: () => enhanced.videoElement.load() },
+        textTracks: { get: () => enhanced.videoElement.textTracks },
+        error: { get: () => enhanced.videoElement.error },
+        audioTracks: { get: () => enhanced.videoElement.audioTracks },
+        requestPictureInPicture: {
+          value: () => enhanced.videoElement.requestPictureInPicture()
+        }
+      });
       video.replaceWith(enhanced);
     }
   } catch (error) {
