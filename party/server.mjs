@@ -971,6 +971,10 @@ async function relayMedia(req, res, account, target) {
   mediaRelayActive.set(account.digest, active + 1);
   try {
     const upstream = await requestPublicMedia(target, req.method, range);
+    if (req.aborted) {
+      upstream.destroy();
+      return;
+    }
     if (req.method === "GET" && !range) {
       const length = Number(upstream.headers["content-length"]);
       if (!Number.isSafeInteger(length) || length > 8 * 1024 * 1024) {
@@ -988,11 +992,12 @@ async function relayMedia(req, res, account, target) {
       const returnedEnd = match ? Number(match[2]) : NaN;
       const returnedLength = returnedEnd - returnedStart + 1;
       const requestedStart = /^bytes=(\d+)-/u.exec(range)?.[1];
+      const contentLength = upstream.headers["content-length"];
       if (!match || !Number.isSafeInteger(returnedStart) || !Number.isSafeInteger(returnedEnd)
           || returnedEnd < returnedStart || returnedLength > 8 * 1024 * 1024
           || requestedStart != null && returnedStart !== Number(requestedStart)
-          || upstream.headers["content-length"] != null
-            && Number(upstream.headers["content-length"]) > 8 * 1024 * 1024) {
+          || contentLength != null
+            && (!Number.isSafeInteger(Number(contentLength)) || Number(contentLength) !== returnedLength)) {
         upstream.destroy();
         fail(502, "A origem enviou um Content-Range inválido ou maior que o limite.");
       }
