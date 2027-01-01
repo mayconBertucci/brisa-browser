@@ -13,6 +13,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         HiDpi::{AreDpiAwarenessContextsEqual, GetDpiForWindow, GetWindowDpiAwarenessContext},
+        Input::KeyboardAndMouse::SetFocus,
         WindowsAndMessaging::*,
     },
 };
@@ -356,6 +357,7 @@ impl Panel {
             window.attach(frame.0)?;
             frame.set_content(window.hwnd);
             frame.show();
+            window.focus();
             self.detached = Some(frame);
         }
         self.host.show(false)?;
@@ -545,11 +547,20 @@ fn resize_content(hwnd: HWND, width: i32, height: i32) -> io::Result<()> {
             -caption,
             width + 2 * border,
             height + caption + border,
-            SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS,
+            SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
         )
     };
     if resized == 0 {
         return Err(io::Error::last_os_error());
+    }
+    // Force the newly sized Chromium surface and its child controls to repaint.
+    unsafe {
+        RedrawWindow(
+            hwnd,
+            null_mut(),
+            null_mut(),
+            RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME,
+        );
     }
     Ok(())
 }
@@ -595,6 +606,18 @@ fn devtools_title(hwnd: HWND) -> bool {
         .into_iter()
         .zip("DevTools".encode_utf16())
         .all(|(actual, expected)| actual == expected)
+}
+
+/// Returns true when a keyboard message belongs to the embedded Chromium DevTools tree.
+pub fn is_devtools_descendant(mut hwnd: HWND) -> bool {
+    while !hwnd.is_null() {
+        if chromium_window(hwnd) && devtools_title(hwnd) {
+            return true;
+        }
+        // SAFETY: GetParent accepts a live HWND and returns null at the top of the tree.
+        hwnd = unsafe { GetParent(hwnd) };
+    }
+    false
 }
 
 struct DevToolsWindow {
@@ -671,6 +694,7 @@ impl DevToolsWindow {
                 if SetParent(self.hwnd, host).is_null() && GetLastError() != 0 {
                     return Err(io::Error::last_os_error());
                 }
+                self.focus();
                 return Ok(());
             }
             self.saved_style = GetWindowLongPtrW(self.hwnd, GWL_STYLE);
@@ -702,7 +726,31 @@ impl DevToolsWindow {
             }
             self.embedded = true;
         }
+        self.focus();
         Ok(())
+    }
+
+    fn focus(&self) {
+        // SetParent joins the parent and child input queues when they belong to
+        // different threads. Preserve Chromium's focused descendant across docking.
+        let thread = unsafe { GetWindowThreadProcessId(self.hwnd, null_mut()) };
+        let mut info = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..GUITHREADINFO::default()
+        };
+        let target = unsafe {
+            if thread != 0
+                && GetGUIThreadInfo(thread, &mut info) != 0
+                && !info.hwndFocus.is_null()
+                && (info.hwndFocus == self.hwnd || IsChild(self.hwnd, info.hwndFocus) != 0)
+            {
+                info.hwndFocus
+            } else {
+                self.hwnd
+            }
+        };
+        // SAFETY: The DevTools input queue is attached to the Brisa host after SetParent.
+        unsafe { SetFocus(target) };
     }
 
     fn restore(&mut self) -> io::Result<()> {

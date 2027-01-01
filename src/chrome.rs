@@ -2282,6 +2282,8 @@ pub fn run(hwnd: HWND) -> io::Result<()> {
         if matches!(message.message, WM_KEYDOWN | WM_SYSKEYDOWN)
             // SAFETY: The handle came from GetMessageW and is checked against the browser window.
             && unsafe { GetAncestor(message.hwnd, GA_ROOT) } == hwnd
+            // DevTools owns its keyboard shortcuts and editor input; do not consume them here.
+            && !crate::inspector::is_devtools_descendant(message.hwnd)
             && let Some(command) = shortcut(message.wParam as u32)
         {
             // SAFETY: The integer command is handled synchronously by the browser's UI thread.
