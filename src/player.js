@@ -261,6 +261,7 @@ let session = null;
 let tvRequest = null;
 let loadTicket = 0;
 let addonPlayback = null;
+let addonPlaybackSerial = 0;
 let selectedAddonEntry = null;
 let addonStreamRequest = null;
 let addonSearchTimer = null;
@@ -788,14 +789,14 @@ const audioPath = /\.(?:mp3|aac|m4a|flac|oga|opus|ogg|wav)(?:\/)?$/iu;
 const hlsPath = /\.m3u8?(?:\/)?$/iu;
 const transportPath = /\.(?:ts|m2ts|flv)$/iu;
 
-function remoteEntry(url, mode, name, hls = hlsPath.test(url.pathname)) {
+function remoteEntry(url, mode, name, hls = hlsPath.test(url.pathname), forceRelay = false) {
   const isHttp = url.protocol === "http:";
   const nativeHttp = isHttp && Boolean(transportBridge()) && /^\d+\.\d+\.\d+\.\d+$/u.test(url.hostname);
   const nativeHls = nativeHttp && hls;
   const canRelay = nativeHttp && !hls && mode === "live" && !audioPath.test(url.pathname)
     && !/\.(?:mp4|webm|mov|ogv|flv|mpd)$/iu.test(url.pathname);
   const target = new URL(url.href);
-  if (isHttp && !canRelay && !nativeHls) target.protocol = "https:";
+  if (isHttp && !canRelay && !nativeHls && !forceRelay) target.protocol = "https:";
   const pluto = url.hostname === "jmp2.uk" && /^\/plu-([0-9a-f]{24})\.m3u8$/iu.exec(url.pathname);
   return {
     key: `${mode} ${url.href}`,
@@ -807,7 +808,7 @@ function remoteEntry(url, mode, name, hls = hlsPath.test(url.pathname)) {
     transport: canRelay ? "native" : transportPath.test(target.pathname) ? "direct" : "",
     streamType: /\.flv$/iu.test(target.pathname) ? "flv" : "mpegts",
     audio: audioPath.test(target.pathname),
-    upgraded: isHttp && !canRelay && !nativeHls,
+    upgraded: isHttp && !canRelay && !nativeHls && !forceRelay,
     officialPage: pluto ? "https://pluto.tv/br/live-tv/" + pluto[1] : "",
     title: name || url.hostname,
   };
@@ -3189,7 +3190,7 @@ function addonRequestHeaders(stream) {
   const request = stream?.behaviorHints?.proxyHeaders?.request;
   if (!request || typeof request !== "object" || Array.isArray(request)) return null;
   const headers = {};
-  const forbidden = /^(?:accept-encoding|access-control-request-headers|access-control-request-method|connection|content-length|cookie|cookie2|host|origin|referer|te|trailer|transfer-encoding|upgrade|user-agent)$/iu;
+  const forbidden = /^(?:accept-encoding|access-control-request-headers|access-control-request-method|connection|content-length|expect|host|keep-alive|te|trailer|transfer-encoding|upgrade)$/iu;
   for (const [name, value] of Object.entries(request).slice(0, 32)) {
     if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/u.test(name) || forbidden.test(name)
         || /^(?:proxy-|sec-)/iu.test(name) || typeof value !== "string" || value.length > 4096
@@ -3209,6 +3210,7 @@ function addonSources(streams, entry) {
     const url = direct ?? external;
     if (!url) return [];
     const proxyHeaders = addonRequestHeaders(stream);
+    const notWebReady = stream?.behaviorHints?.notWebReady === true;
     if (stream?.behaviorHints?.proxyHeaders?.request && !proxyHeaders) {
       addonDiagnostic("cabeçalhos de autenticação inválidos", { resource: "stream" });
       return [];
@@ -3229,8 +3231,9 @@ function addonSources(streams, entry) {
     if (!direct) return [{ name: label, external: url.href, providerList, sourceMeta }];
     const mime = addonText(stream.mimeType || stream.contentType, 100).split(";")[0].trim().toLowerCase();
     const hls = hlsPath.test(url.pathname) || /^(?:application|audio)\/(?:vnd\.apple\.|x-)?mpegurl$/u.test(mime);
-    const media = { ...remoteEntry(url, entry.mode, entry.title, hls), note: entry.note, art: entry.art, mediaInfo: entry,
-      ...(proxyHeaders && { proxyHeaders }),
+    const media = { ...remoteEntry(url, entry.mode, entry.title, hls, Boolean(proxyHeaders || notWebReady)),
+      note: entry.note, art: entry.art, mediaInfo: entry,
+      ...(proxyHeaders && { proxyHeaders }), ...(notWebReady && { notWebReady }),
       providerList, sourceMeta };
     if (!hls && mime === "application/dash+xml") media.dash = true;
     if (globalThis.chrome?.webview && entry.mode === "vod" && media.upgraded && !media.hls && !media.dash
@@ -3562,9 +3565,47 @@ function clearAddonSelection() {
   addonDetailsPanel.hidden = true;
 }
 
-function playAddonSource(choice, queue = null, position) {
-  start(choice.media, position, 0, true, false, "", queue);
-  if (session?.entry.mediaInfo !== choice.media.mediaInfo || (queue && queue.choices[queue.index] !== choice)) return;
+async function playAddonSource(choice, queue = null, position) {
+  const serial = ++addonPlaybackSerial;
+  let media = choice.media;
+  if (media && (media.proxyHeaders || media.notWebReady) && !globalThis.chrome?.webview) {
+    try {
+      let ticket = choice.relayTicket;
+      if (!ticket || choice.relayExpires <= Date.now()) {
+        const response = await fetch("/api/media-session", {
+          method: "POST", credentials: "same-origin", cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: media.url, headers: media.proxyHeaders || {} }),
+          signal: addonStreamRequest?.signal,
+        });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const result = await response.json();
+        if (typeof result.ticket !== "string" || !/^[a-f0-9]{48}$/u.test(result.ticket)) throw new Error("Resposta inválida.");
+        ticket = result.ticket;
+        choice.relayTicket = ticket;
+        choice.relayExpires = Date.now() + Math.max(60, Number(result.expiresIn) || 14400) * 1000 - 30_000;
+      }
+      if (serial !== addonPlaybackSerial) return;
+      const relay = new URL("/media-relay", location.origin);
+      relay.searchParams.set("url", media.url);
+      relay.searchParams.set("ticket", ticket);
+      media = { ...media, originalUrl: media.url, url: relay.href, proxyHeaders: undefined, notWebReady: false };
+    } catch (error) {
+      if (serial !== addonPlaybackSerial || error.name === "AbortError") return;
+      const message = "Não foi possível preparar a conexão autenticada com esta fonte.";
+      if (queue) {
+        choice.rejected = true;
+        const next = queue.choices[queue.index + 1];
+        if (next) { queue.index++; void playAddonSource(next, queue, position); return; }
+      }
+      addonStatus.textContent = message;
+      status(message, true);
+      return;
+    }
+  }
+  if (serial !== addonPlaybackSerial) return;
+  start(media, position, 0, true, false, "", queue);
+  if (session?.entry.mediaInfo !== media.mediaInfo || (queue && queue.choices[queue.index] !== choice)) return;
   for (const button of addonChoices.querySelectorAll("button[aria-pressed]")) {
     button.setAttribute("aria-pressed", String(button === choice.button));
   }
