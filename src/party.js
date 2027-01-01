@@ -54,6 +54,7 @@
   let autoSyncTimer = null;
   let syncRunning = false;
   let syncPending = false;
+  let syncAuthBlocked = false;
   const profilePrefix = "brisa-play-profile-v1:";
   const firebase = service?.content === "firebase";
   const userInput = get("party-user");
@@ -150,6 +151,7 @@
       syncAttempt++;
       lastAutoSyncAccount = "";
       syncPending = false;
+      syncAuthBlocked = false;
       clearTimeout(autoSyncTimer);
       autoSyncTimer = null;
     }
@@ -855,6 +857,10 @@
   async function syncAccountLibrary(silent = false) {
     const profile = serverProfile, accountId = profile?.accountId;
     if (!profile?.email || !/^[a-f0-9]{64}$/u.test(accountId)) return;
+    if (syncAuthBlocked) {
+      if (!silent) setSyncStatus("A sessão do Google expirou. Saia da conta e entre novamente para retomar a sincronização.");
+      return;
+    }
     if (syncRunning) { syncPending = true; return; }
     syncRunning = true;
     const attempt = ++syncAttempt;
@@ -863,7 +869,22 @@
     };
     if (!silent) setSyncStatus("Sincronizando listas, favoritos e histórico…");
     try {
-      const { payload, revision } = await api("library", { action: "read", accountId });
+      let result;
+      try {
+        result = await api("library", { action: "read", accountId });
+      } catch (error) {
+        // A desktop access token can expire before its Firebase refresh token.
+        // Renew it once, then retry the library request without creating a retry loop.
+        const saved = credential;
+        if (error.status !== 401 || !desktop || !saved?.refresh) throw error;
+        const restored = await api("resume", { refresh: saved.refresh });
+        if (saved !== credential || !sessionCredential(restored) || restored.accountId !== accountId)
+          throw error;
+        rememberSession({ ...restored, profileScope: saved.profileScope });
+        account(restored);
+        result = await api("library", { action: "read", accountId });
+      }
+      const { payload, revision } = result;
       if (typeof payload !== "string" || typeof revision !== "string" || !!payload !== !!revision) throw Error("Cópia inválida.");
       const remote = payload ? libraryPayload(payload) : { sources: [], viewing: [], watched: [], favorites: [], preferences: {} };
       check();
@@ -885,22 +906,28 @@
         + plan.snapshot.viewing.length + " itens em Continuar assistindo · " + plan.snapshot.favorites.length + " favoritos.");
     } catch (error) {
       if (error.status === 409) syncPending = true;
-      setSyncStatus((silent ? "A sincronização automática falhou: " : "") + (error.status === 404
-        ? "O servidor ainda não oferece sincronização." : error.message || "Falha na sincronização."));
+      if (error.status === 401) {
+        syncAuthBlocked = true;
+        syncPending = false;
+        setSyncStatus("A sessão do Google expirou ou foi revogada. Saia da conta e entre novamente para retomar a sincronização.");
+      } else {
+        setSyncStatus((silent ? "A sincronização automática falhou: " : "") + (error.status === 404
+          ? "O servidor ainda não oferece sincronização." : error.message || "Falha na sincronização."));
+      }
     } finally {
       syncRunning = false;
-      if (syncPending) { syncPending = false; scheduleAutoSync(false); }
+      if (syncPending && !syncAuthBlocked) { syncPending = false; scheduleAutoSync(false); }
     }
   }
 
   function scheduleAutoSync(immediate = false) {
-    if (!serverProfile?.accountId || !serverProfile?.email) return;
+    if (syncAuthBlocked || !serverProfile?.accountId || !serverProfile?.email) return;
     if (autoSyncTimer && !immediate) return;
     clearTimeout(autoSyncTimer);
     const wait = immediate ? 1200 : Math.max(8000, 60_000 - (Date.now() - lastAutoSyncAt));
     autoSyncTimer = window.setTimeout(() => {
       autoSyncTimer = null;
-      if (!serverProfile?.accountId || !serverProfile?.email) return;
+      if (syncAuthBlocked || !serverProfile?.accountId || !serverProfile?.email) return;
       void syncAccountLibrary(true);
     }, wait);
   }
