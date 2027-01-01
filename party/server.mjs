@@ -920,6 +920,11 @@ async function requestPublicMedia(value, method, range, requestHeaders = {}, roo
     fail(403, "Somente endereços HTTP/HTTPS públicos nas portas padrão são aceitos.");
   }
   const resolved = await resolvePublicMediaHost(target.hostname);
+  const resolvedAddress = typeof resolved?.address === "string" ? resolved.address : "";
+  const resolvedFamily = Number(resolved?.family) || isIP(resolvedAddress);
+  if (!resolvedAddress || !resolvedFamily || isIP(resolvedAddress) !== resolvedFamily) {
+    fail(502, "Não foi possível fixar um endereço IP público válido para a origem.");
+  }
   const request = target.protocol === "https:" ? httpsRequest : httpRequest;
   const response = await new Promise((resolve, reject) => {
     const outgoing = request(target, {
@@ -933,8 +938,10 @@ async function requestPublicMedia(value, method, range, requestHeaders = {}, roo
         })),
         ...(range ? { Range: range } : {}),
       },
-      lookup: (_hostname, _options, callback) =>
-        callback(null, resolved.address, resolved.family),
+      lookup: (_hostname, options, callback) => {
+        if (typeof options === "function") callback = options;
+        callback(null, resolvedAddress, resolvedFamily);
+      },
       ...(target.protocol === "https:" && !isIP(target.hostname)
         ? { servername: target.hostname.replace(/^\[|\]$/gu, "") } : {}),
     }, resolve);
