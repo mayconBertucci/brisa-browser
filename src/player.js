@@ -2015,8 +2015,12 @@ async function startLegacyDecoder(state) {
     state.legacyPlayer = player;
     const playDescriptor = Object.getOwnPropertyDescriptor(video, "play");
     const pauseDescriptor = Object.getOwnPropertyDescriptor(video, "pause");
-    const nativePlay = () => HTMLMediaElement.prototype.play.call(video);
-    const nativePause = () => HTMLMediaElement.prototype.pause.call(video);
+    const widthDescriptor = Object.getOwnPropertyDescriptor(video, "videoWidth");
+    const heightDescriptor = Object.getOwnPropertyDescriptor(video, "videoHeight");
+    const endedDescriptor = Object.getOwnPropertyDescriptor(video, "ended");
+    const nativeWidth = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, "videoWidth")?.get;
+    const nativeHeight = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, "videoHeight")?.get;
+    const nativeEnded = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "ended")?.get;
     Object.defineProperty(video, "play", { configurable: true, value: () => {
       state.playRequested = true;
       return player.play().then(() => { video.dispatchEvent(new Event("playing")); });
@@ -2026,19 +2030,31 @@ async function startLegacyDecoder(state) {
       player.pause();
       video.dispatchEvent(new Event("pause"));
     }});
+    Object.defineProperty(video, "videoWidth", { configurable: true, get: () => state.legacyDimensions?.width ?? nativeWidth?.call(video) ?? 0 });
+    Object.defineProperty(video, "videoHeight", { configurable: true, get: () => state.legacyDimensions?.height ?? nativeHeight?.call(video) ?? 0 });
+    Object.defineProperty(video, "ended", { configurable: true, get: () => state.legacyEnded === true || nativeEnded?.call(video) === true });
     state.legacyRestore = () => {
-      if (playDescriptor) Object.defineProperty(video, "play", playDescriptor); else delete video.play;
-      if (pauseDescriptor) Object.defineProperty(video, "pause", pauseDescriptor); else delete video.pause;
-      void nativePlay; void nativePause;
+      for (const [key, descriptor] of [["play", playDescriptor], ["pause", pauseDescriptor],
+        ["videoWidth", widthDescriptor], ["videoHeight", heightDescriptor], ["ended", endedDescriptor]]) {
+        if (descriptor) Object.defineProperty(video, key, descriptor); else delete video[key];
+      }
     };
-    player.on("timeupdate", () => video.dispatchEvent(new Event("timeupdate")));
-    player.on("ended", () => video.dispatchEvent(new Event("ended")));
+    player.on("timeupdate", () => {
+      const current = player.getCurrentTime(), duration = player.getDuration();
+      if (Number.isFinite(duration) && current < duration - 0.5) state.legacyEnded = false;
+      video.dispatchEvent(new Event("timeupdate"));
+    });
+    player.on("ended", () => {
+      state.legacyEnded = true;
+      video.dispatchEvent(new Event("ended"));
+    });
     player.on("ready", () => {
       if (session !== state) return;
       state.diagnostics.firstFrame = true;
       state.diagnostics.lastFrameAt = performance.now();
       const media = player.getDiagnostics();
       if (media.width && media.height) {
+        state.legacyDimensions = { width: media.width, height: media.height };
         resolution.textContent = `Reproduzindo em ${qualityName(media.height, media.width)}`;
         resolution.hidden = false;
         playerDiagnostic(state, "first-frame", { width: media.width, height: media.height });
