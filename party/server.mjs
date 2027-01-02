@@ -57,6 +57,7 @@ const assets = new Map([
   ["/hls.js", ["vendor/hls.js/hls.min.js", "text/javascript"]],
   ["/dash.js", ["vendor/dash.js/dash.mediaplayer.min.js", "text/javascript"]],
   ["/mpegts.js", ["vendor/mpegts.js/mpegts.js", "text/javascript"]],
+  ["/avbridge/avbridge.js", ["vendor/avbridge/avbridge.js", "text/javascript"]],
   ["/libav/avbridge/libav-avbridge.mjs", ["vendor/libav/avbridge/libav-avbridge.mjs", "text/javascript"]],
   ["/libav/avbridge/libav-6.8.8.0-avbridge.wasm.mjs", ["vendor/libav/avbridge/libav-6.8.8.0-avbridge.wasm.mjs", "text/javascript"]],
   ["/libav/avbridge/libav-6.8.8.0-avbridge.wasm.wasm", ["vendor/libav/avbridge/libav-6.8.8.0-avbridge.wasm.wasm", "application/wasm"]],
