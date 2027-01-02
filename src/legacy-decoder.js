@@ -8,7 +8,7 @@ async function loadAvbridge() {
   return modulePromise;
 }
 
-function rangedMediaFetch(sourceUrl, sourceHeaders) {
+function rangedMediaFetch(sourceUrl, sourceHeaders, onDiagnostic) {
   return async (input, init = {}) => {
     const raw = input instanceof Request ? input.url : input instanceof URL ? input.href : String(input);
     const targetUrl = new URL("/api/media-range", location.origin);
@@ -49,10 +49,15 @@ function rangedMediaFetch(sourceUrl, sourceHeaders) {
           headers: directHeaders,
           signal: init.signal,
         });
-        if (direct.status === 206) return direct;
+        if (direct.status === 206) {
+          onDiagnostic?.("legacy-browser-range", { outcome: "success", status: direct.status });
+          return direct;
+        }
+        onDiagnostic?.("legacy-browser-range", { outcome: "http-status", status: direct.status });
         await direct.body?.cancel();
       } catch (error) {
         if (error?.name === "AbortError") throw error;
+        onDiagnostic?.("legacy-browser-range", { outcome: "fetch-error", errorName: error?.name || "Error" });
         // A CORS/network failure falls back to the authenticated same-origin relay.
       }
     }
@@ -87,7 +92,7 @@ export async function startLegacyDecoder(video, sourceUrl, options = {}) {
       autoEscalate: false,
       backgroundBehavior: "continue",
       cacheBytes: 4 * 1024 * 1024,
-      fetchFn: rangedMediaFetch(sourceUrl, options.sourceHeaders),
+      fetchFn: rangedMediaFetch(sourceUrl, options.sourceHeaders, options.onDiagnostic),
     });
     if (options.signal?.aborted) throw new DOMException("Playback cancelled", "AbortError");
     if (Number.isFinite(options.position) && options.position > 0) {
