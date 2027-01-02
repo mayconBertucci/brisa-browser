@@ -194,7 +194,9 @@ async function proxyMediaRange(req, res, account) {
         : "A origem não oferece leitura parcial de mídia.");
   }
   const contentRange = upstream.headers["content-range"] || "";
-  if (status === 206 && !/^bytes \d+-\d+\/\d+$/u.test(contentRange)) {
+  const returnedRange = /^bytes (\d+)-(\d+)\/(\d+)$/u.exec(contentRange);
+  if (status === 206 && (!returnedRange || Number(returnedRange[1]) !== start
+      || Number(returnedRange[2]) > end || Number(returnedRange[2]) < start)) {
     upstream.resume();
     fail(502, "A origem enviou um intervalo de mídia inválido.");
   }
@@ -213,7 +215,15 @@ async function proxyMediaRange(req, res, account) {
   res.writeHead(status, { ...headers, ...extra });
   if (req.method === "HEAD") { upstream.resume(); res.end(); return; }
   try {
+    let sent = 0;
+    const maximum = end - start + 1;
     for await (const chunk of upstream) {
+      sent += chunk.length;
+      if (sent > maximum || sent > 4 * 1024 * 1024) {
+        upstream.destroy();
+        res.destroy();
+        return;
+      }
       if (!res.write(chunk)) await new Promise(resolve => res.once("drain", resolve));
     }
     res.end();
