@@ -1,6 +1,6 @@
 [package]
 name = "brisa-browser"
-version = "1.15.8"
+version = "1.16.0"
 edition = "2024"
 license = "MIT"
 default-run = "brisa"
