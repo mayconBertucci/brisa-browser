@@ -2368,9 +2368,17 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     if (state.failed) return;
     clearStall(state);
     clearTimeout(state.startup);
-    if (!state.started && automaticSources && !state.legacyPlayer && entry.mode === "vod" && !entry.audio && !video.videoWidth
+    if (!state.started && automaticSources && !state.legacyPlayer && !state.legacyAttempted
+        && entry.mode === "vod" && !entry.audio && !video.videoWidth
         && (state.isolated || /\.(mp4|m4v|webm|mkv)$/iu.test(new URL(entry.url).pathname))) {
-      fail(state, "O aparelho não conseguiu decodificar a faixa de vídeo.", false);
+      // Some providers report "playing" when AAC advances even though the
+      // browser silently discarded the unsupported video track. Start AVBridge
+      // here, before automatic-source handling rejects the source.
+      void startLegacyDecoder(state).then(started => {
+        if (!started && session === state && !state.failed) {
+          fail(state, "O aparelho não conseguiu decodificar a faixa de vídeo. O decodificador alternativo também não conseguiu abrir esta fonte.", false);
+        }
+      });
       return;
     }
     if (!state.started) recordVideoResult(entry.providerList, state.seekable === false
