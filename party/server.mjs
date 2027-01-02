@@ -110,8 +110,8 @@ function throttle(key, max, window = 60_000) {
 }
 
 const playerDiagnosticEvents = new Set([
-  "source-selected", "playback-start", "loadedmetadata", "canplay", "playing",
-  "waiting", "stalled", "paused", "ended", "error", "hls-manifest", "hls-error",
+  "source-selected", "playback-start", "loadedmetadata", "canplay", "play", "playing",
+  "time-advance", "waiting", "stalled", "paused", "ended", "error", "hls-manifest", "hls-error",
   "first-frame", "frame-gap", "frame-resumed",
 ]);
 const playerDiagnosticNumbers = new Set([
