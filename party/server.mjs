@@ -3,7 +3,8 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
-import { lookup } from "node:dns/promises";
+import { lookup as resolveHost } from "node:dns/promises";
+import { request as httpsRequest } from "node:https";
 import { promisify } from "node:util";
 import { emailAccount, firebaseEnabled, googleId, IdentityError, restoreFirebaseAccount, signInGoogle, updateFirebaseProfile } from "./firebase.mjs";
 
@@ -133,12 +134,30 @@ async function validateMediaTarget(value) {
       || /\.(?:localhost|local|internal|invalid|test)$/iu.test(host)
       || host === "localhost" || host === origin.hostname) fail(403, "Destino de mídia não permitido.");
   let addresses;
-  try { addresses = await lookup(host, { all: true, verbatim: true }); }
+  try { addresses = await resolveHost(host, { all: true, verbatim: true }); }
   catch { fail(502, "Não foi possível resolver o servidor da mídia."); }
   if (!addresses.length || addresses.some(item => !publicAddress(item.address, item.family))) {
     fail(403, "O destino da mídia não passou na verificação de rede.");
   }
-  return url;
+  return { url, addresses };
+}
+
+function requestPinnedMedia(target, range, method) {
+  return new Promise((resolve, reject) => {
+    const pin = target.addresses[0];
+    const request = httpsRequest(target.url, {
+      method,
+      servername: target.url.hostname,
+      headers: { Range: range, "Accept-Encoding": "identity", "User-Agent": "BrisaPlay/1.16" },
+      lookup: (_host, options, callback) => {
+        if (options?.all) callback(null, [pin]);
+        else callback(null, pin.address, pin.family);
+      },
+    }, resolve);
+    request.setTimeout(25_000, () => request.destroy(new Error("Tempo esgotado ao ler a mídia.")));
+    request.on("error", reject);
+    request.end();
+  });
 }
 
 async function proxyMediaRange(req, res, account) {
@@ -156,47 +175,45 @@ async function proxyMediaRange(req, res, account) {
 
   let upstream;
   for (let redirects = 0; redirects <= 4; redirects++) {
-    target = await validateMediaTarget(target.href);
-    upstream = await fetch(target, {
-      method: req.method === "HEAD" ? "HEAD" : "GET",
-      redirect: "manual",
-      signal: AbortSignal.timeout(25_000),
-      headers: { Range: range, "Accept-Encoding": "identity", "User-Agent": "BrisaPlay/1.16" },
-    });
-    if (![301,302,303,307,308].includes(upstream.status)) break;
-    const location = upstream.headers.get("location");
-    await upstream.body?.cancel().catch(() => {});
+    target = await validateMediaTarget(target.url.href);
+    upstream = await requestPinnedMedia(target, range, req.method === "HEAD" ? "HEAD" : "GET");
+    const status = upstream.statusCode || 502;
+    if (![301,302,303,307,308].includes(status)) break;
+    const location = upstream.headers.location;
+    upstream.resume();
     if (!location || redirects === 4) fail(502, "A origem redirecionou a mídia muitas vezes.");
-    try { target = new URL(location, target); } catch { fail(502, "Redirecionamento de mídia inválido."); }
+    try { target = await validateMediaTarget(new URL(location, target.url).href); }
+    catch (error) { throw error; }
   }
 
-  if (upstream.status !== 206 && upstream.status !== 416) {
-    await upstream.body?.cancel().catch(() => {});
-    fail(upstream.status >= 400 && upstream.status <= 599 ? upstream.status : 502,
-      upstream.status === 200 ? "A origem não respeitou o intervalo HTTP; o download integral foi bloqueado."
+  const status = upstream.statusCode || 502;
+  if (status !== 206 && status !== 416) {
+    upstream.resume();
+    fail(status >= 400 && status <= 599 ? status : 502,
+      status === 200 ? "A origem não respeitou o intervalo HTTP; o download integral foi bloqueado."
         : "A origem não oferece leitura parcial de mídia.");
   }
-  const contentRange = upstream.headers.get("content-range") || "";
-  if (upstream.status === 206 && !/^bytes \d+-\d+\/\d+$/u.test(contentRange)) {
-    await upstream.body?.cancel().catch(() => {});
+  const contentRange = upstream.headers["content-range"] || "";
+  if (status === 206 && !/^bytes \d+-\d+\/\d+$/u.test(contentRange)) {
+    upstream.resume();
     fail(502, "A origem enviou um intervalo de mídia inválido.");
   }
-  const length = Number(upstream.headers.get("content-length") || 0);
+  const length = Number(upstream.headers["content-length"] || 0);
   if (length > 4 * 1024 * 1024) {
-    await upstream.body?.cancel().catch(() => {});
+    upstream.resume();
     fail(502, "A origem enviou um bloco maior que o permitido.");
   }
   const extra = {
-    "Content-Type": upstream.headers.get("content-type") || "application/octet-stream",
+    "Content-Type": upstream.headers["content-type"] || "application/octet-stream",
     "Accept-Ranges": "bytes",
     "Cache-Control": "private, no-store",
     ...(contentRange ? { "Content-Range": contentRange } : {}),
     ...(length ? { "Content-Length": String(length) } : {}),
   };
-  res.writeHead(upstream.status, { ...headers, ...extra });
-  if (req.method === "HEAD" || !upstream.body) { res.end(); return; }
+  res.writeHead(status, { ...headers, ...extra });
+  if (req.method === "HEAD") { upstream.resume(); res.end(); return; }
   try {
-    for await (const chunk of upstream.body) {
+    for await (const chunk of upstream) {
       if (!res.write(chunk)) await new Promise(resolve => res.once("drain", resolve));
     }
     res.end();
