@@ -129,7 +129,7 @@ async function validateMediaTarget(value) {
   let url;
   try { url = new URL(value); } catch { fail(400, "Endereço de mídia inválido."); }
   const host = url.hostname.replace(/\.$/u, "").toLowerCase();
-  if (url.protocol !== "https:" || url.port && url.port !== "443" || url.username || url.password
+  if (url.protocol !== "https:" || url.port && !["443", "8443", "8880"].includes(url.port) || url.username || url.password
       || url.hash || !host.includes(".") || isIP(host)
       || /\.(?:localhost|local|internal|invalid|test)$/iu.test(host)
       || host === "localhost" || host === origin.hostname) fail(403, "Destino de mídia não permitido.");
@@ -234,7 +234,7 @@ function throttle(key, max, window = 60_000) {
 }
 
 const playerDiagnosticEvents = new Set([
-  "source-selected", "playback-start", "loadedmetadata", "canplay", "play", "playing",
+  "source-selected", "playback-start", "legacy-decoder-start", "legacy-decoder-ready", "legacy-decoder-error", "loadedmetadata", "canplay", "play", "playing",
   "time-advance", "waiting", "stalled", "paused", "ended", "error", "hls-manifest", "hls-error",
   "first-frame", "frame-gap", "frame-resumed", "media-probe", "media-range-probe",
 ]);
