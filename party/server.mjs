@@ -54,6 +54,7 @@ const assets = new Map([
   ["/pwa.js", ["src/pwa.js", "text/javascript"]],
   ["/player-logos.js", ["src/player-logos.js", "text/javascript"]],
   ["/player.js", ["src/player.js", "text/javascript"]],
+  ["/legacy-decoder.js", ["src/legacy-decoder.js", "text/javascript"]],
   ["/party.js", ["src/party.js", "text/javascript"]],
   ["/hls.js", ["vendor/hls.js/hls.min.js", "text/javascript"]],
   ["/dash.js", ["vendor/dash.js/dash.mediaplayer.min.js", "text/javascript"]],
