@@ -2205,6 +2205,18 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
           ...(Number.isFinite(decoded) && decoded >= 0 ? { decodedVideoFrames: decoded } : {}),
           ...(Number.isFinite(dropped) && dropped >= 0 ? { legacyDroppedFrames: dropped } : {}),
           ...quality });
+        if (!diagnostic.rangeProbeStarted && !entry.local && !entry.hls && !entry.dash && !state.transport) {
+          diagnostic.rangeProbeStarted = true;
+          void probeMediaRange(entry.url, state.events.signal).then(result => {
+            if (session !== state || state.failed || !result || result.outcome === "cancelled") return;
+            playerDiagnostic(state, "media-range-probe", {
+              rangeOutcome: result.outcome,
+              rangeStatus: result.status || 0,
+              contentRangeVisible: result.contentRangeVisible === true,
+              rangeTotalBytes: result.totalBytes || 0,
+            });
+          });
+        }
       }
     }, 2_000);
   }
@@ -2689,6 +2701,36 @@ async function probeMedia(raw, signal) {
       acceptRanges: /bytes/iu.test(response.headers.get("accept-ranges") || "") };
   } catch {
     return { outcome: "cors-or-network-error" };
+  }
+}
+
+async function probeMediaRange(raw, signal) {
+  const url = makeSource(raw);
+  if (!url) return { outcome: "invalid-url" };
+  if (signal?.aborted) return { outcome: "cancelled" };
+  let response;
+  try {
+    response = await fetch(url.href, {
+      method: "GET",
+      headers: { Range: "bytes=0-1" },
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      signal: eitherSignal(signal, AbortSignal.timeout(2500)),
+    });
+    const contentRange = response.headers.get("content-range") || "";
+    const match = /^bytes\\s+0-1\\/(\\d+)$/iu.exec(contentRange.trim());
+    return {
+      outcome: response.status === 206 ? "partial"
+        : response.status === 200 ? "range-ignored" : "http-error",
+      status: response.status,
+      contentRangeVisible: Boolean(match),
+      totalBytes: match ? Number(match[1]) : 0,
+    };
+  } catch (error) {
+    if (signal?.aborted) return { outcome: "cancelled" };
+    return { outcome: error?.name === "TimeoutError" ? "timeout" : "cors-or-network-error" };
+  } finally {
+    try { await response?.body?.cancel(); } catch {}
   }
 }
 
