@@ -2090,7 +2090,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     automaticSources, isolated: !fromRoom && Boolean(entry.httpVideo), events: new AbortController() };
   state.diagnostics = { id: Array.from(crypto.getRandomValues(new Uint8Array(8)), value => value.toString(16).padStart(2, "0")).join(""),
     startedAt: performance.now(), events: [], sending: false, firstFrame: false, frameGap: false,
-    lastFrameAt: 0, playAt: 0, playTime: 0, timeAdvanced: false };
+    lastFrameAt: 0, playAt: 0, playTime: 0, clockTime: 0, clockAdvancedAt: 0, timeAdvanced: false };
   const source = entry.diagnosticSource || {};
   const engine = entry.hls ? entry.nativeHls ? "native-hls" : "hls.js"
     : entry.dash ? "dash.js" : entry.transport ? "native-transport"
@@ -2168,16 +2168,29 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     state.diagnostics.frameWatchdog = setInterval(() => {
       const diagnostic = state.diagnostics;
       if (session !== state || state.failed || video.paused || video.ended || document.hidden
-          || !diagnostic.playAt || diagnostic.frameGap || video.currentTime <= diagnostic.playTime + 1) return;
+          || !diagnostic.playAt || diagnostic.frameGap || video.seeking) return;
+      const now = performance.now();
+      if (video.currentTime > diagnostic.clockTime + .25) {
+        diagnostic.clockTime = video.currentTime;
+        diagnostic.clockAdvancedAt = now;
+        if (!diagnostic.timeAdvanced) {
+          diagnostic.timeAdvanced = true;
+          playerDiagnostic(state, "time-advance", { currentTime: video.currentTime, paused: video.paused,
+            width: video.videoWidth, height: video.videoHeight, readyState: video.readyState,
+            networkState: video.networkState });
+        }
+      }
       const lastFrame = diagnostic.lastFrameAt || diagnostic.playAt;
-      const gapMs = performance.now() - lastFrame;
-      if (gapMs >= 10_000) {
+      const gapMs = now - lastFrame;
+      // Require recent media-clock movement, so a restored seek position alone
+      // cannot be mistaken for audio/video playback progressing.
+      if (gapMs >= 10_000 && diagnostic.clockAdvancedAt && now - diagnostic.clockAdvancedAt <= 5_000) {
         diagnostic.frameGap = true;
         playerDiagnostic(state, "frame-gap", { gapMs, currentTime: video.currentTime,
           width: video.videoWidth, height: video.videoHeight, readyState: video.readyState,
           networkState: video.networkState });
       }
-    }, 4_000);
+    }, 2_000);
   }
 
   on("durationchange", () => {
@@ -2242,22 +2255,24 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
   });
   on("timeupdate", () => {
     if (rejectIncompleteVideo(state)) return;
-    const diagnostic = state.diagnostics;
-    if (diagnostic.playAt && !diagnostic.timeAdvanced && video.currentTime > diagnostic.playTime + 1) {
-      diagnostic.timeAdvanced = true;
-      playerDiagnostic(state, "time-advance", { currentTime: video.currentTime, paused: video.paused,
-        width: video.videoWidth, height: video.videoHeight, readyState: video.readyState,
-        networkState: video.networkState });
-    }
     rememberPosition(state);
     updateEpisodePrompts(state);
   });
   on("seeking", () => updateEpisodePrompts(state));
-  on("seeked", () => rememberPosition(state, true));
+  on("seeked", () => {
+    const diagnostic = state.diagnostics;
+    if (!video.paused) {
+      diagnostic.clockTime = video.currentTime;
+      diagnostic.clockAdvancedAt = 0;
+    }
+    rememberPosition(state, true);
+  });
   on("play", () => {
     const diagnostic = state.diagnostics;
     diagnostic.playAt = performance.now();
     diagnostic.playTime = video.currentTime;
+    diagnostic.clockTime = video.currentTime;
+    diagnostic.clockAdvancedAt = 0;
     diagnostic.timeAdvanced = false;
     playerDiagnostic(state, "play", { currentTime: video.currentTime, paused: video.paused,
       width: video.videoWidth, height: video.videoHeight, readyState: video.readyState });
