@@ -1790,6 +1790,8 @@ function detach() {
     clearInterval(old.diagnostics?.frameWatchdog);
     if (old.diagnostics?.frameCallback != null) video.cancelVideoFrameCallback?.(old.diagnostics.frameCallback);
     old.events.abort();
+    old.legacyRestore?.();
+    old.legacyPlayer?.destroy?.().catch(() => {});
     clearTimeout(old.stall);
     clearTimeout(old.startup);
     clearTimeout(old.retry);
@@ -1994,12 +1996,71 @@ function addCaption(state, content) {
   chooseSubtitle(state);
 }
 
+async function startLegacyDecoder(state) {
+  if (session !== state || state.failed || state.legacyAttempted || state.fromRoom && state.entry.mode !== "vod") return false;
+  state.legacyAttempted = true;
+  const position = Math.max(0, Number(video.currentTime) || state.position || 0);
+  playerDiagnostic(state, "legacy-decoder-start", { engine: "avbridge-wasm", currentTime: position });
+  status("Preparando decodificador alternativo…");
+  try {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    const { startLegacyDecoder: createLegacyPlayer } = await import("/legacy-decoder.js");
+    const player = await createLegacyPlayer(video, state.entry.url, { position, signal: state.events.signal });
+    if (session !== state || state.failed || state.events.signal.aborted) {
+      await player.destroy();
+      return true;
+    }
+    state.legacyPlayer = player;
+    const playDescriptor = Object.getOwnPropertyDescriptor(video, "play");
+    const pauseDescriptor = Object.getOwnPropertyDescriptor(video, "pause");
+    const nativePlay = () => HTMLMediaElement.prototype.play.call(video);
+    const nativePause = () => HTMLMediaElement.prototype.pause.call(video);
+    Object.defineProperty(video, "play", { configurable: true, value: () => {
+      state.playRequested = true;
+      return player.play().then(() => { video.dispatchEvent(new Event("playing")); });
+    }});
+    Object.defineProperty(video, "pause", { configurable: true, value: () => {
+      state.playRequested = false;
+      player.pause();
+      video.dispatchEvent(new Event("pause"));
+    }});
+    state.legacyRestore = () => {
+      if (playDescriptor) Object.defineProperty(video, "play", playDescriptor); else delete video.play;
+      if (pauseDescriptor) Object.defineProperty(video, "pause", pauseDescriptor); else delete video.pause;
+      void nativePlay; void nativePause;
+    };
+    player.on("timeupdate", () => video.dispatchEvent(new Event("timeupdate")));
+    player.on("ended", () => video.dispatchEvent(new Event("ended")));
+    player.on("ready", () => {
+      if (session !== state) return;
+      audioCover.hidden = true;
+      video.dispatchEvent(new Event("loadedmetadata"));
+      video.dispatchEvent(new Event("canplay"));
+      status("Vídeo reproduzido pelo decodificador alternativo.");
+    });
+    player.on("error", error => {
+      if (session === state && !state.failed) fail(state, "O decodificador alternativo não conseguiu reproduzir este vídeo: " + (error?.message || "erro desconhecido"), false);
+    });
+    if (state.playRequested !== false) await player.play();
+    playerDiagnostic(state, "legacy-decoder-ready", { engine: "avbridge-wasm", currentTime: player.getCurrentTime() });
+    return true;
+  } catch (error) {
+    playerDiagnostic(state, "legacy-decoder-error", { errorName: error?.name || "Error" });
+    if (session === state && !state.failed) status("O decodificador alternativo não conseguiu abrir esta fonte.", true);
+    return false;
+  }
+}
+
 function beginPlayback(state) {
   if (session !== state || state.failed || state.converting) return;
+  state.playRequested = true;
   playerDiagnostic(state, "playback-start", { currentTime: video.currentTime, paused: video.paused,
     width: video.videoWidth, height: video.videoHeight });
   armStall(state, 25_000);
-  video.play().catch(error => {
+  const playback = state.legacyPlayer ? state.legacyPlayer.play() : video.play();
+  playback.catch(error => {
     if (session !== state || state.failed || error.name !== "NotAllowedError") return;
     clearStall(state);
     clearTimeout(state.startup);
@@ -2349,6 +2410,10 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     if (entry.local && code === MediaError.MEDIA_ERR_DECODE) {
       fail(state, "O Brisa não conseguiu decodificar este arquivo de vídeo.", false);
       return;
+    }
+    if (code === MediaError.MEDIA_ERR_DECODE && !entry.local && !entry.hls && !entry.dash
+        && !state.transport && !entry.audio && entry.mode === "vod" && !state.legacyAttempted) {
+      if (await startLegacyDecoder(state)) return;
     }
     if (state.hls || state.dash || state.transport) return;
     if (entry.officialPage) {
