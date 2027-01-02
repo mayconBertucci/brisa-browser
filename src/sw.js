@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE = "brisa-play-shell-v8";
+const CACHE = "brisa-play-shell-v9";
 const SHELL = [
   "/brisa-play/",
   "/center.css",
@@ -66,6 +66,18 @@ self.addEventListener("fetch", event => {
   if (STATIC.has(url.pathname)) {
     event.respondWith((async () => {
       const cached = await caches.match(request);
+      if (url.pathname === "/player.js") {
+        try {
+          const response = await fetch(request);
+          if (response.ok && response.type === "basic") {
+            const cache = await caches.open(CACHE);
+            await cache.put(request, response.clone());
+          }
+          return response;
+        } catch {
+          return cached || Response.error();
+        }
+      }
       const update = fetch(request).then(async response => {
         if (response.ok && response.type === "basic") {
           const cache = await caches.open(CACHE);
