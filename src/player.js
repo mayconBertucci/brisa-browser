@@ -2035,6 +2035,8 @@ async function startLegacyDecoder(state) {
     player.on("ended", () => video.dispatchEvent(new Event("ended")));
     player.on("ready", () => {
       if (session !== state) return;
+      state.diagnostics.firstFrame = true;
+      state.diagnostics.lastFrameAt = performance.now();
       audioCover.hidden = true;
       video.dispatchEvent(new Event("loadedmetadata"));
       video.dispatchEvent(new Event("canplay"));
@@ -2043,7 +2045,11 @@ async function startLegacyDecoder(state) {
     player.on("error", error => {
       if (session === state && !state.failed) fail(state, "O decodificador alternativo não conseguiu reproduzir este vídeo: " + (error?.message || "erro desconhecido"), false);
     });
-    if (state.playRequested !== false) await player.play();
+    if (state.playRequested !== false) {
+      video.dispatchEvent(new Event("play"));
+      await player.play();
+      video.dispatchEvent(new Event("playing"));
+    }
     playerDiagnostic(state, "legacy-decoder-ready", { engine: "avbridge-wasm", currentTime: player.getCurrentTime() });
     return true;
   } catch (error) {
@@ -2230,7 +2236,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     // broken audio/video streams advance audio without ever reaching "playing".
     state.diagnostics.frameWatchdog = setInterval(() => {
       const diagnostic = state.diagnostics;
-      if (session !== state || state.failed || video.paused || video.ended || document.hidden
+      if (session !== state || state.failed || state.legacyPlayer || video.paused || video.ended || document.hidden
           || !diagnostic.playAt || diagnostic.frameGap || video.seeking) return;
       const now = performance.now();
       if (video.currentTime > diagnostic.clockTime + .25) {
@@ -2266,6 +2272,18 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
           ...(Number.isFinite(decoded) && decoded >= 0 ? { decodedVideoFrames: decoded } : {}),
           ...(Number.isFinite(dropped) && dropped >= 0 ? { legacyDroppedFrames: dropped } : {}),
           ...quality });
+        // Some Chromium builds silently discard MPEG-4 Part 2 while AAC keeps
+        // advancing. No MediaError is fired in that case, so escalate when the
+        // media clock moves but the browser has never presented a video frame.
+        if (!diagnostic.firstFrame && !video.videoWidth && !state.legacyAttempted
+            && !entry.local && !state.isolated && !entry.audio && entry.mode === "vod") {
+          void startLegacyDecoder(state).then(started => {
+            if (!started && session === state && !state.failed) {
+              fail(state, "O navegador não conseguiu decodificar o vídeo. O decodificador alternativo também não conseguiu abrir esta fonte.", false);
+            }
+          });
+          return;
+        }
         if (!diagnostic.rangeProbeStarted && !entry.local && !entry.hls && !entry.dash && !state.transport) {
           diagnostic.rangeProbeStarted = true;
           void probeMediaRange(entry.url).then(result => {
