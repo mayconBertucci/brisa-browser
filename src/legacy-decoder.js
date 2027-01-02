@@ -21,6 +21,12 @@ function rangedMediaFetch(sourceUrl, sourceHeaders) {
         && typeof navigator !== "undefined" && navigator.userAgent) {
       relayHeaders["user-agent"] = navigator.userAgent.slice(0, 512);
     }
+    if (!Object.keys(relayHeaders).some(name => name.toLowerCase() === "referer")) {
+      relayHeaders.referer = location.origin + "/";
+    }
+    if (!Object.keys(relayHeaders).some(name => name.toLowerCase() === "accept")) {
+      relayHeaders.accept = "*/*";
+    }
     if (Object.keys(relayHeaders).length) headers.set("X-Brisa-Source-Headers", JSON.stringify(relayHeaders));
     const response = await fetch(targetUrl, {
       method: "GET",
