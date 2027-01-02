@@ -2007,7 +2007,7 @@ async function startLegacyDecoder(state) {
     video.removeAttribute("src");
     video.load();
     const { startLegacyDecoder: createLegacyPlayer } = await import("/legacy-decoder.js");
-    const player = await createLegacyPlayer(video, state.entry.url, { position, signal: state.events.signal, sourceHeaders: state.entry.proxyHeaders || null });
+    const player = await createLegacyPlayer(video, state.entry.url, { position, signal: state.events.signal, sourceHeaders: state.entry.proxyHeaders || null, onDiagnostic: (name, data) => playerDiagnostic(state, name, data) });
     if (session !== state || state.failed || state.events.signal.aborted) {
       await player.destroy();
       return true;
