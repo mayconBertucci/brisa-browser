@@ -2188,9 +2188,23 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
       // cannot be mistaken for audio/video playback progressing.
       if (gapMs >= 10_000 && diagnostic.clockAdvancedAt && now - diagnostic.clockAdvancedAt <= 5_000) {
         diagnostic.frameGap = true;
+        let quality = {};
+        try {
+          const value = video.getVideoPlaybackQuality?.();
+          if (value) quality = {
+            totalVideoFrames: value.totalVideoFrames,
+            droppedVideoFrames: value.droppedVideoFrames,
+            corruptedVideoFrames: value.corruptedVideoFrames,
+          };
+        } catch {}
+        const decoded = Number(video.webkitDecodedFrameCount);
+        const dropped = Number(video.webkitDroppedFrameCount);
         playerDiagnostic(state, "frame-gap", { gapMs, currentTime: video.currentTime,
           width: video.videoWidth, height: video.videoHeight, readyState: video.readyState,
-          networkState: video.networkState });
+          networkState: video.networkState,
+          ...(Number.isFinite(decoded) && decoded >= 0 ? { decodedVideoFrames: decoded } : {}),
+          ...(Number.isFinite(dropped) && dropped >= 0 ? { legacyDroppedFrames: dropped } : {}),
+          ...quality });
       }
     }, 2_000);
   }
