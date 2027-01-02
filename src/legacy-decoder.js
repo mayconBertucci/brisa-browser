@@ -29,21 +29,24 @@ function rangedMediaFetch(sourceUrl) {
 
 export async function startLegacyDecoder(video, sourceUrl, options = {}) {
   const { createPlayer } = await loadAvbridge();
-  const player = await createPlayer({
-    source: sourceUrl,
-    target: video,
-    initialStrategy: "fallback",
-    autoEscalate: false,
-    backgroundBehavior: "continue",
-    cacheBytes: 4 * 1024 * 1024,
-    fetchFn: rangedMediaFetch(sourceUrl),
-  });
-  if (options.signal?.aborted) {
-    await player.destroy();
-    throw new DOMException("Playback cancelled", "AbortError");
+  let player;
+  try {
+    player = await createPlayer({
+      source: sourceUrl,
+      target: video,
+      initialStrategy: "fallback",
+      autoEscalate: false,
+      backgroundBehavior: "continue",
+      cacheBytes: 4 * 1024 * 1024,
+      fetchFn: rangedMediaFetch(sourceUrl),
+    });
+    if (options.signal?.aborted) throw new DOMException("Playback cancelled", "AbortError");
+    if (Number.isFinite(options.position) && options.position > 0) {
+      await player.seek(options.position);
+    }
+    return player;
+  } catch (error) {
+    await player?.destroy?.().catch(() => {});
+    throw error;
   }
-  if (Number.isFinite(options.position) && options.position > 0) {
-    await player.seek(options.position);
-  }
-  return player;
 }
