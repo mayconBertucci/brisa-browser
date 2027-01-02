@@ -2207,8 +2207,8 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
           ...quality });
         if (!diagnostic.rangeProbeStarted && !entry.local && !entry.hls && !entry.dash && !state.transport) {
           diagnostic.rangeProbeStarted = true;
-          void probeMediaRange(entry.url, state.events.signal).then(result => {
-            if (session !== state || state.failed || !result || result.outcome === "cancelled") return;
+          void probeMediaRange(entry.url).then(result => {
+            if (!result || result.outcome === "cancelled") return;
             playerDiagnostic(state, "media-range-probe", {
               rangeOutcome: result.outcome,
               rangeStatus: result.status || 0,
@@ -2967,7 +2967,7 @@ function playerDiagnostic(state, name, data = {}) {
   const diagnostic = state?.diagnostics;
   if (!diagnostic) return;
   diagnostic.events.push({ name, t: Math.max(0, Math.round(performance.now() - diagnostic.startedAt)), data });
-  if (diagnostic.events.length >= 3 || ["playing", "error", "hls-manifest", "frame-gap", "frame-resumed"].includes(name)) {
+  if (diagnostic.events.length >= 3 || ["playing", "error", "hls-manifest", "frame-gap", "frame-resumed", "media-range-probe"].includes(name)) {
     flushPlayerDiagnostics(state);
   }
 }
