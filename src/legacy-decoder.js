@@ -28,6 +28,33 @@ function rangedMediaFetch(sourceUrl, sourceHeaders) {
       relayHeaders.accept = "*/*";
     }
     if (Object.keys(relayHeaders).length) headers.set("X-Brisa-Source-Headers", JSON.stringify(relayHeaders));
+    const hasSourceHeaders = Object.keys(relayHeaders).length > 0;
+    // Prefer a browser-originated Range request when the addon did not supply
+    // credentials. Some media hosts reject server-side relays by IP reputation,
+    // while allowing the user's browser to read the same public media URL.
+    if (!hasSourceHeaders && raw) {
+      try {
+        const directHeaders = new Headers();
+        const range = headers.get("Range");
+        if (range) directHeaders.set("Range", range);
+        const accept = headers.get("Accept");
+        if (accept) directHeaders.set("Accept", accept);
+        const direct = await fetch(raw, {
+          method: "GET",
+          mode: "cors",
+          credentials: "omit",
+          cache: "no-store",
+          redirect: "follow",
+          headers: directHeaders,
+          signal: init.signal,
+        });
+        if (direct.status === 206) return direct;
+        await direct.body?.cancel();
+      } catch (error) {
+        if (error?.name === "AbortError") throw error;
+        // A CORS/network failure falls back to the authenticated same-origin relay.
+      }
+    }
     const response = await fetch(targetUrl, {
       method: "GET",
       headers,
