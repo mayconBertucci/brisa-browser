@@ -16,9 +16,12 @@ function rangedMediaFetch(sourceUrl, sourceHeaders) {
     const headers = new Headers(input instanceof Request ? input.headers : undefined);
     new Headers(init.headers || {}).forEach((value, key) => headers.set(key, value));
     if (!headers.has("Range")) headers.set("Range", "bytes=0-0");
-    if (sourceHeaders && typeof sourceHeaders === "object") {
-      headers.set("X-Brisa-Source-Headers", JSON.stringify(sourceHeaders));
+    const relayHeaders = sourceHeaders && typeof sourceHeaders === "object" ? { ...sourceHeaders } : {};
+    if (!Object.keys(relayHeaders).some(name => name.toLowerCase() === "user-agent")
+        && typeof navigator !== "undefined" && navigator.userAgent) {
+      relayHeaders["user-agent"] = navigator.userAgent.slice(0, 512);
     }
+    if (Object.keys(relayHeaders).length) headers.set("X-Brisa-Source-Headers", JSON.stringify(relayHeaders));
     const response = await fetch(targetUrl, {
       method: "GET",
       headers,
