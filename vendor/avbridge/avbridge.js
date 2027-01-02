@@ -31,7 +31,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-LUFA47FP.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-LUFA47FP.js
 function mergeFetchInit(base, extra) {
   if (!base && !extra) return void 0;
   return {
@@ -47,11 +47,11 @@ function fetchWith(transport) {
   return transport?.fetchFn ?? globalThis.fetch;
 }
 var init_chunk_LUFA47FP = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-LUFA47FP.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-LUFA47FP.js"() {
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-QO4YDIMO.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-QO4YDIMO.js
 function isInMemorySource(source) {
   return source.kind === "blob";
 }
@@ -209,7 +209,7 @@ async function readBlobBytes(blob, limit) {
 }
 var AvbridgeError, ERR_PROBE_FAILED, ERR_PROBE_UNKNOWN_CONTAINER, ERR_PROBE_FETCH_FAILED, ERR_CODEC_NOT_SUPPORTED, ERR_STRATEGY_FAILED, ERR_ALL_STRATEGIES_EXHAUSTED, ERR_PLAYER_NOT_READY, ERR_RANGE_NOT_SUPPORTED, ERR_FETCH_FAILED, ERR_LIBAV_NOT_REACHABLE, ERR_MSE_NOT_SUPPORTED, ERR_MSE_CODEC_NOT_SUPPORTED, ERR_TRANSCODE_ABORTED, ERR_TRANSCODE_UNSUPPORTED_COMBO, ERR_TRANSCODE_DECODE, ERR_CONTAINER_NOT_SUPPORTED, SNIFF_BYTES_NEEDED, URL_SNIFF_RANGE_BYTES;
 var init_chunk_QO4YDIMO = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-QO4YDIMO.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-QO4YDIMO.js"() {
     init_chunk_LUFA47FP();
     AvbridgeError = class extends Error {
       constructor(code, message, recovery, options) {
@@ -242,7 +242,7 @@ var init_chunk_QO4YDIMO = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/misc.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/misc.js
 function assert(x) {
   if (!x) {
     throw new Error("Assertion failed.");
@@ -250,8 +250,15 @@ function assert(x) {
 }
 var DEG_TO_RAD, RAD_TO_DEG, normalizeRotation, IDENTITY_MATRIX, centeredTransformationMatrix, extractRotationFromMatrix, matrixIsFlipped, rotationMatrix, translationMatrix, scaleMatrix, multiplyMatrices, composeRotationAndFlip, last, isU32, isI32, readExpGolomb, writeExpGolomb, readSignedExpGolomb, toUint8Array, toDataView, TextEncoder, TextDecoder, textDecoder, strictTextDecoder, textEncoder, isIso88591Compatible, invertObject, COLOR_PRIMARIES_MAP, COLOR_PRIMARIES_MAP_INVERSE, TRANSFER_CHARACTERISTICS_MAP, TRANSFER_CHARACTERISTICS_MAP_INVERSE, MATRIX_COEFFICIENTS_MAP, MATRIX_COEFFICIENTS_MAP_INVERSE, colorSpaceIsComplete, colorSpaceIsEmpty, EMPTY_COLOR_SPACE, isAllowSharedBufferSource, AsyncMutex, HEX_STRING_REGEX, bytesToHexString, hexStringToBytes, reverseBitsU32, binarySearchExact, binarySearchLessOrEqual, insertSorted, promiseWithResolvers, removeItem, findLast, findLastIndex, toAsyncIterator, validateAnyIterable, assertNever, getUint24, getInt24, setUint24, setInt24, setInt64, mapAsyncGenerator, clamp, lerp, modEuclid, UNDETERMINED_LANGUAGE, roundIfAlmostInteger, roundToMultiple, roundToDivisor, floorToMultiple, floorToDivisor, ilog, popcount, ISO_639_2_REGEX, isIso639Dash2LanguageCode, SECOND_TO_MICROSECOND_FACTOR, mergeRequestInit, normalizeHeaders, retriedFetch, computeRationalApproximation, CallSerializer, isWebKitCache, isWebKit, isFirefoxCache, isFirefox, isChromiumCache, isChromium, chromiumVersionCache, getChromiumVersion, isAndroidCache, isAndroid, missingWebCodecsClassMessage, isCodecReclaimedError, NativePromiseConstructor, isThenable, coalesceIndex, closedIntervalsOverlap, keyValueIterator, imageMimeTypeToExtension, base64ToBytes, bytesToBase64, uint8ArraysAreEqual, polyfillSymbolDispose, isNumber, joinPaths, getQueryParameter, arrayCount, arrayArgmin, arrayArgmax, simplifyRational, validateRectangle, unthrottledTimerWorker, nextUnthrottledTimerId, unthrottledTimeoutCallbacks, unthrottledIntervalCallbacks, shouldUseNativeTimers, unthrottledTimerWorkerCode, getUnthrottledTimerWorker, workerBlobUrls, createWorker, setIntervalUnthrottled, clearIntervalUnthrottled, wait, toArray, EventEmitter, ceilToMultipleOfTwo, ConcurrentRunner, isRecordStringString, createUtcDate, ISO_SUFFIX_REGEX, parseIsoSuffix;
 var init_misc = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/misc.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/misc.js"() {
     init_logging();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     DEG_TO_RAD = Math.PI / 180;
     RAD_TO_DEG = 180 / Math.PI;
     normalizeRotation = (rotation) => {
@@ -1453,11 +1460,18 @@ var init_misc = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/logging.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/logging.js
 var LogLevel, Logging;
 var init_logging = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/logging.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/logging.js"() {
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     (function(LogLevel2) {
       LogLevel2[LogLevel2["Silent"] = 0] = "Silent";
       LogLevel2[LogLevel2["Errors"] = 1] = "Errors";
@@ -1512,11 +1526,18 @@ var init_logging = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/metadata.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/metadata.js
 var RichImageData, AttachedFile, validateMetadataTags, metadataTagsAreEmpty, DEFAULT_TRACK_DISPOSITION, validateTrackDisposition;
 var init_metadata = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/metadata.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/metadata.js"() {
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     RichImageData = class {
       /** Creates a new {@link RichImageData}. */
       constructor(data, mimeType) {
@@ -1677,10 +1698,17 @@ var init_metadata = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/shared/bitstream.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/shared/bitstream.js
 var Bitstream;
 var init_bitstream = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/shared/bitstream.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/shared/bitstream.js"() {
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     Bitstream = class _Bitstream {
       constructor(bytes2) {
         this.bytes = bytes2;
@@ -1754,11 +1782,18 @@ var init_bitstream = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/shared/aac-misc.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/shared/aac-misc.js
 var aacFrequencyTable, aacChannelMap, generalAudioObjectTypes, parseAacAudioSpecificConfig, readAacObjectType, readAacSamplingFrequency, buildAacAudioSpecificConfig, writeAacObjectType, writeAacSamplingFrequency, findAacFrequencyIndex, buildAdtsHeaderTemplate, getMaxPceByteLength, writeAacProgramConfigElement, writeAdtsFrameLength, readAdtsProgramConfigElement, readAacProgramConfigElement, getAacProgramConfigElementChannelCount;
 var init_aac_misc = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/shared/aac-misc.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/shared/aac-misc.js"() {
     init_bitstream();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     aacFrequencyTable = [
       96e3,
       88200,
@@ -2122,10 +2157,17 @@ var init_aac_misc = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/shared/mp3-misc.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/shared/mp3-misc.js
 var MP3_FRAME_HEADER_SIZE, MP3_DECODER_DELAY, SAMPLING_RATES, KILOBIT_RATES, XING, INFO, VBRI, computeMp3FrameSize, computeAverageMp3FrameSize, getXingOffset, readMp3FrameHeader, encodeSynchsafe, decodeSynchsafe, XingFlags, getMp3ChannelCount;
 var init_mp3_misc = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/shared/mp3-misc.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/shared/mp3-misc.js"() {
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     MP3_FRAME_HEADER_SIZE = 4;
     MP3_DECODER_DELAY = 529;
     SAMPLING_RATES = [44100, 48e3, 32e3];
@@ -2411,36 +2453,64 @@ var init_mp3_misc = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/shared/ac3-misc.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/shared/ac3-misc.js
 var AC3_SAMPLE_RATES, EAC3_REDUCED_SAMPLE_RATES;
 var init_ac3_misc = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/shared/ac3-misc.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/shared/ac3-misc.js"() {
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     AC3_SAMPLE_RATES = [48e3, 44100, 32e3];
     EAC3_REDUCED_SAMPLE_RATES = [24e3, 22050, 16e3];
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/shared/truehd-misc.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/shared/truehd-misc.js
 var TRUEHD_MAJOR_SYNC_WORD;
 var init_truehd_misc = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/shared/truehd-misc.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/shared/truehd-misc.js"() {
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     TRUEHD_MAJOR_SYNC_WORD = 4168249274;
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/version.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/version.js
 var VERSION, VERSIONED_NAME;
 var init_version = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/version.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/version.js"() {
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     VERSION = "1.66.8";
     VERSIONED_NAME = `Mediabunny v${VERSION}`;
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/demuxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/demuxer.js
 var Demuxer;
 var init_demuxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/demuxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/demuxer.js"() {
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     Demuxer = class {
       constructor(input) {
         this.input = input;
@@ -2451,11 +2521,18 @@ var init_demuxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/packet.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/packet.js
 var PLACEHOLDER_DATA, EncodedPacket;
 var init_packet = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/packet.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/packet.js"() {
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     PLACEHOLDER_DATA = /* @__PURE__ */ new Uint8Array(0);
     EncodedPacket = class _EncodedPacket {
       /** Creates a new {@link EncodedPacket} from raw bytes and timing information. */
@@ -2618,11 +2695,18 @@ var init_packet = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-misc.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-misc.js
 var TIMESTAMP_OFFSET, buildIsobmffMimeType, parsePsshBoxContents, psshBoxesAreEqual;
 var init_isobmff_misc = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-misc.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-misc.js"() {
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     TIMESTAMP_OFFSET = 2082844800;
     buildIsobmffMimeType = (info) => {
       const base = info.hasVideo ? "video/" : info.hasAudio ? "audio/" : "application/";
@@ -2681,13 +2765,20 @@ var init_isobmff_misc = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-reader.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-reader.js
 var MIN_BOX_HEADER_SIZE, MAX_BOX_HEADER_SIZE, readBoxHeader, readFixed_16_16, readFixed_2_30, readIsomVariableInteger, readEsDescriptor, readMetadataStringShort, readDataBox;
 var init_isobmff_reader = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-reader.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-reader.js"() {
     init_metadata();
     init_misc();
     init_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     MIN_BOX_HEADER_SIZE = 8;
     MAX_BOX_HEADER_SIZE = 16;
     readBoxHeader = (slice) => {
@@ -2803,12 +2894,19 @@ var init_isobmff_reader = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/aes.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/aes.js
 var AES_128_BLOCK_SIZE, Te4, Td0, Td1, Td2, Td3, Td4, rcon, tablesGenerated, generateAesTables, Aes128CbcContext, createAes128CbcDecryptStream;
 var init_aes = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/aes.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/aes.js"() {
     init_misc();
     init_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     AES_128_BLOCK_SIZE = 16;
     Te4 = new Uint32Array(256);
     Td0 = new Uint32Array(256);
@@ -3006,10 +3104,10 @@ var init_aes = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-demuxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-demuxer.js
 var TRUEHD_CHANNEL_ASSIGNMENT_COUNTS, MAX_BOX_NESTING_DEPTH, IsobmffDemuxer, IsobmffTrackBacking, IsobmffVideoTrackBacking, IsobmffAudioTrackBacking, getSampleIndexForTimestamp, getKeyframeSampleIndexForTimestamp, getInFileSampleCount, getSampleInfo, performPresentationTimeLookup, getNextPresentationTimestamp, findFirstSampleInEntry, getDecodeTimestamp, getNextKeyframeIndexForSample, offsetFragmentTrackDataByTimestamp, readMatrix, applySpsPixelAspectRatio, capEntryCounts, getOrCreateEncryptionAuxInfo, resolveEncryptionAuxInfo, getDefaultSampleEncryption, decryptSample, decryptCtr, decryptCbcs, collectCryptRanges;
 var init_isobmff_demuxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-demuxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-demuxer.js"() {
     init_aac_misc();
     init_codec();
     init_codec_data();
@@ -3024,6 +3122,13 @@ var init_isobmff_demuxer = __esm({
     init_bitstream();
     init_aes();
     init_logging();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     TRUEHD_CHANNEL_ASSIGNMENT_COUNTS = [2, 1, 1, 2, 2, 2, 2, 1, 1, 2, 2, 1, 1];
     MAX_BOX_NESTING_DEPTH = 64;
     IsobmffDemuxer = class _IsobmffDemuxer extends Demuxer {
@@ -6490,7 +6595,7 @@ var init_isobmff_demuxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/matroska/ebml.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/matroska/ebml.js
 function assertDefinedSize(size) {
   if (size === void 0) {
     throw new Error("Undefined element size is used in a place where it is not supported.");
@@ -6498,9 +6603,16 @@ function assertDefinedSize(size) {
 }
 var EBMLFloat32, EBMLFloat64, EBMLSignedInt, EBMLUnicodeString, EBMLId, LEVEL_0_EBML_IDS, LEVEL_1_EBML_IDS, LEVEL_0_AND_1_EBML_IDS, measureUnsignedInt, measureUnsignedBigInt, measureSignedInt, measureVarInt, EBMLWriter, measureEBML, EBML_DATE_EPOCH, MAX_VAR_INT_SIZE, MIN_HEADER_SIZE, MAX_HEADER_SIZE, readVarIntSize, readVarInt, readUnsignedInt, readUnsignedBigInt, readSignedBigInt, readElementId, readElementSize, readElementHeader, readAsciiString, readUnicodeString, readFloat, searchForNextElementId, resync, CODEC_STRING_MAP;
 var init_ebml = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/matroska/ebml.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/matroska/ebml.js"() {
     init_misc();
     init_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     EBMLFloat32 = class {
       constructor(value) {
         this.value = value;
@@ -7147,10 +7259,17 @@ var init_ebml = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/matroska/matroska-misc.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/matroska/matroska-misc.js
 var buildMatroskaMimeType;
 var init_matroska_misc = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/matroska/matroska-misc.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/matroska/matroska-misc.js"() {
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     buildMatroskaMimeType = (info) => {
       const base = info.hasVideo ? "video/" : info.hasAudio ? "audio/" : "application/";
       let string = base + (info.isWebM ? "webm" : "x-matroska");
@@ -7163,10 +7282,10 @@ var init_matroska_misc = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/matroska/matroska-demuxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/matroska/matroska-demuxer.js
 var BlockLacing, ContentEncodingScope, ContentCompAlgo, METADATA_ELEMENTS, MAX_RESYNC_LENGTH, MAX_ELEMENT_NESTING_DEPTH, MatroskaDemuxer, MatroskaTrackBacking, getBlockFrameTimestamp, MatroskaVideoTrackBacking, MatroskaAudioTrackBacking;
 var init_matroska_demuxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/matroska/matroska-demuxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/matroska/matroska-demuxer.js"() {
     init_codec_data();
     init_codec();
     init_demuxer();
@@ -7178,6 +7297,13 @@ var init_matroska_demuxer = __esm({
     init_matroska_misc();
     init_aac_misc();
     init_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     (function(BlockLacing2) {
       BlockLacing2[BlockLacing2["None"] = 0] = "None";
       BlockLacing2[BlockLacing2["Xiph"] = 1] = "Xiph";
@@ -9627,14 +9753,21 @@ var init_matroska_demuxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/id3.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/id3.js
 var Id3V2HeaderFlags, Id3V2TextEncoding, ID3_V1_TAG_SIZE, ID3_V2_HEADER_SIZE, ID3_V1_GENRES, parseId3V1Tag, readId3V1String, skipId3V2Tags, readId3V2Header, parseId3V2Tag, Id3V2Reader, Id3V2Writer;
 var init_id3 = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/id3.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/id3.js"() {
     init_mp3_misc();
     init_logging();
     init_misc();
     init_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     (function(Id3V2HeaderFlags2) {
       Id3V2HeaderFlags2[Id3V2HeaderFlags2["Unsynchronisation"] = 128] = "Unsynchronisation";
       Id3V2HeaderFlags2[Id3V2HeaderFlags2["ExtendedHeader"] = 64] = "ExtendedHeader";
@@ -10736,14 +10869,21 @@ var init_id3 = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mp3/mp3-reader.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mp3/mp3-reader.js
 var readConfirmedMp3FrameHeader, readNextMp3FrameHeader;
 var init_mp3_reader = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mp3/mp3-reader.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mp3/mp3-reader.js"() {
     init_mp3_misc();
     init_id3();
     init_misc();
     init_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     readConfirmedMp3FrameHeader = async (reader, startPos, searchLength, ref) => {
       let currentPos = startPos;
       while (true) {
@@ -10810,10 +10950,10 @@ var init_mp3_reader = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mp3/mp3-demuxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mp3/mp3-demuxer.js
 var APE_TAG_FOOTER_SIZE, Mp3Demuxer, Mp3AudioTrackBacking;
 var init_mp3_demuxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mp3/mp3-demuxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mp3/mp3-demuxer.js"() {
     init_demuxer();
     init_metadata();
     init_misc();
@@ -10823,6 +10963,13 @@ var init_mp3_demuxer = __esm({
     init_mp3_reader();
     init_logging();
     init_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     APE_TAG_FOOTER_SIZE = 32;
     Mp3Demuxer = class extends Demuxer {
       constructor(input) {
@@ -11209,12 +11356,19 @@ var init_mp3_demuxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/ogg/ogg-misc.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/ogg/ogg-misc.js
 var OGGS, OGG_CRC_POLYNOMIAL, OGG_CRC_TABLE, computeOggPageCrc, extractSampleMetadata, buildOggMimeType;
 var init_ogg_misc = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/ogg/ogg-misc.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/ogg/ogg-misc.js"() {
     init_codec_data();
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     OGGS = 1399285583;
     OGG_CRC_POLYNOMIAL = 79764919;
     OGG_CRC_TABLE = new Uint32Array(256);
@@ -11280,12 +11434,19 @@ var init_ogg_misc = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/ogg/ogg-reader.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/ogg/ogg-reader.js
 var MIN_PAGE_HEADER_SIZE, MAX_PAGE_HEADER_SIZE, MAX_PAGE_SIZE, readPageHeader, findNextPageHeader;
 var init_ogg_reader = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/ogg/ogg-reader.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/ogg/ogg-reader.js"() {
     init_reader();
     init_ogg_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     MIN_PAGE_HEADER_SIZE = 27;
     MAX_PAGE_HEADER_SIZE = 27 + 255;
     MAX_PAGE_SIZE = MAX_PAGE_HEADER_SIZE + 255 * 255;
@@ -11355,10 +11516,10 @@ var init_ogg_reader = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/ogg/ogg-demuxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/ogg/ogg-demuxer.js
 var MAX_LOGICAL_BITSTREAMS, VORBIS_IDENTIFICATION_HEADER_SIZE, OPUS_IDENTIFICATION_HEADER_MIN_SIZE, OggDemuxer, OggAudioTrackBacking, findPacketStartPosition, findPreviousPacketEndPosition;
 var init_ogg_demuxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/ogg/ogg-demuxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/ogg/ogg-demuxer.js"() {
     init_codec();
     init_codec_data();
     init_demuxer();
@@ -11368,6 +11529,13 @@ var init_ogg_demuxer = __esm({
     init_reader();
     init_ogg_misc();
     init_ogg_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     MAX_LOGICAL_BITSTREAMS = 64;
     VORBIS_IDENTIFICATION_HEADER_SIZE = 30;
     OPUS_IDENTIFICATION_HEADER_MIN_SIZE = 19;
@@ -12124,16 +12292,23 @@ var init_ogg_demuxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/wave/wave-demuxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/wave/wave-demuxer.js
 var WaveFormat, WaveDemuxer, PACKET_SIZE_IN_FRAMES, WaveAudioTrackBacking;
 var init_wave_demuxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/wave/wave-demuxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/wave/wave-demuxer.js"() {
     init_demuxer();
     init_metadata();
     init_misc();
     init_packet();
     init_reader();
     init_id3();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     (function(WaveFormat2) {
       WaveFormat2[WaveFormat2["PCM"] = 1] = "PCM";
       WaveFormat2[WaveFormat2["IEEE_FLOAT"] = 3] = "IEEE_FLOAT";
@@ -12614,10 +12789,10 @@ var init_wave_demuxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/adts/adts-demuxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/adts/adts-demuxer.js
 var SAMPLES_PER_AAC_FRAME, AdtsDemuxer, AdtsAudioTrackBacking;
 var init_adts_demuxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/adts/adts-demuxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/adts/adts-demuxer.js"() {
     init_aac_misc();
     init_demuxer();
     init_id3();
@@ -12627,6 +12802,13 @@ var init_adts_demuxer = __esm({
     init_reader();
     init_logging();
     init_adts_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     SAMPLES_PER_AAC_FRAME = 1024;
     AdtsDemuxer = class extends Demuxer {
       constructor(input) {
@@ -12901,13 +13083,20 @@ var init_adts_demuxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/flac/flac-misc.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/flac/flac-misc.js
 var getBlockSizeOrUncommon, getSampleRateOrUncommon, readCodedNumber, readBlockSize, readSampleRate, calculateCrc8;
 var init_flac_misc = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/flac/flac-misc.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/flac/flac-misc.js"() {
     init_bitstream();
     init_misc();
     init_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     getBlockSizeOrUncommon = (bits) => {
       if (bits === 0) {
         return null;
@@ -13037,10 +13226,10 @@ var init_flac_misc = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/flac/flac-demuxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/flac/flac-demuxer.js
 var FlacDemuxer, FlacAudioTrackBacking;
 var init_flac_demuxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/flac/flac-demuxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/flac/flac-demuxer.js"() {
     init_codec_data();
     init_demuxer();
     init_misc();
@@ -13050,6 +13239,13 @@ var init_flac_demuxer = __esm({
     init_flac_misc();
     init_bitstream();
     init_id3();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     FlacDemuxer = class extends Demuxer {
       constructor(input) {
         super(input);
@@ -13512,11 +13708,18 @@ var init_flac_demuxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-misc.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-misc.js
 var MPEG_TS_TIMESCALE, TIMESTAMP_MODULUS, TS_PACKET_SIZE, TS_PACKET_LAYOUTS, MAX_TS_PACKET_STRIDE, MIN_TS_PACKET_LAYOUT_DETECTION_LENGTH, MAX_TS_PACKET_LAYOUT_DETECTION_LENGTH, detectTsPacketLayout, buildMpegTsMimeType, secondsToMpegTsTimestamp, createTimestampWrapInfo, normalizeWrappedTimestamp;
 var init_mpeg_ts_misc = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-misc.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-misc.js"() {
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     MPEG_TS_TIMESCALE = 9e4;
     TIMESTAMP_MODULUS = 2 ** 33;
     TS_PACKET_SIZE = 188;
@@ -13586,10 +13789,10 @@ var init_mpeg_ts_misc = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-demuxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-demuxer.js
 var MISSING_PTS_ERROR_MESSAGE, REGISTRATION_DESCRIPTOR_TAG, HDMV_FORMAT_IDENTIFIER, HDPR_FORMAT_IDENTIFIER, DTS_FORMAT_IDENTIFIER_PREFIX, BLU_RAY_DTS_STREAM_TYPES, ignoredStreamTypes, MpegTsDemuxer, readPesPacketHeader, MpegTsTrackBacking, MpegTsVideoTrackBacking, MpegTsAudioTrackBacking, maybeInsertReferencePacket, PacketReadingContext, PacketBuffer;
 var init_mpeg_ts_demuxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-demuxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-demuxer.js"() {
     init_adts_demuxer();
     init_adts_reader();
     init_aac_misc();
@@ -13605,6 +13808,13 @@ var init_mpeg_ts_demuxer = __esm({
     init_mpeg_ts_misc();
     init_ac3_misc();
     init_bitstream();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     MISSING_PTS_ERROR_MESSAGE = "PES packet is missing PTS where it was expected. PES packets without PTS are not currently supported. If you think this file should be supported, please report it.";
     REGISTRATION_DESCRIPTOR_TAG = 5;
     HDMV_FORMAT_IDENTIFIER = 1212435798;
@@ -15390,12 +15600,19 @@ var init_mpeg_ts_demuxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/hls/hls-misc.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/hls/hls-misc.js
 var HLS_MIME_TYPE, TAG_STREAM_INF, TAG_I_FRAME_STREAM_INF, TAG_MEDIA, TAG_DEFINE, TAG_EXTINF, TAG_MAP, TAG_KEY, TAG_MEDIA_SEQUENCE, TAG_BYTERANGE, TAG_PROGRAM_DATE_TIME, TAG_DISCONTINUITY, TAG_DISCONTINUITY_SEQUENCE, TAG_TARGETDURATION, TAG_ENDLIST, TAG_PLAYLIST_TYPE, TAG_I_FRAMES_ONLY, TIMESTAMP_PRIV_OWNER, canIgnoreLine, AttributeList, VARIABLE_NAME_PATTERN, VARIABLE_REFERENCE_PATTERN, MAX_TOTAL_SUBSTITUTED_LENGTH, HlsPlaylistVariables;
 var init_hls_misc = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/hls/hls-misc.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/hls/hls-misc.js"() {
     init_logging();
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     HLS_MIME_TYPE = "application/vnd.apple.mpegurl";
     TAG_STREAM_INF = "#EXT-X-STREAM-INF:";
     TAG_I_FRAME_STREAM_INF = "#EXT-X-I-FRAME-STREAM-INF:";
@@ -15543,11 +15760,18 @@ var init_hls_misc = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/segmented-input.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/segmented-input.js
 var SegmentedInput, getReferenceFirstTimestamp, SegmentedInputInputTrackBacking, toSegmentTimestamp, SegmentedInputInputVideoTrackBacking, SegmentedInputInputAudioTrackBacking;
 var init_segmented_input = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/segmented-input.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/segmented-input.js"() {
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     SegmentedInput = class {
       constructor(input, path, trackDeclarations) {
         this.nextInputCacheAge = 0;
@@ -15977,20 +16201,27 @@ var init_segmented_input = __esm({
   }
 });
 
-// (disabled):../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/node.js
+// (disabled):../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/node.js
 var require_node = __commonJS({
-  "(disabled):../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/node.js"() {
+  "(disabled):../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/node.js"() {
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/source.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/source.js
 var nodeAlias, node, DEFAULT_MIN_READ_POSITION, DEFAULT_MAX_READ_POSITION, Source, SourceRef, PathedSource, sourceRequestsAreEqual, CustomPathedSource, BufferSource, blobReaderRegistry, BlobSource, URL_SOURCE_MIN_LOAD_AMOUNT, DEFAULT_RETRY_DELAY, warnedOrigins, UrlSource, BYTE_RANGE_REGEX, parseByteRangeHeader, filePathSourceFinalizationRegistry, FilePathSource, CustomSource, StreamSource, ReadableStreamSource, assembleSlice, PREFETCH_PROFILES, ReadOrchestrator, RangedSource;
 var init_source = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/source.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/source.js"() {
     init_misc();
     nodeAlias = __toESM(require_node(), 1);
     init_input();
     init_logging();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     polyfillSymbolDispose();
     node = typeof nodeAlias !== "undefined" ? nodeAlias : void 0;
     DEFAULT_MIN_READ_POSITION = 0;
@@ -17770,10 +18001,10 @@ var init_source = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/hls/hls-segmented-input.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/hls/hls-segmented-input.js
 var __addDisposableResource, __disposeResources, IV_STRING_REGEX, BASE64_DATA_URI_REGEX, MAX_DURATION, HlsSegmentedInput;
 var init_hls_segmented_input = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/hls/hls-segmented-input.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/hls/hls-segmented-input.js"() {
     init_aes();
     init_input();
     init_segmented_input();
@@ -17784,6 +18015,13 @@ var init_hls_segmented_input = __esm({
     init_input_format();
     init_isobmff_misc();
     init_mpeg_ts_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     __addDisposableResource = function(env, value, async) {
       if (value !== null && value !== void 0) {
         if (typeof value !== "object" && typeof value !== "function") throw new TypeError("Object expected.");
@@ -18450,10 +18688,10 @@ var init_hls_segmented_input = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/hls/hls-demuxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/hls/hls-demuxer.js
 var MAX_VARIANT_STREAMS, MAX_MEDIA_TAGS, HlsDemuxer, HlsInputTrackBacking, HlsInputVideoTrackBacking, HlsInputAudioTrackBacking, getMediaTagDefault, getMediaTagAutoselect, preprocessLanguageCode, parseChannelCount;
 var init_hls_demuxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/hls/hls-demuxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/hls/hls-demuxer.js"() {
     init_codec();
     init_demuxer();
     init_metadata();
@@ -18463,6 +18701,13 @@ var init_hls_demuxer = __esm({
     init_hls_segmented_input();
     init_segmented_input();
     init_source();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     MAX_VARIANT_STREAMS = 256;
     MAX_MEDIA_TAGS = 256;
     HlsDemuxer = class extends Demuxer {
@@ -19188,10 +19433,10 @@ var init_hls_demuxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/input-format.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/input-format.js
 var InputFormat, IsobmffInputFormat, Mp4InputFormat, QuickTimeInputFormat, MatroskaInputFormat, WebMInputFormat, Mp3InputFormat, WaveInputFormat, OggInputFormat, FlacInputFormat, AdtsInputFormat, MpegTsInputFormat, HlsInputFormat, MP4, QTFF, MATROSKA, WEBM, MP3, WAVE, OGG, ADTS, FLAC, MPEG_TS, HLS, ALL_FORMATS, HLS_FORMATS, validateInputFormatOptions;
 var init_input_format = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/input-format.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/input-format.js"() {
     init_isobmff_demuxer();
     init_ebml();
     init_matroska_demuxer();
@@ -19210,6 +19455,13 @@ var init_input_format = __esm({
     init_hls_misc();
     init_source();
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     InputFormat = class {
       constructor() {
         this._isIsobmff = false;
@@ -19622,13 +19874,20 @@ var init_input_format = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/decode.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/decode.js
 var canDecodeVideoMemo, canDecodeAudioMemo, validateVideoDecodingConfig, validateAudioDecodingConfig, canDecode, canDecodeVideo, canDecodeAudio, getDecoderConfigMemoKey, getDecodableCodecs, getDecodableVideoCodecs, getDecodableAudioCodecs;
 var init_decode = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/decode.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/decode.js"() {
     init_codec();
     init_custom_coder();
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     canDecodeVideoMemo = /* @__PURE__ */ new Map();
     canDecodeAudioMemo = /* @__PURE__ */ new Map();
     validateVideoDecodingConfig = (codec, options) => {
@@ -19785,12 +20044,19 @@ var init_decode = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/sample.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/sample.js
 var __addDisposableResource2, __disposeResources2, lastVideoGcErrorLog, lastAudioGcErrorLog, finalizationRegistry, VideoSampleResource, VIDEO_SAMPLE_PIXEL_FORMATS, VIDEO_SAMPLE_PIXEL_FORMATS_SET, VideoSample, registeredVideoSampleTransformers, registerVideoSampleTransformer, TRANSFORMATION_CANVAS_CACHE_MAX_SIZE, transformationCanvasCache, transformationCanvasCacheNextAge, getTransformationCanvas, VideoSampleColorSpace, isVideoFrame, clampCropRectangle, validateCropRectangle, validateVisibleRect, validateVideoFrameCopyToOptions, createDefaultPlaneLayout, getPlaneConfigs, ParseVideoFrameCopyToOptions, ParseVisibleRect, VerifyRectOffsetAlignment, ComputeLayoutAndAllocationSize, AUDIO_SAMPLE_FORMATS, AudioSampleResource, AudioSample, getBytesPerSample, formatIsPlanar, getReadFunction, getWriteFunction, isAudioData, toInterleavedAudioFormat, doAudioDataCopyToWebKitWorkaround, audioSampleToInterleavedFormat;
 var init_sample = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/sample.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/sample.js"() {
     init_misc();
     init_logging();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     __addDisposableResource2 = function(env, value, async) {
       if (value !== null && value !== void 0) {
         if (typeof value !== "object" && typeof value !== "function") throw new TypeError("Object expected.");
@@ -22005,14 +22271,21 @@ var init_sample = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/encode.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/encode.js
 var canEncodeVideoMemo, canEncodeAudioMemo, validateVideoEncodingConfig, validateVideoEncodingAdditionalOptions, buildVideoEncoderConfigs, validateAudioEncodingConfig, validateAudioEncodingAdditionalOptions, buildAudioEncoderConfig, Quality, QUALITY_LEVELS, VIDEO_CODEC_QUANTIZER_SUPPORT, qualityToBitrateFactor, computeVideoBitrate, buildQuantizerEncodeOptions, QUALITY_VERY_LOW, QUALITY_LOW, QUALITY_MEDIUM, QUALITY_HIGH, QUALITY_VERY_HIGH, canEncode, canEncodeVideo, canEncodeAudio, resolveQuality, canEncodeSubtitles, getEncodableCodecs, getEncodableVideoCodecs, getEncodableAudioCodecs, getEncodableSubtitleCodecs, getFirstEncodableVideoCodec, getFirstEncodableAudioCodec, getFirstEncodableSubtitleCodec;
 var init_encode = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/encode.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/encode.js"() {
     init_codec();
     init_custom_coder();
     init_misc();
     init_sample();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     canEncodeVideoMemo = /* @__PURE__ */ new Map();
     canEncodeAudioMemo = /* @__PURE__ */ new Map();
     validateVideoEncodingConfig = (config) => {
@@ -22693,13 +22966,20 @@ var init_encode = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/custom-coder.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/custom-coder.js
 var CustomVideoDecoder, CustomAudioDecoder, CustomVideoEncoder, CustomAudioEncoder, customVideoDecoders, customAudioDecoders, customVideoEncoders, customAudioEncoders, registerDecoder, registerEncoder;
 var init_custom_coder = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/custom-coder.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/custom-coder.js"() {
     init_decode();
     init_encode();
     init_logging();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     CustomVideoDecoder = class {
       /** Returns true if and only if the decoder can decode the given codec configuration. */
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -22777,10 +23057,17 @@ var init_custom_coder = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/pcm.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/pcm.js
 var toUlaw, fromUlaw, toAlaw, fromAlaw;
 var init_pcm = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/pcm.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/pcm.js"() {
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     toUlaw = (s16) => {
       const MULAW_MAX = 8191;
       const MULAW_BIAS = 33;
@@ -22859,10 +23146,10 @@ var init_pcm = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/media-sink.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/media-sink.js
 var validatePacketRetrievalOptions, validateTimestamp, maybeFixPacketType, EncodedPacketSink, MAX_QUEUE_SIZE, DecoderWrapper, BaseMediaSampleSink, getTargetAndKeyPacket, VideoDecoderWrapper, ColorAlphaMerger, colorAlphaMergerWorkerCode, validateVideoSinkDecoderOptions, VideoSampleSink, CanvasSink, AudioDecoderWrapper, PcmAudioDecoderWrapper, AudioSampleSink, AudioBufferSink;
 var init_media_sink = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/media-sink.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/media-sink.js"() {
     init_codec();
     init_codec_data();
     init_custom_coder();
@@ -22872,6 +23159,13 @@ var init_media_sink = __esm({
     init_packet();
     init_pcm();
     init_sample();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     validatePacketRetrievalOptions = (options) => {
       if (!options || typeof options !== "object") {
         throw new TypeError("options must be an object.");
@@ -24932,10 +25226,10 @@ var init_media_sink = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/input-track.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/input-track.js
 var InputTrack, requireSync, toValidatedPredicate, InputVideoTrack, toPixelAspectRatio, InputAudioTrack, asc, desc, prefer, toValidatedInputTrackQuery, mergeInputTrackQueries, queryInputTracks, findUnderlyingFrameRate, simplestFractionBetween, getBestGuessFrameRate;
 var init_input_track = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/input-track.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/input-track.js"() {
     init_codec();
     init_codec_data();
     init_custom_coder();
@@ -24943,6 +25237,13 @@ var init_input_track = __esm({
     init_media_sink();
     init_misc();
     init_packet();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     InputTrack = class _InputTrack {
       /** @internal */
       constructor(input, backing) {
@@ -26035,15 +26336,22 @@ var init_input_track = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/input.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/input.js
 var DEFAULT_SOURCE_CACHE_GROUP, ENCRYPTION_KEY_CACHE_GROUP, Input, UnsupportedInputFormatError, InputDisposedError;
 var init_input = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/input.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/input.js"() {
     init_input_format();
     init_input_track();
     init_misc();
     init_reader();
     init_source();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     polyfillSymbolDispose();
     DEFAULT_SOURCE_CACHE_GROUP = 1;
     ENCRYPTION_KEY_CACHE_GROUP = 2;
@@ -26426,13 +26734,20 @@ var init_input = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/reader.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/reader.js
 var Reader, FileSlice, checkIsInRange, readBytes, readU8, readU16, readU16Be, readU24Be, readI16Be, readU32, readU32Be, readU32Le, readI32Be, readI32Le, readU64, readU64Be, readI64Be, readI64Le, readF32Be, readF64Be, readAscii, readAllLines;
 var init_reader = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/reader.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/reader.js"() {
     init_input();
     init_misc();
     init_source();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     Reader = class {
       constructor(source) {
         this.source = source;
@@ -26694,14 +27009,21 @@ var init_reader = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/adts/adts-reader.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/adts/adts-reader.js
 var MIN_ADTS_FRAME_HEADER_SIZE, MAX_ADTS_FRAME_HEADER_SIZE, readConfirmedAdtsFrameHeader, readAdtsFrameHeader;
 var init_adts_reader = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/adts/adts-reader.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/adts/adts-reader.js"() {
     init_bitstream();
     init_aac_misc();
     init_misc();
     init_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     MIN_ADTS_FRAME_HEADER_SIZE = 7;
     MAX_ADTS_FRAME_HEADER_SIZE = 9;
     readConfirmedAdtsFrameHeader = async (reader, startPos, searchLength, ref) => {
@@ -26793,10 +27115,10 @@ var init_adts_reader = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/codec-data.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/codec-data.js
 var AvcNalUnitType, HevcNalUnitType, iterateNalUnitsInAnnexB, iterateNalUnitsInLengthPrefixed, iterateAvcNalUnits, extractNalUnitTypeForAvc, removeEmulationPreventionBytes, addEmulationPreventionBytes, ANNEX_B_START_CODE, concatNalUnitsInAnnexB, concatNalUnitsInLengthPrefixed, concatAvcNalUnits, extractAvcDecoderConfigurationRecord, serializeAvcDecoderConfigurationRecord, deserializeAvcDecoderConfigurationRecord, avcProfileHasExtendedConfigurationData, AVC_HEVC_ASPECT_RATIO_IDC_TABLE, parseAvcSps, skipAvcHrdParameters, addAvcBitstreamRestriction, concatHevcNalUnits, iterateHevcNalUnits, extractNalUnitTypeForHevc, parseHevcSps, extractHevcDecoderConfigurationRecord, parseProfileTierLevel, skipScalingListData, skipAllStRefPicSets, skipStRefPicSet, parseHevcVui, skipHevcHrdParameters, skipSubLayerHrdParameters, serializeHevcDecoderConfigurationRecord, deserializeHevcDecoderConfigurationRecord, HevcNaluOrderState, sanitizeHevcPacketForChromium, VP9_COLOR_SPACE_TABLE, extractVp9CodecInfoFromPacket, vp9CodecInfoHasColorInfo, iterateAv1PacketObus, extractAv1CodecInfoFromPacket, av1CodecInfoHasColorInfo, extractProresCodecInfoFromPacket, parseOpusIdentificationHeader, OPUS_FRAME_DURATION_TABLE, parseOpusTocByte, parseModesFromVorbisSetupPacket, determineVideoPacketType, countShownVideoFrames, determineAudioPacketType, getAudioPacketDuration, FlacBlockType, readVorbisComments, createVorbisComments, AC3_ACMOD_CHANNEL_COUNTS, parseAc3SyncFrame, AC3_FRAME_SIZES, AC3_SAMPLES_PER_FRAME, AC3_REGISTRATION_DESCRIPTOR, EAC3_REGISTRATION_DESCRIPTOR, EAC3_NUMBLKS_TABLE, parseEac3SyncFrame, splitEac3AudioFrames, parseEac3Config, getEac3SampleRate, getEac3ChannelCount, DTS_CORE_SYNC_WORD, DTS_EXSS_SYNC_WORD, DTS_CORE_FRAME_HEADER_SIZE, DTS_EXSS_HEADER_PREFIX_SIZE, DTS_EXSS_MAX_HEADER_SIZE, DTS_PCM_BLOCK_SAMPLES, DTS_SPECIFIC_BOX_SIZE, DTS_SUBBAND_SAMPLES, DTS_CORE_SAMPLE_RATES, DTS_CORE_BIT_RATES, DTS_PCM_RESOLUTIONS, DTS_AMODE_CHANNEL_COUNTS, DTS_AMODE_CHANNEL_LAYOUTS, DTS_CHANNEL_LAYOUT_LFE1, DTS_CHANNEL_LAYOUT_PAIR_MASK, DTS_EXSS_REF_CLOCKS, DTS_EXSS_SAMPLE_RATES, DTS_SPECIFIC_BOX_FRAME_DURATIONS, parseDtsFrame, extractDtsFourCcFromPacket, parseDtsCoreFrameHeader, parseDtsExssHeader, parseDtsSpecificBox, DTS_CORE_EXTENSION_STREAM_CONSTRUCTIONS, buildDtsSpecificBox, getDtsChannelCount;
 var init_codec_data = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/codec-data.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/codec-data.js"() {
     init_codec();
     init_misc();
     init_logging();
@@ -26810,6 +27132,13 @@ var init_codec_data = __esm({
     init_flac_misc();
     init_ogg_misc();
     init_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     (function(AvcNalUnitType2) {
       AvcNalUnitType2[AvcNalUnitType2["NON_IDR_SLICE"] = 1] = "NON_IDR_SLICE";
       AvcNalUnitType2[AvcNalUnitType2["SLICE_DPA"] = 2] = "SLICE_DPA";
@@ -30061,10 +30390,17 @@ var init_codec_data = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/subtitles.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/subtitles.js
 var cueBlockHeaderRegex, preambleStartRegex, inlineTimestampRegex, SubtitleParser, timestampRegex, parseSubtitleTimestamp, formatSubtitleTimestamp;
 var init_subtitles = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/subtitles.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/subtitles.js"() {
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     cueBlockHeaderRegex = /(?:(.+?)\n)?((?:\d{2,}:)?\d{2}:\d{2}.\d{3})\s+-->\s+((?:\d{2,}:)?\d{2}:\d{2}.\d{3})/g;
     preambleStartRegex = /^WEBVTT(.|\n)*?\n{2}/;
     inlineTimestampRegex = /<(?:(\d{2,}):)?(\d{2}):(\d{2}).(\d{3})>/g;
@@ -30149,12 +30485,19 @@ var init_subtitles = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/resample.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/resample.js
 var AudioResampler;
 var init_resample = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/resample.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/resample.js"() {
     init_misc();
     init_sample();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     AudioResampler = class {
       constructor(options) {
         this.sourceSampleRate = null;
@@ -30340,10 +30683,10 @@ var init_resample = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/media-source.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/media-source.js
 var __addDisposableResource3, __disposeResources3, MediaSource2, VideoSource, maybeEnsureIsKeyPacket, EncodedVideoPacketSource, VideoEncoderWrapper, avcChunkTimestampShiftPromise, detectAvcChunkTimestampShift, ColorAlphaSplitter, colorAlphaSplitterWorkerCode, VideoSampleSource, CanvasSource, MediaStreamVideoTrackSource, AudioSource, EncodedAudioPacketSource, PCM_ENCODER_PACKET_SIZE, AudioEncoderWrapper, audioEncoderPrimingShiftPromises, detectAudioEncoderPrimingShift, wrapAacPrimingProbeInAdts, encodeAacSilencePrefix, fixAudioDecoderConfig, AudioSampleSource, AudioBufferSource, MediaStreamAudioTrackSource, mediaStreamTrackProcessorWorkerCode, nextMediaStreamTrackProcessorWorkerId, mediaStreamTrackProcessorWorker, initMediaStreamTrackProcessorWorker, mediaStreamTrackProcessorIsSupportedInWorkerCache, mediaStreamTrackProcessorIsSupportedInWorker, sendMessageToMediaStreamTrackProcessorWorker, SubtitleSource, TextSubtitleSource;
 var init_media_source = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/media-source.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/media-source.js"() {
     init_aac_misc();
     init_codec();
     init_misc();
@@ -30358,6 +30701,13 @@ var init_media_source = __esm({
     init_logging();
     init_isobmff_reader();
     init_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     __addDisposableResource3 = function(env, value, async) {
       if (value !== null && value !== void 0) {
         if (typeof value !== "object" && typeof value !== "function") throw new TypeError("Object expected.");
@@ -32872,15 +33222,22 @@ var init_media_source = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/codec.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/codec.js
 var VIDEO_CODECS, PCM_AUDIO_CODECS, NON_PCM_AUDIO_CODECS, AUDIO_CODECS, SUBTITLE_CODECS, AUDIO_CODECS_WITH_DELTA_PACKETS, AVC_LEVEL_TABLE, HEVC_LEVEL_TABLE, VP9_LEVEL_TABLE, AV1_LEVEL_TABLE, VP9_DEFAULT_SUFFIX, AV1_DEFAULT_SUFFIX, PRORES_FOURCCS, DTS_FOURCCS, PRORES_PROFILE_TARGET_BITRATES, buildVideoCodecString, generateVp9CodecConfigurationFromCodecString, generateAv1CodecConfigurationFromCodecString, extractVideoCodecString, extractColorSpace, buildAudioCodecString, extractAudioCodecString, guessDescriptionForVideo, guessDescriptionForAudio, getAudioPreRollDuration, getMinimumAudioPacketSize, OPUS_SAMPLE_RATE, OPUS_PRE_ROLL_DURATION, PCM_CODEC_REGEX, parsePcmCodec, inferCodecFromCodecString, getVideoEncoderConfigExtension, getAudioEncoderConfigExtension, VALID_VIDEO_CODEC_STRING_PREFIXES, AVC_CODEC_STRING_REGEX, HEVC_CODEC_STRING_REGEX, VP9_CODEC_STRING_REGEX, AV1_CODEC_STRING_REGEX, validateVideoChunkMetadata, VALID_AUDIO_CODEC_STRING_PREFIXES, validateAudioChunkMetadata, validateSubtitleMetadata;
 var init_codec = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/codec.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/codec.js"() {
     init_aac_misc();
     init_mp3_misc();
     init_codec_data();
     init_misc();
     init_media_source();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     VIDEO_CODECS = [
       "avc",
       "hevc",
@@ -33994,11 +34351,18 @@ var init_codec = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/muxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/muxer.js
 var Muxer, PacketOrderValidator, NullMuxer;
 var init_muxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/muxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/muxer.js"() {
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     Muxer = class {
       constructor(output) {
         this.mutex = new AsyncMutex();
@@ -34066,16 +34430,23 @@ var init_muxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/adts/adts-muxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/adts/adts-muxer.js
 var AdtsMuxer;
 var init_adts_muxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/adts/adts-muxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/adts/adts-muxer.js"() {
     init_aac_misc();
     init_codec();
     init_id3();
     init_metadata();
     init_misc();
     init_muxer();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     AdtsMuxer = class extends Muxer {
       constructor(output, format) {
         super(output);
@@ -34156,10 +34527,10 @@ var init_adts_muxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/flac/flac-muxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/flac/flac-muxer.js
 var FLAC_HEADER, STREAMINFO_SIZE, STREAMINFO_BLOCK_SIZE, MAX_METADATA_BLOCK_SIZE, FlacMuxer;
 var init_flac_muxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/flac/flac-muxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/flac/flac-muxer.js"() {
     init_codec();
     init_codec_data();
     init_misc();
@@ -34168,6 +34539,13 @@ var init_flac_muxer = __esm({
     init_metadata();
     init_flac_misc();
     init_bitstream();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     FLAC_HEADER = /* @__PURE__ */ new Uint8Array([102, 76, 97, 67]);
     STREAMINFO_SIZE = 38;
     STREAMINFO_BLOCK_SIZE = 34;
@@ -34405,10 +34783,10 @@ var init_flac_muxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-boxes.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-boxes.js
 var IsobmffBoxWriter, bytes, view, u8, u16, i16, u24, u32, i32, u64, i64, f64, fixed_8_8, fixed_16_16, fixed_2_30, variableUnsignedInt, ascii, matrixToBytes, box, fullBox, ftyp, styp, sidx, mdat, free, moov, mvhd, trak, tkhd, edts, mdia, mdhd, TRACK_TYPE_TO_COMPONENT_SUBTYPE, TRACK_TYPE_TO_HANDLER_NAME, hdlr, minf, vmhd, smhd, nmhd, TRACK_TYPE_TO_HEADER_BOX, dinf, dref, url, stbl, stsd, videoSampleDescription, btrt, pasp, colr, avcC, hvcC, vpcC, av1C, soundSampleDescription, srat, esds, wave, frma, enda, dOps, dfLa, pcmC, dac3, dec3, ddts, dmlp, subtitleSampleDescription, vttC, stts, stss, stsc, stsz, stco, ctts, cslg, sgpdAndSbgp, mvex, trex, moof, mfhd, fragmentSampleFlags, traf, tfhd, tfdt, trun, mfra, tfra, mfro, vtte, vttc, vtta, udta, addQuickTimeMetadataTagBoxes, metadataTagStringBoxShort, DATA_BOX_MIME_TYPE_MAP, ILST_UNSAFE_RAW_KEYS, generateMetadataPairs, metaMdir, metaMdta, dataStringBoxLong, videoCodecToBoxName, VIDEO_CODEC_TO_CONFIGURATION_BOX, audioCodecToBoxName, audioCodecToConfigurationBox, SUBTITLE_CODEC_TO_BOX_NAME, SUBTITLE_CODEC_TO_CONFIGURATION_BOX, getLanguageCodeInt;
 var init_isobmff_boxes = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-boxes.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-boxes.js"() {
     init_misc();
     init_codec();
     init_subtitles();
@@ -34417,6 +34795,13 @@ var init_isobmff_boxes = __esm({
     init_metadata();
     init_bitstream();
     init_version();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     IsobmffBoxWriter = class {
       constructor(writer) {
         this.writer = writer;
@@ -36353,11 +36738,18 @@ var init_isobmff_boxes = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/writer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/writer.js
 var Writer;
 var init_writer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/writer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/writer.js"() {
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     Writer = class {
       constructor(target, isMonotonic) {
         this.finalized = false;
@@ -36454,12 +36846,19 @@ var init_writer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/target.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/target.js
 var nodeAlias2, node2, Target, ARRAY_BUFFER_INITIAL_SIZE, ARRAY_BUFFER_MAX_SIZE, BufferTarget, DEFAULT_CHUNK_SIZE, MAX_CHUNKS_AT_ONCE, StreamTarget, AppendOnlyStreamTarget, FilePathTarget, NullTarget, RangedTarget, PathedTarget;
 var init_target = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/target.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/target.js"() {
     nodeAlias2 = __toESM(require_node(), 1);
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     node2 = typeof nodeAlias2 !== "undefined" ? nodeAlias2 : void 0;
     Target = class extends EventEmitter {
       constructor() {
@@ -36993,10 +37392,10 @@ var init_target = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-muxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-muxer.js
 var GLOBAL_TIMESCALE, MIN_CHUNK_DURATION, getTrackMetadata, intoTimescale, presentationSpan, IsobmffMuxer;
 var init_isobmff_muxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-muxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/isobmff/isobmff-muxer.js"() {
     init_isobmff_boxes();
     init_muxer();
     init_writer();
@@ -37011,6 +37410,13 @@ var init_isobmff_muxer = __esm({
     init_codec_data();
     init_isobmff_misc();
     init_isobmff_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     GLOBAL_TIMESCALE = 57600;
     MIN_CHUNK_DURATION = 0.5;
     getTrackMetadata = (trackData) => {
@@ -38222,10 +38628,10 @@ var init_isobmff_muxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/matroska/matroska-muxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/matroska/matroska-muxer.js
 var MIN_CLUSTER_TIMESTAMP_MS, MAX_CLUSTER_TIMESTAMP_MS, SEGMENT_SIZE_BYTES, CLUSTER_SIZE_BYTES, TRACK_TYPE_MAP, MatroskaMuxer;
 var init_matroska_muxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/matroska/matroska-muxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/matroska/matroska-muxer.js"() {
     init_misc();
     init_ebml();
     init_matroska_misc();
@@ -38239,6 +38645,13 @@ var init_matroska_muxer = __esm({
     init_metadata();
     init_logging();
     init_version();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     MIN_CLUSTER_TIMESTAMP_MS = -(2 ** 15);
     MAX_CLUSTER_TIMESTAMP_MS = 2 ** 15 - 1;
     SEGMENT_SIZE_BYTES = 6;
@@ -39261,11 +39674,18 @@ ${cue.notes ?? ""}`;
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mp3/mp3-writer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mp3/mp3-writer.js
 var Mp3Writer;
 var init_mp3_writer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mp3/mp3-writer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mp3/mp3-writer.js"() {
     init_mp3_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     Mp3Writer = class {
       constructor(writer) {
         this.writer = writer;
@@ -39357,16 +39777,23 @@ var init_mp3_writer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mp3/mp3-muxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mp3/mp3-muxer.js
 var Mp3Muxer;
 var init_mp3_muxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mp3/mp3-muxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mp3/mp3-muxer.js"() {
     init_misc();
     init_metadata();
     init_muxer();
     init_mp3_misc();
     init_mp3_writer();
     init_id3();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     Mp3Muxer = class extends Muxer {
       constructor(output, format) {
         super(output);
@@ -39576,10 +40003,10 @@ var init_mp3_muxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/ogg/ogg-muxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/ogg/ogg-muxer.js
 var PAGE_SIZE_TARGET, OggMuxer;
 var init_ogg_muxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/ogg/ogg-muxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/ogg/ogg-muxer.js"() {
     init_codec();
     init_codec_data();
     init_misc();
@@ -39587,6 +40014,13 @@ var init_ogg_muxer = __esm({
     init_logging();
     init_ogg_misc();
     init_ogg_reader();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     PAGE_SIZE_TARGET = 8192;
     OggMuxer = class extends Muxer {
       constructor(output, format) {
@@ -40064,10 +40498,10 @@ var init_ogg_muxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-muxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-muxer.js
 var PAT_PID, PMT_PID, FIRST_TRACK_PID, VIDEO_STREAM_ID_BASE, AUDIO_STREAM_ID_BASE, MpegTsMuxer, MPEG_TS_CRC_POLYNOMIAL, MPEG_TS_CRC_TABLE, computeMpegTsCrc32, PAT_SECTION, buildPmt;
 var init_mpeg_ts_muxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-muxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-muxer.js"() {
     init_aac_misc();
     init_codec();
     init_codec_data();
@@ -40075,6 +40509,13 @@ var init_mpeg_ts_muxer = __esm({
     init_misc();
     init_muxer();
     init_mpeg_ts_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     PAT_PID = 0;
     PMT_PID = 4096;
     FIRST_TRACK_PID = 256;
@@ -40672,11 +41113,18 @@ var init_mpeg_ts_muxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/wave/riff-writer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/wave/riff-writer.js
 var RiffWriter;
 var init_riff_writer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/wave/riff-writer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/wave/riff-writer.js"() {
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     RiffWriter = class {
       constructor(writer) {
         this.writer = writer;
@@ -40703,10 +41151,10 @@ var init_riff_writer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/wave/wave-muxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/wave/wave-muxer.js
 var WaveMuxer;
 var init_wave_muxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/wave/wave-muxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/wave/wave-muxer.js"() {
     init_muxer();
     init_codec();
     init_wave_demuxer();
@@ -40715,6 +41163,13 @@ var init_wave_muxer = __esm({
     init_metadata();
     init_id3();
     init_logging();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     WaveMuxer = class extends Muxer {
       constructor(output, format) {
         super(output);
@@ -41075,10 +41530,10 @@ var init_wave_muxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/hls/hls-muxer.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/hls/hls-muxer.js
 var toHlsCodecString, HlsMuxer, validatePlaylistPath, validateSegmentPath, validateInitPath, toPlaylistInfo;
 var init_hls_muxer = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/hls/hls-muxer.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/hls/hls-muxer.js"() {
     init_codec();
     init_encode();
     init_logging();
@@ -41090,6 +41545,13 @@ var init_hls_muxer = __esm({
     init_target();
     init_hls_misc();
     init_mpeg_ts_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     toHlsCodecString = (codecString) => {
       if (codecString === "opus") {
         return "Opus";
@@ -42285,10 +42747,10 @@ var init_hls_muxer = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/output-format.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/output-format.js
 var OutputFormat, IsobmffOutputFormat, Mp4OutputFormat, CmafOutputFormat, MovOutputFormat, MkvOutputFormat, WebMOutputFormat, Mp3OutputFormat, WavOutputFormat, OggOutputFormat, AdtsOutputFormat, FlacOutputFormat, MpegTsOutputFormat, HlsOutputFormat, NullOutputFormat;
 var init_output_format = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/output-format.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/output-format.js"() {
     init_adts_muxer();
     init_codec();
     init_flac_muxer();
@@ -42302,6 +42764,13 @@ var init_output_format = __esm({
     init_hls_muxer();
     init_hls_misc();
     init_misc();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     OutputFormat = class {
       /**
        * Whether this output format supports video rotation metadata.
@@ -43087,10 +43556,10 @@ var init_output_format = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/output.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/output.js
 var ALL_TRACK_TYPES, OutputTrack, OutputVideoTrack, OutputAudioTrack, OutputSubtitleTrack, OutputTrackGroup, validateBaseTrackMetadata, Output;
 var init_output = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/output.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/output.js"() {
     init_misc();
     init_metadata();
     init_output_format();
@@ -43100,6 +43569,13 @@ var init_output = __esm({
     init_logging();
     init_packet();
     init_codec();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     ALL_TRACK_TYPES = ["video", "audio", "subtitle"];
     OutputTrack = class _OutputTrack {
       /** @internal */
@@ -43666,10 +44142,10 @@ var init_output = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/conversion.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/conversion.js
 var __addDisposableResource4, __disposeResources4, validateVideoOptions, validateAudioOptions, FALLBACK_NUMBER_OF_CHANNELS, FALLBACK_SAMPLE_RATE, PACKET_STATS_PACKET_COUNT, Conversion, ConversionCanceledError, MAX_TIMESTAMP_GAP, TrackSynchronizer;
 var init_conversion = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/conversion.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/conversion.js"() {
     init_codec();
     init_encode();
     init_input();
@@ -43683,6 +44159,13 @@ var init_conversion = __esm({
     init_metadata();
     init_target();
     init_muxer();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     __addDisposableResource4 = function(env, value, async) {
       if (value !== null && value !== void 0) {
         if (typeof value !== "object" && typeof value !== "function") throw new TypeError("Object expected.");
@@ -45215,7 +45698,7 @@ The @mediabunny/mp3-encoder extension package provides support for encoding MP3.
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/index.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/index.js
 var src_exports = {};
 __export(src_exports, {
   ADTS: () => ADTS,
@@ -45366,7 +45849,7 @@ __export(src_exports, {
 });
 var MEDIABUNNY_LOADED_SYMBOL;
 var init_src = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/mediabunny/dist/modules/src/index.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/mediabunny/dist/modules/src/index.js"() {
     init_logging();
     init_output();
     init_output_format();
@@ -45388,6 +45871,13 @@ var init_src = __esm({
     init_conversion();
     init_custom_coder();
     init_metadata();
+    /*!
+     * Copyright (c) 2026-present, Vanilagy and contributors
+     *
+     * This Source Code Form is subject to the terms of the Mozilla Public
+     * License, v. 2.0. If a copy of the MPL was not distributed with this
+     * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+     */
     MEDIABUNNY_LOADED_SYMBOL = /* @__PURE__ */ Symbol.for("mediabunny loaded");
     if (globalThis[MEDIABUNNY_LOADED_SYMBOL]) {
       Logging._error("[WARNING]\nMediabunny was loaded twice. This will likely cause Mediabunny not to work correctly. Check if multiple dependencies are importing different versions of Mediabunny, or if something is being bundled incorrectly.");
@@ -45396,7 +45886,7 @@ var init_src = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-3AI5WFFN.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-3AI5WFFN.js
 async function prepareLibavInput(libav, filename, source, transport) {
   if (source.kind === "url") {
     const handle = await attachLibavHttpReader(libav, filename, source.url, {
@@ -45595,14 +46085,14 @@ async function attachLibavHttpReader(libav, filename, url2, options = {}) {
 }
 var MIN_READ, MAX_READ, DEFAULT_CACHE_BYTES;
 var init_chunk_3AI5WFFN = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-3AI5WFFN.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-3AI5WFFN.js"() {
     MIN_READ = 256 * 1024;
     MAX_READ = 1 * 1024 * 1024;
     DEFAULT_CACHE_BYTES = 8 * 1024 * 1024;
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-2J5L27J4.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-2J5L27J4.js
 function isDebugEnabled() {
   if (typeof globalThis === "undefined") return false;
   const g = globalThis;
@@ -45749,7 +46239,7 @@ function chain(message, err) {
 }
 var dbg, cache;
 var init_chunk_2J5L27J4 = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-2J5L27J4.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-2J5L27J4.js"() {
     dbg = {
       /** Verbose — only when debug is enabled. The hot-path normal case. */
       info(tag, ...args) {
@@ -45806,7 +46296,7 @@ var init_chunk_2J5L27J4 = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/avi-OC3R52FQ.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/avi-OC3R52FQ.js
 var avi_OC3R52FQ_exports = {};
 __export(avi_OC3R52FQ_exports, {
   probeWithLibav: () => probeWithLibav
@@ -46003,13 +46493,13 @@ function ffmpegToAvbridgeAudio(name) {
   }
 }
 var init_avi_OC3R52FQ = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/avi-OC3R52FQ.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/avi-OC3R52FQ.js"() {
     init_chunk_3AI5WFFN();
     init_chunk_2J5L27J4();
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-JMTC4TAO.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-JMTC4TAO.js
 async function probeWithMediabunny(source, sniffedContainer) {
   const mb = await Promise.resolve().then(() => (init_src(), src_exports));
   const input = new mb.Input({
@@ -46229,7 +46719,7 @@ async function probe(source, transport) {
 }
 var MEDIABUNNY_CONTAINERS;
 var init_chunk_JMTC4TAO = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-JMTC4TAO.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-JMTC4TAO.js"() {
     init_chunk_QO4YDIMO();
     MEDIABUNNY_CONTAINERS = /* @__PURE__ */ new Set([
       "mp4",
@@ -46246,7 +46736,7 @@ var init_chunk_JMTC4TAO = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-W33NZ4HM.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-W33NZ4HM.js
 function pickLibavVariant(ctx) {
   if (LEGACY_CONTAINERS.has(ctx.container)) return "avbridge";
   for (const v of ctx.videoTracks) {
@@ -46259,14 +46749,14 @@ function pickLibavVariant(ctx) {
 }
 var LEGACY_CONTAINERS, WEBCODECS_AUDIO, WEBCODECS_VIDEO;
 var init_chunk_W33NZ4HM = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-W33NZ4HM.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-W33NZ4HM.js"() {
     LEGACY_CONTAINERS = /* @__PURE__ */ new Set(["avi", "asf", "flv", "mpegps"]);
     WEBCODECS_AUDIO = /* @__PURE__ */ new Set(["aac", "mp3", "opus", "vorbis", "flac"]);
     WEBCODECS_VIDEO = /* @__PURE__ */ new Set(["h264", "h265", "vp8", "vp9", "av1"]);
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-6S3KIW45.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-6S3KIW45.js
 async function openLibavDemux(opts) {
   const variant = opts.variant ?? pickLibavVariant(opts.context);
   const libav = await loadLibav(variant);
@@ -46498,7 +46988,7 @@ function sanitizeFrameTimestamp(frame, nextUs, fallbackTimeBase) {
 }
 var AV_SAMPLE_FMT_U8, AV_SAMPLE_FMT_S16, AV_SAMPLE_FMT_S32, AV_SAMPLE_FMT_FLT, AV_SAMPLE_FMT_U8P, AV_SAMPLE_FMT_S16P, AV_SAMPLE_FMT_S32P, AV_SAMPLE_FMT_FLTP;
 var init_chunk_6S3KIW45 = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-6S3KIW45.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-6S3KIW45.js"() {
     init_chunk_3AI5WFFN();
     init_chunk_2J5L27J4();
     init_chunk_W33NZ4HM();
@@ -46513,29 +47003,29 @@ var init_chunk_6S3KIW45 = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/libav-loader-MXRUKR7C.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/libav-loader-MXRUKR7C.js
 var libav_loader_MXRUKR7C_exports = {};
 __export(libav_loader_MXRUKR7C_exports, {
   loadLibav: () => loadLibav
 });
 var init_libav_loader_MXRUKR7C = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/libav-loader-MXRUKR7C.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/libav-loader-MXRUKR7C.js"() {
     init_chunk_2J5L27J4();
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/variant-routing-OW5MQMIK.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/variant-routing-OW5MQMIK.js
 var variant_routing_OW5MQMIK_exports = {};
 __export(variant_routing_OW5MQMIK_exports, {
   pickLibavVariant: () => pickLibavVariant
 });
 var init_variant_routing_OW5MQMIK = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/variant-routing-OW5MQMIK.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/variant-routing-OW5MQMIK.js"() {
     init_chunk_W33NZ4HM();
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-V35AX7Y7.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-V35AX7Y7.js
 function isAnnexB(bytes2) {
   if (bytes2.length < 3) return false;
   if (bytes2[0] === 0 && bytes2[1] === 0 && bytes2[2] === 1) return true;
@@ -46883,7 +47373,7 @@ function buildAudioDecoderConfig(track) {
 }
 var MEDIABUNNY_CONTAINERS2, _seqCounter;
 var init_chunk_V35AX7Y7 = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-V35AX7Y7.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-V35AX7Y7.js"() {
     init_chunk_JMTC4TAO();
     init_chunk_QO4YDIMO();
     init_chunk_6S3KIW45();
@@ -46903,19 +47393,19 @@ var init_chunk_V35AX7Y7 = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/libav-http-reader-2S5HAHW4.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/libav-http-reader-2S5HAHW4.js
 var libav_http_reader_2S5HAHW4_exports = {};
 __export(libav_http_reader_2S5HAHW4_exports, {
   attachLibavHttpReader: () => attachLibavHttpReader,
   prepareLibavInput: () => prepareLibavInput
 });
 var init_libav_http_reader_2S5HAHW4 = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/libav-http-reader-2S5HAHW4.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/libav-http-reader-2S5HAHW4.js"() {
     init_chunk_3AI5WFFN();
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/libavjs-webcodecs-bridge/dist/libavjs-webcodecs-bridge.mjs
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/libavjs-webcodecs-bridge/dist/libavjs-webcodecs-bridge.mjs
 var libavjs_webcodecs_bridge_exports = {};
 __export(libavjs_webcodecs_bridge_exports, {
   audioDataToLAFrame: () => audioDataToLAFrame,
@@ -47722,7 +48212,7 @@ function laFrameToAudioData$1(frame, opts = {}) {
 }
 var __awaiter$2, __awaiter$1, __awaiter, audioStreamToConfig, videoStreamToConfig, packetToEncodedAudioChunk, packetToEncodedVideoChunk, configToAudioStream, configToVideoStream, encodedAudioChunkToPacket, encodedVideoChunkToPacket, videoFrameToLAFrame, audioDataToLAFrame, laFrameToVideoFrame, laFrameToAudioData;
 var init_libavjs_webcodecs_bridge = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/libavjs-webcodecs-bridge/dist/libavjs-webcodecs-bridge.mjs"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/libavjs-webcodecs-bridge/dist/libavjs-webcodecs-bridge.mjs"() {
     __awaiter$2 = function(thisArg, _arguments, P, generator) {
       function adopt(value) {
         return value instanceof P ? value : new P(function(resolve) {
@@ -47819,20 +48309,20 @@ var init_libavjs_webcodecs_bridge = __esm({
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/libav-import-6MGLCXVQ.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/libav-import-6MGLCXVQ.js
 var libav_import_6MGLCXVQ_exports = {};
 __export(libav_import_6MGLCXVQ_exports, {
   libavBridge: () => libavBridge
 });
 var libavBridge;
 var init_libav_import_6MGLCXVQ = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/libav-import-6MGLCXVQ.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/libav-import-6MGLCXVQ.js"() {
     init_libavjs_webcodecs_bridge();
     libavBridge = libavjs_webcodecs_bridge_exports;
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/source-4RSWQZKP.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/source-4RSWQZKP.js
 var source_4RSWQZKP_exports = {};
 __export(source_4RSWQZKP_exports, {
   isInMemorySource: () => isInMemorySource,
@@ -47842,12 +48332,12 @@ __export(source_4RSWQZKP_exports, {
   sniffNormalizedSource: () => sniffNormalizedSource
 });
 var init_source_4RSWQZKP = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/source-4RSWQZKP.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/source-4RSWQZKP.js"() {
     init_chunk_QO4YDIMO();
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/libav-demux-UM6SFEIK.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/libav-demux-UM6SFEIK.js
 var libav_demux_UM6SFEIK_exports = {};
 __export(libav_demux_UM6SFEIK_exports, {
   libavFrameToInterleavedFloat32: () => libavFrameToInterleavedFloat32,
@@ -47857,12 +48347,12 @@ __export(libav_demux_UM6SFEIK_exports, {
   sanitizePacketTimestamp: () => sanitizePacketTimestamp
 });
 var init_libav_demux_UM6SFEIK = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/libav-demux-UM6SFEIK.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/libav-demux-UM6SFEIK.js"() {
     init_chunk_6S3KIW45();
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/remux-U3ZRNWS7.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/remux-U3ZRNWS7.js
 var remux_U3ZRNWS7_exports = {};
 __export(remux_U3ZRNWS7_exports, {
   createOutputFormat: () => createOutputFormat,
@@ -47872,16 +48362,16 @@ __export(remux_U3ZRNWS7_exports, {
   validateRemuxEligibility: () => validateRemuxEligibility
 });
 var init_remux_U3ZRNWS7 = __esm({
-  "../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/remux-U3ZRNWS7.js"() {
+  "../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/remux-U3ZRNWS7.js"() {
     init_chunk_V35AX7Y7();
   }
 });
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/index.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/index.js
 init_chunk_V35AX7Y7();
 init_chunk_V35AX7Y7();
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-EDDWAN2L.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-EDDWAN2L.js
 init_chunk_LUFA47FP();
 function srtToVtt(srt) {
   if (srt.charCodeAt(0) === 65279) srt = srt.slice(1);
@@ -48039,7 +48529,7 @@ async function attachSubtitleTracks(video, tracks, bag, onError, transport) {
   }
 }
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/chunk-FJECPHYY.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/chunk-FJECPHYY.js
 init_chunk_JMTC4TAO();
 init_chunk_QO4YDIMO();
 init_chunk_6S3KIW45();
@@ -51924,7 +52414,7 @@ function defaultFallbackChain(strategy) {
   }
 }
 
-// ../../../../../tmp/tmp.tq9hMhTkpr/node_modules/avbridge/dist/index.js
+// ../../../../../tmp/tmp.8s95yMHudU/node_modules/avbridge/dist/index.js
 init_chunk_JMTC4TAO();
 init_chunk_JMTC4TAO();
 init_chunk_QO4YDIMO();
