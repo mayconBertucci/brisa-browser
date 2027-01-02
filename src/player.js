@@ -2718,7 +2718,7 @@ async function probeMediaRange(raw, signal) {
       signal: eitherSignal(signal, AbortSignal.timeout(2500)),
     });
     const contentRange = response.headers.get("content-range") || "";
-    const match = /^bytes\\s+0-1\\/(\\d+)$/iu.exec(contentRange.trim());
+    const match = /^bytes\s+0-1\/(\d+)$/iu.exec(contentRange.trim());
     return {
       outcome: response.status === 206 ? "partial"
         : response.status === 200 ? "range-ignored" : "http-error",
