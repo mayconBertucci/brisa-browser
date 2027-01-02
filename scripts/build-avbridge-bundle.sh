@@ -10,5 +10,5 @@ npm install --prefix "$TMP" --no-audit --no-fund --ignore-scripts avbridge@2.14.
 mkdir -p "$ROOT/vendor/avbridge"
 "$TMP/node_modules/.bin/esbuild" "$TMP/node_modules/avbridge/dist/index.js" \
   --bundle --format=esm --platform=browser --target=es2022 \
-  --legal-comments=external --outfile="$ROOT/vendor/avbridge/avbridge.js"
+  --legal-comments=inline --outfile="$ROOT/vendor/avbridge/avbridge.js"
 test -s "$ROOT/vendor/avbridge/avbridge.js"
