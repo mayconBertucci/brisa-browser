@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE = "brisa-play-shell-v11";
+const CACHE = "brisa-play-shell-v12";
 const SHELL = [
   "/brisa-play/",
   "/center.css",
