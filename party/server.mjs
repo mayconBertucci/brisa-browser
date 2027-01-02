@@ -127,10 +127,10 @@ async function validateMediaTarget(value) {
   if (typeof value !== "string" || value.length > 8192) fail(400, "Endereço de mídia inválido.");
   let url;
   try { url = new URL(value); } catch { fail(400, "Endereço de mídia inválido."); }
-  const host = url.hostname.replace(/\\.$/u, "").toLowerCase();
+  const host = url.hostname.replace(/\.$/u, "").toLowerCase();
   if (url.protocol !== "https:" || url.port && url.port !== "443" || url.username || url.password
       || url.hash || !host.includes(".") || isIP(host)
-      || /\\.(?:localhost|local|internal|invalid|test)$/iu.test(host)
+      || /\.(?:localhost|local|internal|invalid|test)$/iu.test(host)
       || host === "localhost" || host === origin.hostname) fail(403, "Destino de mídia não permitido.");
   let addresses;
   try { addresses = await lookup(host, { all: true, verbatim: true }); }
@@ -147,7 +147,7 @@ async function proxyMediaRange(req, res, account) {
   const raw = requestUrl.searchParams.get("url");
   let target = await validateMediaTarget(raw);
   const range = req.headers.range || "bytes=0-0";
-  const match = /^bytes=(\\d+)-(\\d+)$/u.exec(range);
+  const match = /^bytes=(\d+)-(\d+)$/u.exec(range);
   if (!match) fail(416, "Intervalo de bytes inválido.");
   const start = Number(match[1]), end = Number(match[2]);
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start + 1 > 4 * 1024 * 1024) {
@@ -177,7 +177,7 @@ async function proxyMediaRange(req, res, account) {
         : "A origem não oferece leitura parcial de mídia.");
   }
   const contentRange = upstream.headers.get("content-range") || "";
-  if (upstream.status === 206 && !/^bytes \\d+-\\d+\\/\\d+$/u.test(contentRange)) {
+  if (upstream.status === 206 && !/^bytes \d+-\d+\/\d+$/u.test(contentRange)) {
     await upstream.body?.cancel().catch(() => {});
     fail(502, "A origem enviou um intervalo de mídia inválido.");
   }
