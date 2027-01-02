@@ -2098,7 +2098,9 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
   playerDiagnostic(state, "source-selected", { engine, sourceKind: entry.audio ? "audio" : "video",
     mime: source.mime || "", extension: source.extension || "", videoCodec: source.videoCodec || "",
     audioCodec: source.audioCodec || "", streamType: source.streamType || "", transport: entry.transport || "",
-    notWebReady: source.notWebReady === true, requestHeaderNames: source.requestHeaderNames || [],
+    notWebReady: source.notWebReady === true, upgraded: source.upgraded === true,
+    sourceProtocol: source.sourceProtocol || "", playbackProtocol: source.playbackProtocol || "",
+    requestHeaderNames: source.requestHeaderNames || [],
     responseHeaderNames: source.responseHeaderNames || [] });
   session = state;
   const compatibility = get("local-conversion");
@@ -3231,6 +3233,12 @@ function addonSources(streams, entry) {
     const proxyResponse = stream?.behaviorHints?.proxyHeaders?.response;
     const diagnosticSource = {
       mime, extension,
+      sourceProtocol: url.protocol.replace(":", ""),
+      playbackProtocol: (() => {
+        const resolved = remoteEntry(url, entry.mode, entry.title, hls);
+        return new URL(resolved.url).protocol.replace(":", "");
+      })(),
+      upgraded: remoteEntry(url, entry.mode, entry.title, hls).upgraded,
       videoCodec: addonText(stream?.videoCodec, 80),
       audioCodec: addonText(stream?.audioCodec, 80),
       streamType: addonText(stream?.streamType || stream?.type, 40),
