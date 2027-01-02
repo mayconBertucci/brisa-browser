@@ -16,7 +16,7 @@ function rangedMediaFetch(sourceUrl) {
     const headers = new Headers(input instanceof Request ? input.headers : undefined);
     new Headers(init.headers || {}).forEach((value, key) => headers.set(key, value));
     if (!headers.has("Range")) headers.set("Range", "bytes=0-0");
-    return fetch(targetUrl, {
+    const response = await fetch(targetUrl, {
       method: "GET",
       headers,
       credentials: "same-origin",
@@ -24,6 +24,15 @@ function rangedMediaFetch(sourceUrl) {
       redirect: "error",
       signal: init.signal,
     });
+    if (!response.ok) {
+      let reason = "";
+      try {
+        const payload = await response.clone().json();
+        reason = typeof payload.error === "string" ? payload.error : "";
+      } catch {}
+      throw new Error(`Brisa media relay ${response.status}${reason ? `: ${reason}` : ""}`);
+    }
+    return response;
   };
 }
 
