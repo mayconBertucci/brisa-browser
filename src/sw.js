@@ -6,6 +6,7 @@ const SHELL = [
   "/center.css",
   "/player.css",
   "/player.js",
+  "/legacy-decoder.js",
   "/party.js",
   "/party-entry.js",
   "/pwa.js",
