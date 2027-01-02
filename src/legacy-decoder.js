@@ -8,7 +8,7 @@ async function loadAvbridge() {
   return modulePromise;
 }
 
-function rangedMediaFetch(sourceUrl) {
+function rangedMediaFetch(sourceUrl, sourceHeaders) {
   return async (input, init = {}) => {
     const raw = input instanceof Request ? input.url : input instanceof URL ? input.href : String(input);
     const targetUrl = new URL("/api/media-range", location.origin);
@@ -16,6 +16,9 @@ function rangedMediaFetch(sourceUrl) {
     const headers = new Headers(input instanceof Request ? input.headers : undefined);
     new Headers(init.headers || {}).forEach((value, key) => headers.set(key, value));
     if (!headers.has("Range")) headers.set("Range", "bytes=0-0");
+    if (sourceHeaders && typeof sourceHeaders === "object") {
+      headers.set("X-Brisa-Source-Headers", JSON.stringify(sourceHeaders));
+    }
     const response = await fetch(targetUrl, {
       method: "GET",
       headers,
@@ -47,7 +50,7 @@ export async function startLegacyDecoder(video, sourceUrl, options = {}) {
       autoEscalate: false,
       backgroundBehavior: "continue",
       cacheBytes: 4 * 1024 * 1024,
-      fetchFn: rangedMediaFetch(sourceUrl),
+      fetchFn: rangedMediaFetch(sourceUrl, options.sourceHeaders),
     });
     if (options.signal?.aborted) throw new DOMException("Playback cancelled", "AbortError");
     if (Number.isFinite(options.position) && options.position > 0) {
