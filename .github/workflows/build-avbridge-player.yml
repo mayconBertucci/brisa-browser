@@ -1,0 +1,44 @@
+name: Build PWA AVBridge adapter
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/build-avbridge-bundle.sh"
+      - ".github/workflows/build-avbridge-player.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: brisa-pwa-avbridge-bundle
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+      - name: Build browser playback bundle
+        run: |
+          set -euo pipefail
+          bash scripts/build-avbridge-bundle.sh
+          wc -c vendor/avbridge/avbridge.js
+      - name: Commit bundle to main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vendor/avbridge/avbridge.js
+          if git diff --cached --quiet; then
+            echo "AVBridge browser bundle is already current."
+            exit 0
+          fi
+          git commit -m "build: add AVBridge browser playback bundle"
+          git push origin HEAD:main
