@@ -1,0 +1,57 @@
+name: Build PWA legacy video decoder
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/build-libav.sh"
+      - ".github/workflows/build-pwa-decoder.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: brisa-pwa-decoder-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Compile MPEG-4 Part 2 WebAssembly runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+
+      - name: Build custom libav.js decoder
+        env:
+          AVBRIDGE_BUILD_CACHE: ${{ runner.temp }}/brisa-libav-cache
+          AVBRIDGE_LIBAV_OPTFLAGS: "-O3 -msimd128"
+        run: |
+          set -euo pipefail
+          bash scripts/build-libav.sh
+
+      - name: Verify generated decoder
+        run: |
+          set -euo pipefail
+          test -s vendor/libav/avbridge/libav-avbridge.mjs
+          test -s vendor/libav/avbridge/libav-6.8.8.0-avbridge.wasm.mjs
+          test -s vendor/libav/avbridge/libav-6.8.8.0-avbridge.wasm.wasm
+          du -h vendor/libav/avbridge/*
+
+      - name: Commit decoder runtime to main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vendor/libav/avbridge
+          if git diff --cached --quiet; then
+            echo "Decoder runtime is already up to date."
+            exit 0
+          fi
+          git commit -m "build: add PWA MPEG-4 Part 2 decoder runtime"
+          git push origin HEAD:main
