@@ -19,6 +19,7 @@ const SHELL = [
   "/player-catalog.json"
 ];
 const STATIC = new Set([...SHELL.filter(path => path !== "/brisa-play/"),
+  "/avbridge/avbridge.js",
   "/libav/avbridge/libav-avbridge.mjs",
   "/libav/avbridge/libav-6.8.8.0-avbridge.wasm.mjs",
   "/libav/avbridge/libav-6.8.8.0-avbridge.wasm.wasm"
