@@ -1786,6 +1786,9 @@ function detach() {
   rememberPosition(old, true);
   session = null;
   if (old) {
+    flushPlayerDiagnostics(old);
+    clearInterval(old.diagnostics?.frameWatchdog);
+    if (old.diagnostics?.frameCallback != null) video.cancelVideoFrameCallback?.(old.diagnostics.frameCallback);
     old.events.abort();
     clearTimeout(old.stall);
     clearTimeout(old.startup);
@@ -1823,6 +1826,9 @@ function stop() {
 
 function fail(state, message, transient) {
   if (session !== state || state.retry || state.failed) return;
+  playerDiagnostic(state, "error", { errorName: "playback-failed", currentTime: video.currentTime,
+    width: video.videoWidth, height: video.videoHeight, readyState: video.readyState,
+    networkState: video.networkState, mediaErrorCode: video.error?.code || 0 });
   // The paused desktop preview can lose its own connection while DLNA keeps playing.
   if (tvRequest?.playing && tvRequest.state === state) return;
   clearStall(state);
@@ -1990,6 +1996,8 @@ function addCaption(state, content) {
 
 function beginPlayback(state) {
   if (session !== state || state.failed || state.converting) return;
+  playerDiagnostic(state, "playback-start", { currentTime: video.currentTime, paused: video.paused,
+    width: video.videoWidth, height: video.videoHeight });
   armStall(state, 25_000);
   video.play().catch(error => {
     if (session !== state || state.failed || error.name !== "NotAllowedError") return;
@@ -2080,6 +2088,18 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
   position ??= viewing.get(key)?.position ?? 0;
   const state = { entry, attempt, position, historyKey: key, restoring: position > 0, fromRoom, hlsFallbackError,
     automaticSources, isolated: !fromRoom && Boolean(entry.httpVideo), events: new AbortController() };
+  state.diagnostics = { id: Array.from(crypto.getRandomValues(new Uint8Array(8)), value => value.toString(16).padStart(2, "0")).join(""),
+    startedAt: performance.now(), events: [], sending: false, firstFrame: false, frameGap: false,
+    lastFrameAt: 0, playingAt: 0, playingTime: 0 };
+  const source = entry.diagnosticSource || {};
+  const engine = entry.hls ? entry.nativeHls ? "native-hls" : "hls.js"
+    : entry.dash ? "dash.js" : entry.transport ? "native-transport"
+      : entry.httpVideo ? "isolated-video" : "html-video";
+  playerDiagnostic(state, "source-selected", { engine, sourceKind: entry.audio ? "audio" : "video",
+    mime: source.mime || "", extension: source.extension || "", videoCodec: source.videoCodec || "",
+    audioCodec: source.audioCodec || "", streamType: source.streamType || "", transport: entry.transport || "",
+    notWebReady: source.notWebReady === true, requestHeaderNames: source.requestHeaderNames || [],
+    responseHeaderNames: source.responseHeaderNames || [] });
   session = state;
   const compatibility = get("local-conversion");
   compatibility.hidden = !(entry.local && entry.file && !entry.audio && globalThis.chrome?.webview && !fromRoom);
@@ -2123,12 +2143,46 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
   if (!fromRoom) window.dispatchEvent(new CustomEvent("brisa-play-local-source", { detail: entry.url }));
   renderList();
   const on = (event, callback) => video.addEventListener(event, callback, { signal: state.events.signal });
+  if (!entry.audio && typeof video.requestVideoFrameCallback === "function") {
+    const frame = (now, metadata) => {
+      if (session !== state || state.failed) return;
+      const diagnostic = state.diagnostics;
+      diagnostic.lastFrameAt = now;
+      if (!diagnostic.firstFrame) {
+        diagnostic.firstFrame = true;
+        playerDiagnostic(state, "first-frame", { presentedFrames: metadata.presentedFrames,
+          mediaTime: metadata.mediaTime, processingDuration: metadata.processingDuration,
+          width: metadata.width, height: metadata.height });
+      } else if (diagnostic.frameGap) {
+        diagnostic.frameGap = false;
+        playerDiagnostic(state, "frame-resumed", { currentTime: video.currentTime,
+          width: metadata.width, height: metadata.height });
+      }
+      diagnostic.frameCallback = video.requestVideoFrameCallback(frame);
+    };
+    state.diagnostics.frameCallback = video.requestVideoFrameCallback(frame);
+    state.diagnostics.frameWatchdog = setInterval(() => {
+      const diagnostic = state.diagnostics;
+      if (session !== state || state.failed || video.paused || video.ended || document.hidden
+          || !diagnostic.playingAt || diagnostic.frameGap) return;
+      const lastFrame = diagnostic.lastFrameAt || diagnostic.playingAt;
+      const gapMs = performance.now() - lastFrame;
+      if (gapMs >= 10_000 && video.currentTime > diagnostic.playingTime + 1) {
+        diagnostic.frameGap = true;
+        playerDiagnostic(state, "frame-gap", { gapMs, currentTime: video.currentTime,
+          width: video.videoWidth, height: video.videoHeight, readyState: video.readyState,
+          networkState: video.networkState });
+      }
+    }, 4_000);
+  }
 
   on("durationchange", () => {
     if (state.metadataLoaded) rejectIncompleteVideo(state);
   });
   on("loadedmetadata", () => {
     if (rejectIncompleteVideo(state)) return;
+    playerDiagnostic(state, "loadedmetadata", { duration: video.duration, width: video.videoWidth,
+      height: video.videoHeight, readyState: video.readyState, networkState: video.networkState });
     state.metadataLoaded = true;
     if (entry.mode === "vod" && position > 0 && state.seekable !== false) {
       video.currentTime = Math.min(position, Number.isFinite(video.duration) ? video.duration : position);
@@ -2151,8 +2205,14 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     audioCover.hidden = Boolean(video.videoWidth);
     refreshCastButton();
   });
+  on("canplay", () => playerDiagnostic(state, "canplay", { readyState: video.readyState,
+    width: video.videoWidth, height: video.videoHeight }));
   on("playing", () => {
     if (rejectIncompleteVideo(state)) return;
+    state.diagnostics.playingAt = performance.now();
+    state.diagnostics.playingTime = video.currentTime;
+    playerDiagnostic(state, "playing", { currentTime: video.currentTime, paused: video.paused,
+      width: video.videoWidth, height: video.videoHeight, readyState: video.readyState });
     loading(state);
     if (state.failed) return;
     clearStall(state);
@@ -2189,12 +2249,17 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     armStall(state, state.started ? 14_000 : 25_000);
   });
   on("waiting", () => {
+    playerDiagnostic(state, "waiting", { currentTime: video.currentTime, readyState: video.readyState,
+      networkState: video.networkState, width: video.videoWidth, height: video.videoHeight });
     if (video.paused || state.failed) return;
     loading(state, "Carregando vídeo…");
     status("Carregando mais vídeo…");
     if (state.started) armStall(state, 14_000);
   });
+  on("stalled", () => playerDiagnostic(state, "stalled", { currentTime: video.currentTime,
+    readyState: video.readyState, networkState: video.networkState }));
   on("pause", () => {
+    playerDiagnostic(state, "paused", { currentTime: video.currentTime, ended: video.ended });
     if (!state.failed) loading(state);
     rememberPosition(state, true);
     clearStall(state);
@@ -2202,6 +2267,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     if (!state.failed && !video.ended && video.currentTime > 0) status("Pausado");
   });
   on("ended", () => {
+    playerDiagnostic(state, "ended", { currentTime: video.currentTime, duration: video.duration });
     if (rejectIncompleteVideo(state)) return;
     loading(state);
     rememberPosition(state, true);
@@ -2213,6 +2279,9 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
   });
   on("error", async () => {
     const code = video.error?.code;
+    playerDiagnostic(state, "error", { errorName: "media-element-error", mediaErrorCode: code || 0,
+      currentTime: video.currentTime, width: video.videoWidth, height: video.videoHeight,
+      readyState: video.readyState, networkState: video.networkState });
     if (!code || code === MediaError.MEDIA_ERR_ABORTED) return;
     if (!compatibility.hidden && [MediaError.MEDIA_ERR_DECODE, MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED].includes(code)) {
       fail(state, conversion === "transcode" ? "O aparelho não conseguiu reproduzir o MP4 convertido."
@@ -2351,9 +2420,22 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     });
     hls.on(Events.AUDIO_TRACK_SWITCHING, () => { if (session === state) displayTracks(hls); });
     hls.on(Events.SUBTITLE_TRACKS_UPDATED, () => { if (session === state) displaySubtitles(state); });
-    hls.on(Events.MANIFEST_PARSED, () => { if (session === state) displayQuality(hls); });
+    hls.on(Events.MANIFEST_PARSED, (_event, data) => {
+      if (session !== state) return;
+      const levels = Array.isArray(data?.levels) ? data.levels : hls.levels;
+      playerDiagnostic(state, "hls-manifest", {
+        hasAudio: Boolean(data?.audio), hasVideo: Boolean(data?.video),
+        levelCount: levels?.length || 0, audioTracks: data?.audioTracks?.length || hls.audioTracks?.length || 0,
+        videoCodecs: [...new Set((levels || []).map(level => level.videoCodec).filter(Boolean))].slice(0, 8),
+        audioCodecs: [...new Set((levels || []).map(level => level.audioCodec).filter(Boolean))].slice(0, 8),
+      });
+      displayQuality(hls);
+    });
     hls.on(Events.ERROR, async (_event, error) => {
-      if (!error.fatal || session !== state || state.failed) return;
+      if (session !== state) return;
+      playerDiagnostic(state, "hls-error", { hlsType: error.type, hlsDetail: error.details,
+        fatal: Boolean(error.fatal), httpStatus: Number(error.response?.code || error.networkDetails?.status) || 0 });
+      if (!error.fatal || state.failed) return;
       if (error.details && error.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR) {
         fail(state, "Esta playlist HLS não tem faixas com codecs compatíveis com o aparelho.", false);
         return;
@@ -2766,6 +2848,32 @@ function addonDiagnostic(event, details) {
   if (globalThis.brisaAddonDiagnostics === true) console.debug(`Brisa Play / complementos / ${event}`, details);
 }
 
+function flushPlayerDiagnostics(state) {
+  const diagnostic = state?.diagnostics;
+  if (!diagnostic || diagnostic.sending || !diagnostic.events.length) return;
+  const events = diagnostic.events.splice(0, 20);
+  diagnostic.sending = fetch("/api/player-diagnostics", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    keepalive: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: diagnostic.id, events }),
+  }).catch(() => {}).finally(() => {
+    diagnostic.sending = false;
+    if (diagnostic.events.length >= 3) flushPlayerDiagnostics(state);
+  });
+}
+
+function playerDiagnostic(state, name, data = {}) {
+  const diagnostic = state?.diagnostics;
+  if (!diagnostic) return;
+  diagnostic.events.push({ name, t: Math.max(0, Math.round(performance.now() - diagnostic.startedAt)), data });
+  if (diagnostic.events.length >= 3 || ["playing", "error", "hls-manifest", "frame-gap", "frame-resumed"].includes(name)) {
+    flushPlayerDiagnostics(state);
+  }
+}
+
 // Never persist playback or provider URLs in diagnostics. A manifest test does not
 // change the most recent video result, and a failed stream never disables an add-on.
 const videoResults = new WeakMap();
@@ -3087,8 +3195,21 @@ function addonSources(streams, entry) {
     if (!direct) return [{ name: label, external: url.href }];
     const mime = addonText(stream.mimeType || stream.contentType, 100).split(";")[0].trim().toLowerCase();
     const hls = hlsPath.test(url.pathname) || /^(?:application|audio)\/(?:vnd\.apple\.|x-)?mpegurl$/u.test(mime);
+    const filename = addonText(stream?.behaviorHints?.filename, 200);
+    const extension = /\.([a-z0-9]{2,8})(?:$|[?#])/iu.exec(filename || url.pathname)?.[1]?.toLowerCase() || "";
+    const proxyRequest = stream?.behaviorHints?.proxyHeaders?.request;
+    const proxyResponse = stream?.behaviorHints?.proxyHeaders?.response;
+    const diagnosticSource = {
+      mime, extension,
+      videoCodec: addonText(stream?.videoCodec, 80),
+      audioCodec: addonText(stream?.audioCodec, 80),
+      streamType: addonText(stream?.streamType || stream?.type, 40),
+      notWebReady: stream?.behaviorHints?.notWebReady === true,
+      requestHeaderNames: proxyRequest && typeof proxyRequest === "object" ? Object.keys(proxyRequest).slice(0, 12) : [],
+      responseHeaderNames: proxyResponse && typeof proxyResponse === "object" ? Object.keys(proxyResponse).slice(0, 12) : [],
+    };
     const media = { ...remoteEntry(url, entry.mode, entry.title, hls), note: entry.note, art: entry.art, mediaInfo: entry,
-      ...(proxyHeaders && { proxyHeaders }),
+      diagnosticSource, ...(proxyHeaders && { proxyHeaders }),
       providerList: base instanceof URL ? playlists.get("all " + base.href) : null };
     if (!hls && mime === "application/dash+xml") media.dash = true;
     if (globalThis.chrome?.webview && entry.mode === "vod" && media.upgraded && !media.hls && !media.dash
