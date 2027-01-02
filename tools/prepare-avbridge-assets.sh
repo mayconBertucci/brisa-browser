@@ -1,5 +1,8 @@
 #!/bin/sh
-# Render still invokes this build hook from the newer service configuration.
-# The chat-redesign baseline predates AVBridge and does not need generated AVBridge assets.
+# Verify the generated browser decoder and its integration entry point before Render starts.
 set -eu
-exit 0
+test -s vendor/avbridge/avbridge.js
+test -s vendor/libav/avbridge/libav-avbridge.mjs
+test -s vendor/libav/avbridge/libav-6.8.8.0-avbridge.wasm.mjs
+test -s vendor/libav/avbridge/libav-6.8.8.0-avbridge.wasm.wasm
+node --check src/legacy-decoder.js
