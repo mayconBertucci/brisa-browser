@@ -142,13 +142,29 @@ async function validateMediaTarget(value) {
   return { url, addresses };
 }
 
-function requestPinnedMedia(target, range, method) {
+function normalizeRelayHeaders(value) {
+  if (typeof value !== "string" || value.length > 12_000) return {};
+  let input;
+  try { input = JSON.parse(value); } catch { return {}; }
+  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+  const allowed = new Set(["accept", "accept-language", "authorization", "cookie", "referer", "user-agent"]);
+  const result = {};
+  for (const [name, raw] of Object.entries(input).slice(0, 32)) {
+    const key = name.toLowerCase();
+    if (!allowed.has(key) || typeof raw !== "string" || raw.length > 4096 || /[\\r\\n\\u0000]/u.test(raw)) continue;
+    result[key] = raw;
+  }
+  return result;
+}
+
+function requestPinnedMedia(target, range, method, sourceHeaders) {
   return new Promise((resolve, reject) => {
     const pin = target.addresses[0];
+    const headers = { Range: range, "Accept-Encoding": "identity", "User-Agent": "BrisaPlay/1.16", ...sourceHeaders };
     const request = httpsRequest(target.url, {
       method,
       servername: target.url.hostname,
-      headers: { Range: range, "Accept-Encoding": "identity", "User-Agent": "BrisaPlay/1.16" },
+      headers,
       lookup: (_host, options, callback) => {
         if (options?.all) callback(null, [pin]);
         else callback(null, pin.address, pin.family);
@@ -165,6 +181,8 @@ async function proxyMediaRange(req, res, account) {
   const requestUrl = new URL(req.url, origin);
   const raw = requestUrl.searchParams.get("url");
   let target = await validateMediaTarget(raw);
+  const initialOrigin = target.url.origin;
+  let sourceHeaders = normalizeRelayHeaders(req.headers["x-brisa-source-headers"]);
   const range = req.headers.range || "bytes=0-0";
   const match = /^bytes=(\d+)-(\d+)$/u.exec(range);
   if (!match) fail(416, "Intervalo de bytes inválido.");
@@ -176,7 +194,8 @@ async function proxyMediaRange(req, res, account) {
   let upstream;
   for (let redirects = 0; redirects <= 4; redirects++) {
     target = await validateMediaTarget(target.url.href);
-    upstream = await requestPinnedMedia(target, range, req.method === "HEAD" ? "HEAD" : "GET");
+    if (target.url.origin !== initialOrigin) sourceHeaders = {};
+    upstream = await requestPinnedMedia(target, range, req.method === "HEAD" ? "HEAD" : "GET", sourceHeaders);
     const status = upstream.statusCode || 502;
     if (![301,302,303,307,308].includes(status)) break;
     const location = upstream.headers.location;
