@@ -2082,7 +2082,9 @@ async function startLegacyDecoder(state) {
     playerDiagnostic(state, "legacy-decoder-ready", { engine: "avbridge-wasm", currentTime: player.getCurrentTime() });
     return true;
   } catch (error) {
-    playerDiagnostic(state, "legacy-decoder-error", { errorName: error?.name || "Error", errorMessage: String(error?.message || error || "unknown").split("://")[0].slice(0, 180) });
+    const rawError = String(error?.message || error || "unknown");
+    const safeError = rawError.includes(": ") ? rawError.slice(rawError.lastIndexOf(": ") + 2) : rawError.replace(/https?:\/\/[^\s]+/giu, "[source]");
+    playerDiagnostic(state, "legacy-decoder-error", { errorName: error?.name || "Error", errorMessage: safeError.slice(0, 180) });
     if (session === state && !state.failed) status("O decodificador alternativo não conseguiu abrir esta fonte.", true);
     return false;
   }
