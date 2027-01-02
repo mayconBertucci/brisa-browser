@@ -112,19 +112,19 @@ function throttle(key, max, window = 60_000) {
 const playerDiagnosticEvents = new Set([
   "source-selected", "playback-start", "loadedmetadata", "canplay", "play", "playing",
   "time-advance", "waiting", "stalled", "paused", "ended", "error", "hls-manifest", "hls-error",
-  "first-frame", "frame-gap", "frame-resumed",
+  "first-frame", "frame-gap", "frame-resumed", "media-probe",
 ]);
 const playerDiagnosticNumbers = new Set([
   "t", "duration", "currentTime", "width", "height", "readyState", "networkState",
-  "mediaErrorCode", "httpStatus", "levelCount", "audioTracks", "videoTracks",
+  "mediaErrorCode", "httpStatus", "contentLength", "levelCount", "audioTracks", "videoTracks",
   "presentedFrames", "mediaTime", "processingDuration", "gapMs",
 ]);
 const playerDiagnosticBooleans = new Set([
-  "notWebReady", "upgraded", "hasAudio", "hasVideo", "fatal", "paused", "ended",
+  "notWebReady", "upgraded", "hasAudio", "acceptRanges", "hasVideo", "fatal", "paused", "ended",
 ]);
 const playerDiagnosticStrings = new Set([
   "engine", "sourceKind", "sourceProtocol", "playbackProtocol", "mime", "extension", "videoCodec", "audioCodec",
-  "streamType", "transport", "hlsType", "hlsDetail", "errorName",
+  "streamType", "transport", "hlsType", "hlsDetail", "errorName", "probeOutcome",
 ]);
 const playerDiagnosticArrays = new Set(["requestHeaderNames", "responseHeaderNames", "videoCodecs", "audioCodecs"]);
 function sanitizePlayerDiagnostic(item) {
