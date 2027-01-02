@@ -2090,7 +2090,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     automaticSources, isolated: !fromRoom && Boolean(entry.httpVideo), events: new AbortController() };
   state.diagnostics = { id: Array.from(crypto.getRandomValues(new Uint8Array(8)), value => value.toString(16).padStart(2, "0")).join(""),
     startedAt: performance.now(), events: [], sending: false, firstFrame: false, frameGap: false,
-    lastFrameAt: 0, playingAt: 0, playingTime: 0 };
+    lastFrameAt: 0, playAt: 0, playTime: 0, timeAdvanced: false };
   const source = entry.diagnosticSource || {};
   const engine = entry.hls ? entry.nativeHls ? "native-hls" : "hls.js"
     : entry.dash ? "dash.js" : entry.transport ? "native-transport"
@@ -2143,31 +2143,35 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
   if (!fromRoom) window.dispatchEvent(new CustomEvent("brisa-play-local-source", { detail: entry.url }));
   renderList();
   const on = (event, callback) => video.addEventListener(event, callback, { signal: state.events.signal });
-  if (!entry.audio && typeof video.requestVideoFrameCallback === "function") {
-    const frame = (now, metadata) => {
-      if (session !== state || state.failed) return;
-      const diagnostic = state.diagnostics;
-      diagnostic.lastFrameAt = now;
-      if (!diagnostic.firstFrame) {
-        diagnostic.firstFrame = true;
-        playerDiagnostic(state, "first-frame", { presentedFrames: metadata.presentedFrames,
-          mediaTime: metadata.mediaTime, processingDuration: metadata.processingDuration,
-          width: metadata.width, height: metadata.height });
-      } else if (diagnostic.frameGap) {
-        diagnostic.frameGap = false;
-        playerDiagnostic(state, "frame-resumed", { currentTime: video.currentTime,
-          width: metadata.width, height: metadata.height });
-      }
-      diagnostic.frameCallback = video.requestVideoFrameCallback(frame);
-    };
-    state.diagnostics.frameCallback = video.requestVideoFrameCallback(frame);
+  if (!entry.audio) {
+    if (typeof video.requestVideoFrameCallback === "function") {
+      const frame = (now, metadata) => {
+        if (session !== state || state.failed) return;
+        const diagnostic = state.diagnostics;
+        diagnostic.lastFrameAt = now;
+        if (!diagnostic.firstFrame) {
+          diagnostic.firstFrame = true;
+          playerDiagnostic(state, "first-frame", { presentedFrames: metadata.presentedFrames,
+            mediaTime: metadata.mediaTime, processingDuration: metadata.processingDuration,
+            width: metadata.width, height: metadata.height });
+        } else if (diagnostic.frameGap) {
+          diagnostic.frameGap = false;
+          playerDiagnostic(state, "frame-resumed", { currentTime: video.currentTime,
+            width: metadata.width, height: metadata.height });
+        }
+        diagnostic.frameCallback = video.requestVideoFrameCallback(frame);
+      };
+      state.diagnostics.frameCallback = video.requestVideoFrameCallback(frame);
+    }
+    // Observe the media clock from the "play" event, not "playing": some
+    // broken audio/video streams advance audio without ever reaching "playing".
     state.diagnostics.frameWatchdog = setInterval(() => {
       const diagnostic = state.diagnostics;
       if (session !== state || state.failed || video.paused || video.ended || document.hidden
-          || !diagnostic.playingAt || diagnostic.frameGap) return;
-      const lastFrame = diagnostic.lastFrameAt || diagnostic.playingAt;
+          || !diagnostic.playAt || diagnostic.frameGap || video.currentTime <= diagnostic.playTime + 1) return;
+      const lastFrame = diagnostic.lastFrameAt || diagnostic.playAt;
       const gapMs = performance.now() - lastFrame;
-      if (gapMs >= 10_000 && video.currentTime > diagnostic.playingTime + 1) {
+      if (gapMs >= 10_000) {
         diagnostic.frameGap = true;
         playerDiagnostic(state, "frame-gap", { gapMs, currentTime: video.currentTime,
           width: video.videoWidth, height: video.videoHeight, readyState: video.readyState,
@@ -2209,8 +2213,6 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     width: video.videoWidth, height: video.videoHeight }));
   on("playing", () => {
     if (rejectIncompleteVideo(state)) return;
-    state.diagnostics.playingAt = performance.now();
-    state.diagnostics.playingTime = video.currentTime;
     playerDiagnostic(state, "playing", { currentTime: video.currentTime, paused: video.paused,
       width: video.videoWidth, height: video.videoHeight, readyState: video.readyState });
     loading(state);
@@ -2240,12 +2242,25 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
   });
   on("timeupdate", () => {
     if (rejectIncompleteVideo(state)) return;
+    const diagnostic = state.diagnostics;
+    if (diagnostic.playAt && !diagnostic.timeAdvanced && video.currentTime > diagnostic.playTime + 1) {
+      diagnostic.timeAdvanced = true;
+      playerDiagnostic(state, "time-advance", { currentTime: video.currentTime, paused: video.paused,
+        width: video.videoWidth, height: video.videoHeight, readyState: video.readyState,
+        networkState: video.networkState });
+    }
     rememberPosition(state);
     updateEpisodePrompts(state);
   });
   on("seeking", () => updateEpisodePrompts(state));
   on("seeked", () => rememberPosition(state, true));
   on("play", () => {
+    const diagnostic = state.diagnostics;
+    diagnostic.playAt = performance.now();
+    diagnostic.playTime = video.currentTime;
+    diagnostic.timeAdvanced = false;
+    playerDiagnostic(state, "play", { currentTime: video.currentTime, paused: video.paused,
+      width: video.videoWidth, height: video.videoHeight, readyState: video.readyState });
     armStall(state, state.started ? 14_000 : 25_000);
   });
   on("waiting", () => {
