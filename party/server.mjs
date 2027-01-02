@@ -120,10 +120,10 @@ const playerDiagnosticNumbers = new Set([
   "presentedFrames", "mediaTime", "processingDuration", "gapMs",
 ]);
 const playerDiagnosticBooleans = new Set([
-  "notWebReady", "hasAudio", "hasVideo", "fatal", "paused", "ended",
+  "notWebReady", "upgraded", "hasAudio", "hasVideo", "fatal", "paused", "ended",
 ]);
 const playerDiagnosticStrings = new Set([
-  "engine", "sourceKind", "mime", "extension", "videoCodec", "audioCodec",
+  "engine", "sourceKind", "sourceProtocol", "playbackProtocol", "mime", "extension", "videoCodec", "audioCodec",
   "streamType", "transport", "hlsType", "hlsDetail", "errorName",
 ]);
 const playerDiagnosticArrays = new Set(["requestHeaderNames", "responseHeaderNames", "videoCodecs", "audioCodecs"]);
