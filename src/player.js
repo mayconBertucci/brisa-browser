@@ -2959,7 +2959,7 @@ function flushPlayerDiagnostics(state) {
     body: JSON.stringify({ id: diagnostic.id, events }),
   }).catch(() => {}).finally(() => {
     diagnostic.sending = false;
-    if (diagnostic.events.length >= 3) flushPlayerDiagnostics(state);
+    if (diagnostic.events.length) flushPlayerDiagnostics(state);
   });
 }
 
