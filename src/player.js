@@ -2037,6 +2037,12 @@ async function startLegacyDecoder(state) {
       if (session !== state) return;
       state.diagnostics.firstFrame = true;
       state.diagnostics.lastFrameAt = performance.now();
+      const media = player.getDiagnostics();
+      if (media.width && media.height) {
+        resolution.textContent = `Reproduzindo em ${qualityName(media.height, media.width)}`;
+        resolution.hidden = false;
+        playerDiagnostic(state, "first-frame", { width: media.width, height: media.height });
+      }
       audioCover.hidden = true;
       video.dispatchEvent(new Event("loadedmetadata"));
       video.dispatchEvent(new Event("canplay"));
@@ -2339,7 +2345,7 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     if (state.failed) return;
     clearStall(state);
     clearTimeout(state.startup);
-    if (!state.started && automaticSources && entry.mode === "vod" && !entry.audio && !video.videoWidth
+    if (!state.started && automaticSources && !state.legacyPlayer && entry.mode === "vod" && !entry.audio && !video.videoWidth
         && (state.isolated || /\.(mp4|m4v|webm|mkv)$/iu.test(new URL(entry.url).pathname))) {
       fail(state, "O aparelho não conseguiu decodificar a faixa de vídeo.", false);
       return;
