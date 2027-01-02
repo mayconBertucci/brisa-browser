@@ -2343,6 +2343,8 @@ function start(entry, position, attempt = 0, autoplay = true, fromRoom = false, 
     }
     const result = entry.local ? null : await probeMedia(entry.url, state.events.signal);
     if (session !== state || state.failed) return;
+    if (result) playerDiagnostic(state, "media-probe", { probeOutcome: result.outcome || "", httpStatus: result.code || result.status || 0,
+      mime: result.type || "", contentLength: result.contentLength || 0, acceptRanges: result.acceptRanges === true });
     if (result?.code) {
       fail(state, MEDIA_ACCESS_ERRORS.get(result.code) ?? `O servidor da mídia respondeu HTTP ${result.code}.`,
         result.code >= 500 && result.code !== 501 && (!hlsFallbackError || state.started));
@@ -2659,13 +2661,21 @@ function eitherSignal(first, second) {
 
 async function probeMedia(raw, signal) {
   const url = makeSource(raw);
-  if (!url) return null;
+  if (!url) return { outcome: "invalid-url" };
   try {
     const response = await fetch(url.href, { method: "HEAD", credentials: "omit", referrerPolicy: "no-referrer",
       signal: eitherSignal(signal, AbortSignal.timeout(3500)) });
-    if (!response.ok) return [405, 501].includes(response.status) ? null : { code: response.status };
-    return { type: response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() || "" };
-  } catch { return null; }
+    if (!response.ok) return [405, 501].includes(response.status)
+      ? { outcome: "method-unsupported", status: response.status }
+      : { outcome: "http-error", code: response.status };
+    const length = Number(response.headers.get("content-length"));
+    return { outcome: "ok", status: response.status,
+      type: response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() || "",
+      contentLength: Number.isFinite(length) && length > 0 ? length : 0,
+      acceptRanges: /bytes/iu.test(response.headers.get("accept-ranges") || "") };
+  } catch {
+    return { outcome: "cors-or-network-error" };
+  }
 }
 
 function revealedFormat(type, entry) {
