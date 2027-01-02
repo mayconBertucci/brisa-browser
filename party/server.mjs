@@ -257,7 +257,7 @@ const playerDiagnosticBooleans = new Set([
   "notWebReady", "upgraded", "hasAudio", "acceptRanges", "contentRangeVisible", "hasVideo", "fatal", "paused", "ended",
 ]);
 const playerDiagnosticStrings = new Set([
-  "engine", "sourceKind", "sourceProtocol", "playbackProtocol", "mime", "extension", "videoCodec", "audioCodec",
+  "engine", "sourceKind", "sourceProtocol", "playbackProtocol", "mime", "extension", "videoCodec", "audioCodec", "errorMessage",
   "streamType", "transport", "hlsType", "hlsDetail", "errorName", "probeOutcome", "rangeOutcome",
 ]);
 const playerDiagnosticArrays = new Set(["requestHeaderNames", "responseHeaderNames", "videoCodecs", "audioCodecs"]);
