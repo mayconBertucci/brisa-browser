@@ -2007,7 +2007,7 @@ async function startLegacyDecoder(state) {
     video.removeAttribute("src");
     video.load();
     const { startLegacyDecoder: createLegacyPlayer } = await import("/legacy-decoder.js");
-    const player = await createLegacyPlayer(video, state.entry.url, { position, signal: state.events.signal });
+    const player = await createLegacyPlayer(video, state.entry.url, { position, signal: state.events.signal, sourceHeaders: state.entry.proxyHeaders || null });
     if (session !== state || state.failed || state.events.signal.aborted) {
       await player.destroy();
       return true;
@@ -3401,7 +3401,7 @@ function addonRequestHeaders(stream) {
   const request = stream?.behaviorHints?.proxyHeaders?.request;
   if (!request || typeof request !== "object" || Array.isArray(request)) return null;
   const headers = {};
-  const forbidden = /^(?:accept-encoding|access-control-request-headers|access-control-request-method|connection|content-length|cookie|cookie2|host|origin|referer|te|trailer|transfer-encoding|upgrade|user-agent)$/iu;
+  const forbidden = /^(?:accept-encoding|access-control-request-headers|access-control-request-method|connection|content-length|cookie2|host|origin|te|trailer|transfer-encoding|upgrade)$/iu;
   for (const [name, value] of Object.entries(request).slice(0, 32)) {
     if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/u.test(name) || forbidden.test(name)
         || /^(?:proxy-|sec-)/iu.test(name) || typeof value !== "string" || value.length > 4096
