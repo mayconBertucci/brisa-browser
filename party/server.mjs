@@ -191,7 +191,7 @@ async function proxyMediaRange(req, res, account) {
     upstream.resume();
     fail(status >= 400 && status <= 599 ? status : 502,
       status === 200 ? "A origem não respeitou o intervalo HTTP; o download integral foi bloqueado."
-        : "A origem não oferece leitura parcial de mídia.");
+        : `A origem recusou a leitura parcial (HTTP ${status}).`);
   }
   const contentRange = upstream.headers["content-range"] || "";
   const returnedRange = /^bytes (\d+)-(\d+)\/(\d+)$/u.exec(contentRange);
@@ -1162,6 +1162,12 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
     if (!match) fail(404, "Recurso indisponível.");
     reply(res, 200, roomAction(match[1], match[2], account, data));
   } catch (error) {
+    if (new URL(req.url, origin).pathname === "/api/media-range") {
+      console.warn("Brisa media relay failure " + JSON.stringify({
+        status: Number.isInteger(error.status) ? error.status : 502,
+        reason: String(error.message || "unknown").slice(0, 120),
+      }));
+    }
     if (!(error instanceof Problem || error instanceof IdentityError)) {
       console.error("Erro interno do serviço:", JSON.stringify({
         method: req.method,
