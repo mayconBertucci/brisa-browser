@@ -117,7 +117,7 @@ const playerDiagnosticEvents = new Set([
 const playerDiagnosticNumbers = new Set([
   "t", "duration", "currentTime", "width", "height", "readyState", "networkState",
   "mediaErrorCode", "httpStatus", "contentLength", "levelCount", "audioTracks", "videoTracks",
-  "presentedFrames", "mediaTime", "processingDuration", "gapMs",
+  "presentedFrames", "mediaTime", "processingDuration", "gapMs", "totalVideoFrames", "droppedVideoFrames", "corruptedVideoFrames", "decodedVideoFrames", "legacyDroppedFrames",
 ]);
 const playerDiagnosticBooleans = new Set([
   "notWebReady", "upgraded", "hasAudio", "acceptRanges", "hasVideo", "fatal", "paused", "ended",
