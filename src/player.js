@@ -2069,8 +2069,15 @@ async function startLegacyDecoder(state) {
     });
     if (state.playRequested !== false) {
       video.dispatchEvent(new Event("play"));
-      await player.play();
-      video.dispatchEvent(new Event("playing"));
+      try {
+        await player.play();
+        video.dispatchEvent(new Event("playing"));
+      } catch (error) {
+        if (error?.name !== "NotAllowedError") throw error;
+        state.playRequested = false;
+        video.dispatchEvent(new Event("pause"));
+        status("O navegador bloqueou o áudio automático. Toque em Play para continuar.");
+      }
     }
     playerDiagnostic(state, "legacy-decoder-ready", { engine: "avbridge-wasm", currentTime: player.getCurrentTime() });
     return true;
