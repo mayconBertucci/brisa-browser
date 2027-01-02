@@ -3,6 +3,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
+import { lookup } from "node:dns/promises";
 import { promisify } from "node:util";
 import { emailAccount, firebaseEnabled, googleId, IdentityError, restoreFirebaseAccount, signInGoogle, updateFirebaseProfile } from "./firebase.mjs";
 
@@ -100,6 +101,107 @@ const headers = {
 function reply(res, status, value, extra = {}) {
   res.writeHead(status, { ...headers, "Content-Type": "application/json; charset=utf-8", ...extra });
   res.end(JSON.stringify(value));
+}
+
+function publicAddress(address, family) {
+  if (family === 4) {
+    const [a,b,c] = address.split(".").map(Number);
+    return !(a === 0 || a === 10 || a === 127 || a >= 224
+      || a === 100 && b >= 64 && b <= 127
+      || a === 169 && b === 254
+      || a === 172 && b >= 16 && b <= 31
+      || a === 192 && (b === 168 || b === 0 && (c === 0 || c === 2) || b === 88 && c === 99)
+      || a === 198 && (b === 18 || b === 19 || b === 51 && c === 100)
+      || a === 203 && b === 0 && c === 113);
+  }
+  if (family === 6) {
+    const first = Number.parseInt(address.split(":").find(Boolean) || "0", 16);
+    return first >= 0x2000 && first <= 0x3fff && !/^::ffff:/iu.test(address)
+      && !/^2001:db8:/iu.test(address);
+  }
+  return false;
+}
+
+async function validateMediaTarget(value) {
+  if (typeof value !== "string" || value.length > 8192) fail(400, "Endereço de mídia inválido.");
+  let url;
+  try { url = new URL(value); } catch { fail(400, "Endereço de mídia inválido."); }
+  const host = url.hostname.replace(/\\.$/u, "").toLowerCase();
+  if (url.protocol !== "https:" || url.port && url.port !== "443" || url.username || url.password
+      || url.hash || !host.includes(".") || isIP(host)
+      || /\\.(?:localhost|local|internal|invalid|test)$/iu.test(host)
+      || host === "localhost" || host === origin.hostname) fail(403, "Destino de mídia não permitido.");
+  let addresses;
+  try { addresses = await lookup(host, { all: true, verbatim: true }); }
+  catch { fail(502, "Não foi possível resolver o servidor da mídia."); }
+  if (!addresses.length || addresses.some(item => !publicAddress(item.address, item.family))) {
+    fail(403, "O destino da mídia não passou na verificação de rede.");
+  }
+  return url;
+}
+
+async function proxyMediaRange(req, res, account) {
+  throttle("media-range:" + account.digest, 600);
+  const requestUrl = new URL(req.url, origin);
+  const raw = requestUrl.searchParams.get("url");
+  let target = await validateMediaTarget(raw);
+  const range = req.headers.range || "bytes=0-0";
+  const match = /^bytes=(\\d+)-(\\d+)$/u.exec(range);
+  if (!match) fail(416, "Intervalo de bytes inválido.");
+  const start = Number(match[1]), end = Number(match[2]);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start + 1 > 4 * 1024 * 1024) {
+    fail(416, "O intervalo solicitado excede o limite permitido.");
+  }
+
+  let upstream;
+  for (let redirects = 0; redirects <= 4; redirects++) {
+    target = await validateMediaTarget(target.href);
+    upstream = await fetch(target, {
+      method: req.method === "HEAD" ? "HEAD" : "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(25_000),
+      headers: { Range: range, "Accept-Encoding": "identity", "User-Agent": "BrisaPlay/1.16" },
+    });
+    if (![301,302,303,307,308].includes(upstream.status)) break;
+    const location = upstream.headers.get("location");
+    await upstream.body?.cancel().catch(() => {});
+    if (!location || redirects === 4) fail(502, "A origem redirecionou a mídia muitas vezes.");
+    try { target = new URL(location, target); } catch { fail(502, "Redirecionamento de mídia inválido."); }
+  }
+
+  if (upstream.status !== 206 && upstream.status !== 416) {
+    await upstream.body?.cancel().catch(() => {});
+    fail(upstream.status >= 400 && upstream.status <= 599 ? upstream.status : 502,
+      upstream.status === 200 ? "A origem não respeitou o intervalo HTTP; o download integral foi bloqueado."
+        : "A origem não oferece leitura parcial de mídia.");
+  }
+  const contentRange = upstream.headers.get("content-range") || "";
+  if (upstream.status === 206 && !/^bytes \\d+-\\d+\\/\\d+$/u.test(contentRange)) {
+    await upstream.body?.cancel().catch(() => {});
+    fail(502, "A origem enviou um intervalo de mídia inválido.");
+  }
+  const length = Number(upstream.headers.get("content-length") || 0);
+  if (length > 4 * 1024 * 1024) {
+    await upstream.body?.cancel().catch(() => {});
+    fail(502, "A origem enviou um bloco maior que o permitido.");
+  }
+  const extra = {
+    "Content-Type": upstream.headers.get("content-type") || "application/octet-stream",
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, no-store",
+    ...(contentRange ? { "Content-Range": contentRange } : {}),
+    ...(length ? { "Content-Length": String(length) } : {}),
+  };
+  res.writeHead(upstream.status, { ...headers, ...extra });
+  if (req.method === "HEAD" || !upstream.body) { res.end(); return; }
+  try {
+    for await (const chunk of upstream.body) {
+      if (!res.write(chunk)) await new Promise(resolve => res.once("drain", resolve));
+    }
+    res.end();
+  } catch {
+    if (!res.destroyed) res.destroy();
+  }
 }
 
 function throttle(key, max, window = 60_000) {
@@ -903,6 +1005,12 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
           && !path.startsWith("/api/r/")) fail(404, "Recurso indisponível.");
     }
     if (req.method === "GET" || req.method === "HEAD") {
+      if (new URL(req.url, origin).pathname === "/api/media-range") {
+        const account = readSession(req);
+        if (!account) fail(401, "Entre na sua conta para reproduzir mídia.");
+        await proxyMediaRange(req, res, account);
+        return;
+      }
       if (path === "/health") { reply(res, 200, { ok: true }); return; }
       if (path === "/" && req.method === "GET") {
         res.writeHead(302, { ...headers, Location: "/brisa-play/" });
