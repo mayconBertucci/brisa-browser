@@ -17,6 +17,7 @@ function rangedMediaFetch(sourceUrl, sourceHeaders) {
     new Headers(init.headers || {}).forEach((value, key) => headers.set(key, value));
     if (!headers.has("Range")) headers.set("Range", "bytes=0-0");
     const relayHeaders = sourceHeaders && typeof sourceHeaders === "object" ? { ...sourceHeaders } : {};
+    const hasAddonHeaders = Object.keys(relayHeaders).length > 0;
     if (!Object.keys(relayHeaders).some(name => name.toLowerCase() === "user-agent")
         && typeof navigator !== "undefined" && navigator.userAgent) {
       relayHeaders["user-agent"] = navigator.userAgent.slice(0, 512);
@@ -28,7 +29,7 @@ function rangedMediaFetch(sourceUrl, sourceHeaders) {
       relayHeaders.accept = "*/*";
     }
     if (Object.keys(relayHeaders).length) headers.set("X-Brisa-Source-Headers", JSON.stringify(relayHeaders));
-    const hasSourceHeaders = Object.keys(relayHeaders).length > 0;
+    const hasSourceHeaders = hasAddonHeaders;
     // Prefer a browser-originated Range request when the addon did not supply
     // credentials. Some media hosts reject server-side relays by IP reputation,
     // while allowing the user's browser to read the same public media URL.
