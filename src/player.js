@@ -2728,7 +2728,24 @@ async function probeMediaRange(raw, signal) {
     };
   } catch (error) {
     if (signal?.aborted) return { outcome: "cancelled" };
-    return { outcome: error?.name === "TimeoutError" ? "timeout" : "cors-or-network-error" };
+    if (error?.name === "TimeoutError") return { outcome: "timeout" };
+    // A no-cors opaque response tells us the host answered, without exposing its
+    // status, headers, body, URL or credentials. This separates a CORS-readable
+    // failure from a basic network failure; it does not prove the HTTP status.
+    try {
+      const opaque = await fetch(url.href, {
+        method: "GET",
+        mode: "no-cors",
+        headers: { Range: "bytes=0-1" },
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        signal: AbortSignal.timeout(2500),
+      });
+      if (opaque.type === "opaque") return { outcome: "opaque-response" };
+      return { outcome: "cors-or-network-error" };
+    } catch (fallbackError) {
+      return { outcome: fallbackError?.name === "TimeoutError" ? "timeout" : "cors-or-network-error" };
+    }
   } finally {
     try { await response?.body?.cancel(); } catch {}
   }
