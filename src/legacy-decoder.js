@@ -1,0 +1,49 @@
+"use strict";
+
+let modulePromise;
+
+async function loadAvbridge() {
+  globalThis.AVBRIDGE_LIBAV_BASE = new URL("/libav", location.origin).href;
+  modulePromise ??= import("/avbridge/avbridge.js");
+  return modulePromise;
+}
+
+function rangedMediaFetch(sourceUrl) {
+  return async (input, init = {}) => {
+    const raw = input instanceof Request ? input.url : input instanceof URL ? input.href : String(input);
+    const targetUrl = new URL("/api/media-range", location.origin);
+    targetUrl.searchParams.set("url", raw || sourceUrl);
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    new Headers(init.headers || {}).forEach((value, key) => headers.set(key, value));
+    if (!headers.has("Range")) headers.set("Range", "bytes=0-0");
+    return fetch(targetUrl, {
+      method: "GET",
+      headers,
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      signal: init.signal,
+    });
+  };
+}
+
+export async function startLegacyDecoder(video, sourceUrl, options = {}) {
+  const { createPlayer } = await loadAvbridge();
+  const player = await createPlayer({
+    source: sourceUrl,
+    target: video,
+    initialStrategy: "fallback",
+    autoEscalate: false,
+    backgroundBehavior: "continue",
+    cacheBytes: 4 * 1024 * 1024,
+    fetchFn: rangedMediaFetch(sourceUrl),
+  });
+  if (options.signal?.aborted) {
+    await player.destroy();
+    throw new DOMException("Playback cancelled", "AbortError");
+  }
+  if (Number.isFinite(options.position) && options.position > 0) {
+    await player.seek(options.position);
+  }
+  return player;
+}
