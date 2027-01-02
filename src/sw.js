@@ -18,7 +18,11 @@ const SHELL = [
   "/play-icon-512.png",
   "/player-catalog.json"
 ];
-const STATIC = new Set(SHELL.filter(path => path !== "/brisa-play/"));
+const STATIC = new Set([...SHELL.filter(path => path !== "/brisa-play/"),
+  "/libav/avbridge/libav-avbridge.mjs",
+  "/libav/avbridge/libav-6.8.8.0-avbridge.wasm.mjs",
+  "/libav/avbridge/libav-6.8.8.0-avbridge.wasm.wasm"
+]);
 
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
