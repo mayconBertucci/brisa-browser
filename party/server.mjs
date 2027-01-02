@@ -109,6 +109,48 @@ function throttle(key, max, window = 60_000) {
   if (++bucket.count > max) fail(429, "Muitas tentativas. Aguarde um momento.");
 }
 
+const playerDiagnosticEvents = new Set([
+  "source-selected", "playback-start", "loadedmetadata", "canplay", "playing",
+  "waiting", "stalled", "paused", "ended", "error", "hls-manifest", "hls-error",
+  "first-frame", "frame-gap", "frame-resumed",
+]);
+const playerDiagnosticNumbers = new Set([
+  "t", "duration", "currentTime", "width", "height", "readyState", "networkState",
+  "mediaErrorCode", "httpStatus", "levelCount", "audioTracks", "videoTracks",
+  "presentedFrames", "mediaTime", "processingDuration", "gapMs",
+]);
+const playerDiagnosticBooleans = new Set([
+  "notWebReady", "hasAudio", "hasVideo", "fatal", "paused", "ended",
+]);
+const playerDiagnosticStrings = new Set([
+  "engine", "sourceKind", "mime", "extension", "videoCodec", "audioCodec",
+  "streamType", "transport", "hlsType", "hlsDetail", "errorName",
+]);
+const playerDiagnosticArrays = new Set(["requestHeaderNames", "responseHeaderNames", "videoCodecs", "audioCodecs"]);
+function sanitizePlayerDiagnostic(item) {
+  if (!item || typeof item !== "object" || !playerDiagnosticEvents.has(item.name)) return null;
+  const source = item.data && typeof item.data === "object" && !Array.isArray(item.data) ? item.data : {};
+  const data = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (playerDiagnosticNumbers.has(key) && typeof value === "number" && Number.isFinite(value)) {
+      data[key] = Math.max(0, Math.min(1_000_000_000, Math.round(value * 1000) / 1000));
+    } else if (playerDiagnosticBooleans.has(key) && typeof value === "boolean") {
+      data[key] = value;
+    } else if (playerDiagnosticStrings.has(key) && typeof value === "string") {
+      data[key] = value.replace(/[^a-z0-9._+/-]/giu, "").slice(0, 100);
+    } else if (playerDiagnosticArrays.has(key) && Array.isArray(value)) {
+      data[key] = value.slice(0, 12).filter(item => typeof item === "string")
+        .map(item => item.replace(/[^a-z0-9._+/-]/giu, "").slice(0, 64))
+        .filter(item => item && !/^(?:authorization|cookie|set-cookie|proxy-authorization)$/iu.test(item));
+    }
+  }
+  return {
+    name: item.name,
+    t: typeof item.t === "number" && Number.isFinite(item.t) ? Math.max(0, Math.min(86_400_000, Math.round(item.t))) : 0,
+    data,
+  };
+}
+
 async function body(req, desktop, limit = 24_576) {
   if (desktop ? !desktopOrigins.has(req.headers.origin) : req.headers.origin !== origin.origin) fail(403, "Origem inválida.");
   if (req.headers["content-type"]?.split(";")[0] !== "application/json") fail(415, "Envie JSON.");
@@ -921,6 +963,20 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
     }
     const account = readSession(req, desktop);
     if (!account) fail(401, "Entre na sua conta para continuar.");
+    if (path === "/api/player-diagnostics") {
+      throttle("player-diagnostics:" + account.digest, 12);
+      if (typeof data.id !== "string" || !/^[a-f0-9]{8,32}$/u.test(data.id)
+          || !Array.isArray(data.events) || !data.events.length || data.events.length > 20) {
+        fail(400, "Diagnóstico inválido.");
+      }
+      const events = data.events.map(sanitizePlayerDiagnostic).filter(Boolean);
+      if (!events.length) fail(400, "Nenhum evento de diagnóstico válido.");
+      console.info("Brisa Play / diagnóstico do player " + JSON.stringify({
+        account: account.digest.slice(0, 12), id: data.id, events,
+      }));
+      reply(res, 202, { accepted: events.length });
+      return;
+    }
     if (path === "/api/friends") {
       reply(res, 200, await friendsRequest(account, data));
       return;
